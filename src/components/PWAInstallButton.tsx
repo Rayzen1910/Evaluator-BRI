@@ -6,10 +6,10 @@ interface PWAInstallButtonProps {
 }
 
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'header' }) => {
-  const { isInstallable, isInstalled, isIOS, isInIframe, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isInIframe, isMedian, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
-  if (isInstalled || isInIframe) {
+  if (isInstalled || isInIframe || isMedian) {
     return null;
   }
 

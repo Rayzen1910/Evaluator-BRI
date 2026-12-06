@@ -19,6 +19,11 @@ import {
   isWibSundayReminderWindow,
   validatePushSubscriptionInput,
 } from './pushSchedule';
+import {
+  buildMedianExternalOpenUrl,
+  getMedianCapabilities,
+  isMedianUserAgent,
+} from './medianBridge';
 
 test('getMondayOfCurrentWeek aligns Sunday back to Monday 00:00 and rotates on new Monday', () => {
   const sunday = new Date(2026, 11, 6, 22, 30, 0); // Sunday Dec 6, 2026
@@ -127,4 +132,36 @@ test('buildBoundedGuidesText truncates text beyond MAX_GUIDE_CHARS', () => {
   const big = 'A'.repeat(MAX_GUIDE_CHARS + 500);
   const out = buildBoundedGuidesText([{ id: '1', name: 'big.pdf', type: 'pdf', meta: '10 hal', text: big }]);
   assert.ok(out.includes('batas 30.000 karakter'));
+});
+
+test('medianBridge detects Median/GoNative User-Agent, bridge plugins, and external open URL', () => {
+  assert.equal(isMedianUserAgent('Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 median'), true);
+  assert.equal(isMedianUserAgent('Mozilla/5.0 gonative Android'), true);
+  assert.equal(isMedianUserAgent('Mozilla/5.0 Chrome/126.0.0.0 Mobile Safari/537.36'), false);
+
+  const plainMedian = getMedianCapabilities({}, 'Mozilla/5.0 Android median');
+  assert.deepEqual(plainMedian, {
+    isMedian: true,
+    hasOneSignal: false,
+    hasFcm: false,
+    hasWindowOpen: false,
+  });
+
+  const bridgedMedian = getMedianCapabilities({
+    median: {
+      onesignal: {},
+      window: { open: () => {} },
+    },
+  });
+  assert.deepEqual(bridgedMedian, {
+    isMedian: true,
+    hasOneSignal: true,
+    hasFcm: false,
+    hasWindowOpen: true,
+  });
+
+  assert.equal(
+    buildMedianExternalOpenUrl('https://eval.example.app/?tab=settings'),
+    'median://window/open?url=https%3A%2F%2Feval.example.app%2F%3Ftab%3Dsettings&mode=external'
+  );
 });

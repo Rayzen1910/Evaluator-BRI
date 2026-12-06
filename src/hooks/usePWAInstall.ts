@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isMedianEnvironment } from '../lib/medianBridge';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -10,6 +11,7 @@ export function usePWAInstall() {
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isInIframe, setIsInIframe] = useState(false);
+  const [isMedian, setIsMedian] = useState(false);
 
   useEffect(() => {
     try {
@@ -26,6 +28,11 @@ export function usePWAInstall() {
     const userAgent = window.navigator.userAgent.toLowerCase();
     const isIOSDevice = /iphone|ipad|ipod/.test(userAgent);
     setIsIOS(isIOSDevice);
+    setIsMedian(isMedianEnvironment());
+
+    const handleMedianReady = () => {
+      setIsMedian(true);
+    };
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -39,10 +46,12 @@ export function usePWAInstall() {
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('median_library_ready', handleMedianReady);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('median_library_ready', handleMedianReady);
     };
   }, []);
 
@@ -63,6 +72,7 @@ export function usePWAInstall() {
     isInstalled,
     isIOS,
     isInIframe,
+    isMedian,
     install,
   };
 }

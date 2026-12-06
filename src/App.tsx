@@ -4,6 +4,14 @@ import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './li
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
+  getMedianCapabilities,
+  MedianCapabilities,
+  MedianPushProvider,
+  openUrlInExternalBrowser,
+  registerMedianNativePush,
+  waitForMedianBridgeReady,
+} from './lib/medianBridge';
+import {
   BrowserNotifPermission,
   getBrowserNotifPermission,
   getCurrentPushSubscription,
@@ -92,8 +100,12 @@ export default function App() {
   const [cacheClearedMsg, setCacheClearedMsg] = useState('');
   const [phoneCopiedToast, setPhoneCopiedToast] = useState(false);
 
-  // Weekly Reminder Notification states (Minggu, 21.00 WIB + Real Web Push)
-  const { isInstalled, isIOS, isInIframe } = usePWAInstall();
+  // Weekly Reminder Notification states (Minggu, 21.00 WIB + Real Web Push + Median Bridge)
+  const { isInstalled, isIOS, isInIframe, isMedian } = usePWAInstall();
+  const [medianCaps, setMedianCaps] = useState<MedianCapabilities>(() => getMedianCapabilities());
+  const [medianPushProvider, setMedianPushProvider] = useState<MedianPushProvider>('none');
+  const [medianPushActive, setMedianPushActive] = useState(false);
+  const [medianLinkCopied, setMedianLinkCopied] = useState(false);
   const [weeklyReminderEnabled, setWeeklyReminderEnabled] = useState<boolean>(() => loadReminderEnabled());
   const [notifPermission, setNotifPermission] = useState<BrowserNotifPermission>(() =>
     getBrowserNotifPermission()
@@ -247,9 +259,18 @@ export default function App() {
     };
   }, []);
 
-  // Register Service Worker, sync Web Push subscription, & check Sunday 21:00-23:59 weekly reminder
+  // Register Service Worker, sync Web Push subscription / Median Bridge, & check Sunday 21:00-23:59 weekly reminder
   useEffect(() => {
     void (async () => {
+      const caps = await waitForMedianBridgeReady(1500);
+      setMedianCaps(caps);
+
+      if (caps.isMedian && (caps.hasOneSignal || caps.hasFcm) && weeklyReminderEnabled) {
+        const res = await registerMedianNativePush();
+        setMedianPushProvider(res.provider);
+        setMedianPushActive(res.subscribed);
+      }
+
       await registerReminderServiceWorker();
       const synced = await syncWebPushOnStartup(weeklyReminderEnabled);
       const sub = await getCurrentPushSubscription();
@@ -362,11 +383,60 @@ export default function App() {
     setTimeout(() => setPhoneCopiedToast(false), 2200);
   };
 
+  const handleCopyAppUrlForChrome = async () => {
+    if (typeof window === 'undefined') return;
+    await copyTextToClipboard(window.location.href);
+    setMedianLinkCopied(true);
+    setTimeout(() => setMedianLinkCopied(false), 2500);
+  };
+
+  const handleOpenInChromeForPush = () => {
+    const opened = openUrlInExternalBrowser();
+    if (!opened) {
+      void handleCopyAppUrlForChrome();
+      setTestNotifFeedback(
+        'Link aplikasi disalin! Buka Chrome di HP lalu tempel (Paste) link tersebut untuk memasang versi PWA dengan notifikasi asli.'
+      );
+      setTimeout(() => setTestNotifFeedback(''), 5000);
+    }
+  };
+
   const handleToggleWeeklyReminder = async () => {
     const nextEnabled = !weeklyReminderEnabled;
     if (nextEnabled) {
       setPushBusy(true);
       setTestNotifFeedback('');
+      const caps = await waitForMedianBridgeReady(800);
+      setMedianCaps(caps);
+
+      if (caps.isMedian) {
+        saveReminderEnabled(true);
+        setWeeklyReminderEnabled(true);
+        setSundayBannerDismissed(false);
+
+        if (caps.hasOneSignal || caps.hasFcm) {
+          const medianRes = await registerMedianNativePush();
+          setMedianPushProvider(medianRes.provider);
+          setMedianPushActive(medianRes.subscribed);
+          setTestNotifFeedback(
+            medianRes.subscribed
+              ? `Push Native Median (${medianRes.provider.toUpperCase()}) aktif!`
+              : medianRes.error ||
+                  'Bridge Median ditemukan, namun izin notifikasi HP atau akun push belum aktif.'
+          );
+          setTimeout(() => setTestNotifFeedback(''), 5000);
+          setPushBusy(false);
+          return;
+        }
+
+        setTestNotifFeedback(
+          'Pengingat dalam aplikasi aktif. Karena dibuka lewat Median WebView (tanpa plugin OneSignal/FCM), ketuk "Buka di Chrome (Notif Asli)" agar notifikasi bisa masuk ke bar HP seperti WhatsApp.'
+        );
+        setTimeout(() => setTestNotifFeedback(''), 6000);
+        setPushBusy(false);
+        return;
+      }
+
       let perm: BrowserNotifPermission = getBrowserNotifPermission();
       if (typeof window !== 'undefined' && 'Notification' in window) {
         if (Notification.permission === 'default') {
@@ -405,6 +475,7 @@ export default function App() {
       setWeeklyReminderEnabled(false);
       setSundayBannerVisible(false);
       setPushSubscribed(false);
+      setMedianPushActive(false);
       void unsubscribeDeviceFromWebPush();
     }
   };
@@ -416,6 +487,30 @@ export default function App() {
 
   const handleTestNotification = async () => {
     setTestNotifFeedback('');
+    if (isMedian) {
+      triggerInAppReminderFeedback();
+      setSundayBannerVisible(true);
+      setSundayBannerDismissed(false);
+      setReminderAlertModalOpen(true);
+
+      if (medianCaps.hasOneSignal || medianCaps.hasFcm) {
+        const res = await registerMedianNativePush();
+        setMedianPushProvider(res.provider);
+        setMedianPushActive(res.subscribed);
+        setTestNotifFeedback(
+          res.subscribed
+            ? `Bridge Native Median (${res.provider.toUpperCase()}) aktif & siap menerima push dari dashboard Median/OneSignal Anda!`
+            : res.error || 'Tes dalam aplikasi aktif. Cek izin notifikasi aplikasi di Pengaturan HP Android Anda.'
+        );
+      } else {
+        setTestNotifFeedback(
+          'Tes dalam aplikasi (Pop-up + Getar HP) jalan! Untuk notifikasi latar belakang di bar HP tanpa rebuild APK Median, ketuk "Buka di Chrome (Notif Asli)" di atas.'
+        );
+      }
+      setTimeout(() => setTestNotifFeedback(''), 6000);
+      return;
+    }
+
     const supportsWebNotif = typeof window !== 'undefined' && 'Notification' in window;
 
     if (!supportsWebNotif) {
@@ -486,6 +581,23 @@ export default function App() {
 
   const handleDelayedLockscreenPushTest = async () => {
     setTestNotifFeedback('');
+    if (isMedian) {
+      if (medianCaps.hasOneSignal || medianCaps.hasFcm) {
+        const res = await registerMedianNativePush();
+        setMedianPushProvider(res.provider);
+        setMedianPushActive(res.subscribed);
+        setTestNotifFeedback(
+          `Perangkat Median (${res.provider.toUpperCase()}) sudah terdaftar. Kirim uji push latar belakang dari dashboard OneSignal / Firebase Anda.`
+        );
+      } else {
+        setTestNotifFeedback(
+          'Gagal karena aplikasi dibuka dari WebView Median (tanpa plugin Push berbayar). Ketuk "Buka di Chrome (Notif Asli)" di atas untuk memasang versi PWA gratis yang mendukung Web Push latar belakang!'
+        );
+      }
+      setTimeout(() => setTestNotifFeedback(''), 6500);
+      return;
+    }
+
     if (typeof window === 'undefined' || !('Notification' in window) || !isPushSupported()) {
       setTestNotifFeedback(
         isIOS && !isInstalled
@@ -2322,7 +2434,17 @@ export default function App() {
                   </div>
                 </div>
 
-                {pushSubscribed && notifPermission === 'granted' ? (
+                {medianPushActive ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                    Push Native Median ({medianPushProvider === 'onesignal' ? 'OneSignal' : 'FCM'})
+                  </span>
+                ) : isMedian ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" />
+                    APK Median (WebView)
+                  </span>
+                ) : pushSubscribed && notifPermission === 'granted' ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
                     <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
                     Push HP Aktif (Latar Belakang)
@@ -2355,7 +2477,63 @@ export default function App() {
                 )}
               </header>
 
-              {isInIframe && (
+              {isMedian && !medianPushActive && (
+                <div
+                  role="region"
+                  aria-label="Informasi Aplikasi Median"
+                  className="bg-warning-container/80 border border-warning/40 rounded-md p-gutter-md flex flex-col gap-gutter-sm"
+                >
+                  <div className="flex items-start gap-2">
+                    <span
+                      className="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    >
+                      android
+                    </span>
+                    <div className="flex flex-col gap-1 text-body-sm text-on-warning-container">
+                      <p className="font-label text-label-md">
+                        Terdeteksi Dibuka Melalui Aplikasi Median (WebView)
+                      </p>
+                      <p>
+                        Pembungkus APK Median standar memblokir Web Push browser di Android/iPhone. Agar
+                        notifikasi benar-benar masuk ke layar kunci HP seperti WhatsApp secara gratis:
+                        buka link ini di <strong>Chrome</strong> lalu ketuk{' '}
+                        <strong>Pasang Aplikasi (PWA)</strong> — ikon BRI tetap terpasang di layar utama HP
+                        seperti APK dengan Push Notification asli.
+                      </p>
+                      <p className="text-[12px] opacity-85">
+                        Jika tetap memakai APK Median, aktifkan plugin native{' '}
+                        <strong>OneSignal</strong> atau <strong>Firebase Cloud Messaging</strong> di Median
+                        App Studio (bridge otomatis sudah aktif di aplikasi ini).
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-gutter-sm pt-1">
+                    <button
+                      type="button"
+                      onClick={handleOpenInChromeForPush}
+                      className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        open_in_new
+                      </span>
+                      <span>Buka di Chrome (Notif Asli)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyAppUrlForChrome()}
+                      className="min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {medianLinkCopied ? 'check' : 'content_copy'}
+                      </span>
+                      <span>{medianLinkCopied ? 'Link Tersalin!' : 'Salin Link Web'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isInIframe && !isMedian && (
                 <div className="bg-primary-container/70 border border-primary/30 rounded-md p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
                   <div className="text-body-sm text-on-primary-container">
                     <p className="font-label text-label-md">Agar Notifikasi Masuk ke Layar HP Seperti WhatsApp:</p>
@@ -2405,7 +2583,7 @@ export default function App() {
                 </button>
               </div>
 
-              {!isInstalled && !isInIframe && (
+              {!isInstalled && !isInIframe && !isMedian && (
                 <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">
                   <p className="font-label text-label-md text-on-surface">
                     Pasang ke Layar Utama HP (Disarankan untuk Android &amp; iPhone)
@@ -2419,7 +2597,7 @@ export default function App() {
                 </div>
               )}
 
-              {notifPermission === 'denied' && !isInIframe && (
+              {notifPermission === 'denied' && !isInIframe && !isMedian && (
                 <div role="alert" className="bg-error-container/60 border border-error/25 rounded p-gutter-sm text-body-sm text-on-error-container">
                   Izin notifikasi diblokir oleh browser. Untuk mengaktifkannya di HP: ketuk ikon gembok / pengaturan situs di sebelah alamat URL browser → pilih <strong>Izin / Permissions</strong> → ubah <strong>Notifikasi</strong> menjadi <strong>Izinkan (Allow)</strong>.
                 </div>
