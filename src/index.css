@@ -132,3 +132,63 @@ button,
 button:disabled {
   cursor: not-allowed;
 }
+
+@keyframes briPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.7) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes briFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes briShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(200%);
+  }
+}
+
+@keyframes briOrbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-bri-pop {
+  animation: briPopIn 550ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.animate-bri-fade-up {
+  animation: briFadeUp 500ms cubic-bezier(0.2, 0, 0, 1) 140ms both;
+}
+
+.animate-bri-fade-up-delayed {
+  animation: briFadeUp 500ms cubic-bezier(0.2, 0, 0, 1) 280ms both;
+}
+
+.animate-bri-shimmer {
+  animation: briShimmer 1.3s ease-in-out infinite;
+}
+
+.animate-bri-orbit {
+  animation: briOrbit 3s linear infinite;
+}

@@ -384,10 +384,10 @@ export default function App() {
 
   const launchStatusText =
     launchProgress < 35
-      ? 'Mempersiapkan aplikasi...'
+      ? 'Mempersiapkan modul evaluator...'
       : launchProgress < 75
-        ? 'Memeriksa konfigurasi & panduan...'
-        : 'Siap digunakan...';
+        ? 'Memeriksa panduan & konfigurasi...'
+        : 'Aplikasi siap digunakan!';
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-surface flex flex-col">
@@ -397,46 +397,100 @@ export default function App() {
           role="status"
           aria-live="polite"
           aria-label="Mempersiapkan aplikasi Evaluator Roleplay BRI"
-          className={`fixed inset-0 z-[100] bg-surface-container-lowest flex flex-col items-center justify-center p-gutter-xl transition-all duration-300 ${
-            launchFadeOut ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
+          className={`fixed inset-0 z-[100] bg-surface-container-lowest flex flex-col items-center justify-center p-gutter-xl overflow-hidden transition-all duration-500 ${
+            launchFadeOut ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
           }`}
         >
-          <div className="w-full max-w-xs flex flex-col items-center text-center gap-gutter-lg">
-            {/* Animated Logo */}
-            <div className="relative flex items-center justify-center">
-              <span className="absolute w-20 h-20 rounded-2xl bg-primary/15 animate-ping" aria-hidden="true" />
-              <div className="relative w-16 h-16 rounded-2xl bg-primary text-on-primary shadow-lg flex items-center justify-center">
-                <span className="material-symbols-outlined text-[34px]" aria-hidden="true">
+          {/* Ambient background glow */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full bg-primary/10 blur-3xl"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-24 -right-24 w-72 h-72 rounded-full bg-tertiary/10 blur-3xl"
+          />
+
+          <div className="relative w-full max-w-sm flex flex-col items-center text-center gap-gutter-xl">
+            {/* Animated Logo with Orbiting Halo */}
+            <div className="animate-bri-pop relative flex items-center justify-center">
+              <span className="absolute w-24 h-24 rounded-full bg-primary/10 animate-ping" aria-hidden="true" />
+              <div
+                aria-hidden="true"
+                className="animate-bri-orbit absolute w-[82px] h-[82px] rounded-[22px] bg-gradient-to-tr from-primary via-tertiary to-primary opacity-40 blur-[2px]"
+              />
+              <div className="relative w-18 h-18 rounded-2xl bg-gradient-to-br from-primary to-on-primary-container text-on-primary shadow-xl flex items-center justify-center ring-4 ring-surface-container-lowest">
+                <span className="material-symbols-outlined text-[38px]" aria-hidden="true">
                   fact_check
                 </span>
               </div>
             </div>
 
-            {/* Title */}
-            <div className="flex flex-col gap-1">
-              <h1 className="font-headline text-headline-md text-on-surface">
+            {/* Title & Badge */}
+            <div className="animate-bri-fade-up flex flex-col items-center gap-gutter-xs">
+              <span className="px-gutter-md py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm tracking-wide">
+                BANK RAKYAT INDONESIA
+              </span>
+              <h1 className="font-headline text-headline-lg text-on-surface mt-1">
                 Evaluator Roleplay BRI
               </h1>
-              <p className="text-body-sm text-on-surface-variant">
+              <p className="text-body-md text-on-surface-variant">
                 Quality Assurance &amp; Service Excellence
               </p>
             </div>
 
-            {/* Progress Bar & Status */}
-            <div className="w-full flex flex-col gap-gutter-xs">
-              <div className="flex items-center justify-between text-body-sm">
-                <span className="font-label text-label-md text-on-surface-variant">
-                  {launchStatusText}
-                </span>
-                <span className="font-mono text-mono-md text-primary tabular-nums">
-                  {launchProgress}%
-                </span>
+            {/* Shimmer Progress Bar & Live Step Checklist */}
+            <div className="animate-bri-fade-up-delayed w-full bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-md shadow-xs">
+              <div className="flex flex-col gap-gutter-xs">
+                <div className="flex items-center justify-between text-body-sm">
+                  <span className="font-label text-label-md text-on-surface">
+                    {launchStatusText}
+                  </span>
+                  <span className="font-mono text-mono-md text-primary font-semibold tabular-nums">
+                    {launchProgress}%
+                  </span>
+                </div>
+                <div className="relative w-full h-3 rounded-full bg-surface-container overflow-hidden">
+                  <div
+                    className="relative h-full rounded-full bg-gradient-to-r from-primary via-[#1D74C8] to-tertiary transition-[width] duration-75 overflow-hidden"
+                    style={{ width: `${Math.max(5, launchProgress)}%` }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="animate-bri-shimmer absolute inset-0 w-1/2 bg-gradient-to-r from-transparent via-white/40 to-transparent"
+                    />
+                  </div>
+                </div>
               </div>
-              <div className="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-primary to-tertiary transition-[width] duration-75"
-                  style={{ width: `${Math.max(4, launchProgress)}%` }}
-                />
+
+              {/* 3 Live Step Indicators */}
+              <div className="grid grid-cols-3 gap-gutter-xs text-left pt-1 border-t border-outline-variant/60">
+                {[
+                  { label: 'Sistem', doneAt: 25 },
+                  { label: 'Panduan', doneAt: 65 },
+                  { label: 'Siap Pakai', doneAt: 96 },
+                ].map((step) => {
+                  const isDone = launchProgress >= step.doneAt;
+                  return (
+                    <div key={step.label} className="flex items-center gap-1 min-w-0">
+                      <span
+                        className={`material-symbols-outlined text-[15px] shrink-0 transition-colors duration-200 ${
+                          isDone ? 'text-success' : 'text-outline/50'
+                        }`}
+                        aria-hidden="true"
+                      >
+                        {isDone ? 'check_circle' : 'radio_button_unchecked'}
+                      </span>
+                      <span
+                        className={`text-body-sm truncate transition-colors duration-200 ${
+                          isDone ? 'text-on-surface font-medium' : 'text-on-surface-variant/70'
+                        }`}
+                      >
+                        {step.label}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
