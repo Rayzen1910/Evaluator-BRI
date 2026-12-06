@@ -1,0 +1,441 @@
+export interface GuideItem {
+  id: string;
+  name: string;
+  type: 'excel' | 'pdf' | 'docx';
+  meta: string;
+  text: string;
+}
+
+export interface TranscriptRow {
+  time: string;
+  role: string;
+  text: string;
+}
+
+export interface FindingItem {
+  time: string;
+  wrong: string;
+  shouldBe: string;
+}
+
+export interface EvaluationRecord {
+  id: string;
+  participantName: string;
+  videoName: string;
+  createdAt: string;
+  roleBadge: string;
+  guideFile: string;
+  slaStatus: string;
+  technicalStatus: string;
+  whatsappLines: string[];
+  transcript?: TranscriptRow[];
+  findings?: FindingItem[];
+  rawMarkdown?: string;
+}
+
+export const STORAGE_KEYS = {
+  MODEL_ID: 'bri_eval_gemini_model',
+  GUIDES: 'bri_roleplay_guides_v1',
+  WEEK_ID: 'bri_roleplay_week_id_v1',
+  HISTORY: 'bri_roleplay_history_v1',
+} as const;
+
+export interface GeminiModelOption {
+  id: string;
+  label: string;
+  shortLabel: string;
+  badge: string;
+  pros: string;
+  cons: string;
+}
+
+export const AUTO_MODEL_OPTION: GeminiModelOption = {
+  id: 'auto',
+  label: 'Auto (Direkomendasikan)',
+  shortLabel: 'Auto',
+  badge: 'Pintar & Hemat',
+  pros: 'Memilih model paling pas otomatis dari durasi video (<2 mnt: Flash Lite, ≥2 mnt: Gemini 4 Hydrogen) + cadangan otomatis jika penuh.',
+  cons: 'Model yang dipakai menyesuaikan panjang video agar tetap cepat dan hemat kuota.',
+};
+
+export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen',
+    shortLabel: '4 Hydrogen',
+    badge: 'Rekomendasi',
+    pros: 'Paling pintar & teliti membaca ucapan, gerakan tubuh, dan kecocokan skrip.',
+    cons: 'Prosesnya sedikit lebih lama dibanding Flash Lite.',
+  },
+  {
+    id: 'gemini-3.1-flash-lite',
+    label: 'Gemini 3.1 Flash Lite',
+    shortLabel: '3.1 Flash-Lite',
+    badge: 'Tercepat',
+    pros: 'Paling cepat selesai dan paling hemat kuota, cocok untuk video singkat.',
+    cons: 'Penilaiannya lebih ringkas, jadi bisa melewatkan detail kecil pada video yang panjang.',
+  },
+];
+
+export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [AUTO_MODEL_OPTION, ...FREE_GEMINI_MODELS];
+
+export const DEFAULT_GEMINI_MODEL = AUTO_MODEL_OPTION.id;
+
+export interface StoredGuidesPayload {
+  weekId: string;
+  guides: GuideItem[];
+}
+
+export function safeGetItem(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function safeSetItem(key: string, value: string): boolean {
+  try {
+    window.localStorage.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function safeRemoveItem(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Menghitung tanggal hari Senin terdekat sebelumnya pada pukul 00:00 waktu lokal.
+ * Contoh: Sabtu/Minggu tetap mengacu pada Senin minggu berjalan; begitu masuk Senin 00:00 baru, weekId berubah.
+ */
+export function getMondayOfCurrentWeek(dateInput?: Date | string | number): Date {
+  const d = dateInput ? new Date(dateInput) : new Date();
+  const day = d.getDay(); // 0 = Minggu, 1 = Senin, ..., 6 = Sabtu
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + diffToMonday, 0, 0, 0, 0);
+}
+
+export function formatWeekId(mondayDate: Date): string {
+  const y = mondayDate.getFullYear();
+  const m = String(mondayDate.getMonth() + 1).padStart(2, '0');
+  const d = String(mondayDate.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatIndonesianPeriod(mondayDate: Date): string {
+  const sunday = new Date(mondayDate.getFullYear(), mondayDate.getMonth(), mondayDate.getDate() + 6);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  return `Senin, ${mondayDate.getDate()} ${months[mondayDate.getMonth()]} – Minggu, ${sunday.getDate()} ${months[sunday.getMonth()]} ${sunday.getFullYear()}`;
+}
+
+export function formatFileSize(bytes: number): string {
+  if (!bytes) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export const MAX_GUIDE_CHARS = 30_000;
+
+export const SAMPLE_RESULT: EvaluationRecord = {
+  id: 'sample-1',
+  participantName: 'Siti Rahmawati — KC Jakarta Selatan',
+  videoName: 'roleplay_teller_setor_tunai.mp4',
+  createdAt: '5 Des 2026, 14:20',
+  roleBadge: 'Teller',
+  guideFile: 'Skrip_Teller.xlsx (Sheet: Setor Tunai)',
+  slaStatus: 'LULUS SLA (02:18 / Maks 03:00)',
+  technicalStatus: 'Gestur & Full-Body Sesuai • Tanpa Cut',
+  whatsappLines: [
+    'Siti Rahmawati — KC Jakarta Selatan',
+    '02:05 - Belum menawarkan aktivasi/transaksi BRImo sebelum salam penutup kepada Ibu',
+  ],
+  transcript: [
+    {
+      time: '00:02',
+      role: 'Teller',
+      text: '(Berdiri, salam namaste) "Selamat pagi, BRI siap melayani sepenuh hati, ada yang bisa saya bantu?"',
+    },
+    {
+      time: '00:07',
+      role: 'Nasabah (Ibu)',
+      text: '"Pagi Mbak, saya mau setor tunai ke tabungan."',
+    },
+    {
+      time: '00:11',
+      role: 'Teller',
+      text: '"Baik Ibu, boleh saya terima uangnya dan buku tabungan beserta KTP aslinya?"',
+    },
+    {
+      time: '00:45',
+      role: 'Teller',
+      text: '(Menghitung uang di depan nasabah) "Total uangnya lima juta rupiah ya Bu, sudah pas. Sebentar saya proses."',
+    },
+    {
+      time: '01:38',
+      role: 'Teller',
+      text: '"Ibu Rina, transaksi setor tunai lima juta rupiah sudah berhasil. Ini bukti setor dan buku tabungannya."',
+    },
+    {
+      time: '02:05',
+      role: 'Teller',
+      text: '(Langsung menutup layanan tanpa edukasi BRImo) "Terima kasih Ibu Rina, selamat beraktivitas."',
+    },
+  ],
+  findings: [
+    {
+      time: '02:05',
+      wrong:
+        'Teller langsung menutup layanan tanpa menyampaikan edukasi atau penawaran transaksi digital BRImo sesuai alur penutup skrip Setor Tunai.',
+      shouldBe:
+        'Sebelum salam penutup, tawarkan singkat kepada Ibu: "Ibu Rina, untuk kemudahan cek mutasi dan transaksi lainnya, apakah sudah menggunakan aplikasi BRImo?"',
+    },
+  ],
+};
+
+export function getModelFallbackChain(selectedModel: string): string[] {
+  const ordered = FREE_GEMINI_MODELS.map((m) => m.id);
+  const startIdx = ordered.indexOf(selectedModel);
+  if (startIdx === -1) return ordered;
+  return ordered.slice(startIdx);
+}
+
+export function buildBoundedGuidesText(guides: GuideItem[]): string {
+  const combined = guides.map((g) => g.text).join('\n\n====================\n\n');
+  if (combined.length <= MAX_GUIDE_CHARS) return combined;
+  return `${combined.slice(0, MAX_GUIDE_CHARS)}\n\n[...sebagian teks panduan dipotong otomatis pada batas 30.000 karakter untuk menghemat token]`;
+}
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return '--:--';
+  }
+  const rounded = Math.round(seconds);
+  const mins = String(Math.floor(rounded / 60)).padStart(2, '0');
+  const secs = String(rounded % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+export function resolveInitialModel(selectedModel: string, durationSeconds: number | null): string {
+  if (selectedModel !== 'auto') return selectedModel;
+  if (durationSeconds === null) return 'gemini-4-hydrogen';
+  if (durationSeconds < 120) return 'gemini-3.1-flash-lite';
+  return 'gemini-4-hydrogen';
+}
+
+export function formatModelRouteBadge(
+  selectedMode: string,
+  usedModel: string,
+  didFallback: boolean
+): string {
+  const short = FREE_GEMINI_MODELS.find((m) => m.id === usedModel)?.shortLabel || usedModel;
+  if (selectedMode === 'auto') {
+    return didFallback ? `Auto -> Fallback ${short}` : `Auto -> ${short}`;
+  }
+  return didFallback ? `Fallback -> ${short}` : short;
+}
+
+export function cleanWhatsAppText(lines: string[]): string {
+  return (lines || [])
+    .join('\n')
+    .replace(/```[a-zA-Z0-9_-]*\n?/g, '')
+    .replace(/```/g, '')
+    .trim();
+}
+
+interface GeminiEvalJson {
+  isMismatch?: boolean;
+  mismatchReason?: string;
+  role?: string;
+  guideFile?: string;
+  slaStatus?: string;
+  technicalStatus?: string;
+  transcript?: Array<{ time?: string; role?: string; text?: string }>;
+  findings?: Array<{ time?: string; wrong?: string; shouldBe?: string }>;
+  whatsappLines?: string[];
+  fullReport?: string;
+}
+
+function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
+  const cleaned = (rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === 'object' ? (parsed as GeminiEvalJson) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function detectScriptMismatch(rawText: string): string | null {
+  const json = tryParseEvalJson(rawText);
+  if (json) {
+    if (json.isMismatch) {
+      return (
+        (json.mismatchReason || '').trim() ||
+        'Video tidak sesuai atau skenario tidak ditemukan di dalam file panduan yang diunggah.'
+      );
+    }
+    return null;
+  }
+
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return null;
+
+  const markerMatch = trimmed.match(/\[TIDAK_SESUAI_SKRIP\]\s*(?:Alasan\s*:\s*)?([\s\S]*)/i);
+  if (markerMatch) {
+    const reason = markerMatch[1].trim();
+    return reason || 'Video tidak sesuai atau skenario tidak ditemukan di dalam file panduan yang diunggah.';
+  }
+
+  return null;
+}
+
+export function parseEvaluationMarkdown(
+  rawText: string,
+  fallbackParticipant: string,
+  videoName: string,
+  guides: GuideItem[],
+  usedModel?: string
+): EvaluationRecord {
+  const createdAt = new Date().toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const json = tryParseEvalJson(rawText);
+  if (json) {
+    const transcript: TranscriptRow[] = Array.isArray(json.transcript)
+      ? json.transcript
+          .filter((r) => r && (r.text || r.role))
+          .map((r) => ({
+            time: String(r.time || '00:00').trim(),
+            role: String(r.role || 'Pembicara').replace(/[*`]/g, '').trim(),
+            text: String(r.text || '').replace(/^\*+\s*/, '').replace(/\s*\*+$/, '').trim(),
+          }))
+      : [];
+
+    const findings: FindingItem[] = Array.isArray(json.findings)
+      ? json.findings
+          .filter((f) => f && (f.wrong || f.shouldBe))
+          .map((f) => ({
+            time: String(f.time || '00:00').trim(),
+            wrong: String(f.wrong || '').trim(),
+            shouldBe: String(f.shouldBe || '').trim(),
+          }))
+      : [];
+
+    const rawWa =
+      Array.isArray(json.whatsappLines) && json.whatsappLines.length > 0
+        ? json.whatsappLines.map((l) => String(l))
+        : [fallbackParticipant, 'Tidak ada revisi, sudah sesuai semua kriteria.'];
+    const waLines = cleanWhatsAppText(rawWa)
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .filter(Boolean);
+
+    const modelLabel = usedModel
+      ? FREE_GEMINI_MODELS.find((m) => m.id === usedModel)?.label || usedModel
+      : '';
+    const techBase = (json.technicalStatus || '').trim() || 'MEDIA_RESOLUTION_LOW';
+
+    return {
+      id: Date.now().toString(),
+      participantName: fallbackParticipant,
+      videoName,
+      createdAt,
+      roleBadge: (json.role || '').trim() || 'Hasil Evaluasi AI',
+      guideFile: (json.guideFile || '').trim() || guides.map((g) => g.name).join(', '),
+      slaStatus: (json.slaStatus || '').trim() || 'Evaluasi Selesai',
+      technicalStatus: modelLabel ? `${techBase} • ${modelLabel}` : techBase,
+      whatsappLines: waLines,
+      transcript: transcript.length > 0 ? transcript : undefined,
+      findings: findings.length > 0 ? findings : undefined,
+      rawMarkdown: (json.fullReport || '').trim() || rawText,
+    };
+  }
+
+  const waMatch = rawText.match(/###\s*4\.[\s\S]*?```(?:[a-zA-Z0-9_-]+)?\n?([\s\S]*?)```/i);
+  let waRaw = waMatch ? waMatch[1] : '';
+  if (!waRaw) {
+    const sec4Fallback = rawText.match(/###\s*4\.[^\n]*\n([\s\S]*)$/i);
+    waRaw = sec4Fallback ? sec4Fallback[1] : `${fallbackParticipant}\nTidak ada revisi, sudah sesuai semua kriteria.`;
+  }
+  const waLines = cleanWhatsAppText([waRaw])
+    .split('\n')
+    .map((l) => l.trimEnd())
+    .filter(Boolean);
+
+  const sec1Match = rawText.match(/###\s*1\.[\s\S]*?(?=###\s*2\.|$)/i);
+  const sec1 = sec1Match ? sec1Match[0] : '';
+  const roleMatch = sec1.match(/Peran\s*:\s*(.+)/i);
+  const guideMatch = sec1.match(/File Panduan(?: Acuan)?\s*:\s*(.+)/i);
+  const slaMatch = sec1.match(/Status SLA\s*:\s*(.+)/i);
+  const techMatch = sec1.match(/Kepatuhan Teknis\s*:\s*(.+)/i);
+
+  const sec2Match = rawText.match(/###\s*2\.[\s\S]*?(?=###\s*3\.|$)/i);
+  const transcript: TranscriptRow[] = [];
+  if (sec2Match) {
+    const lines = sec2Match[0].split('\n');
+    for (const line of lines) {
+      const m = line.match(/^\s*[-*]?\s*`?\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?`?\s*([^:]+):\s*(.+)$/);
+      if (m) {
+        const cleanRole = m[2].replace(/[*`]/g, '').trim();
+        const cleanText = m[3]
+          .replace(/^\*+\s*/, '')
+          .replace(/\s*\*+$/, '')
+          .trim();
+        transcript.push({ time: m[1].trim(), role: cleanRole, text: cleanText });
+      }
+    }
+  }
+
+  const sec3Match = rawText.match(/###\s*3\.[\s\S]*?(?=###\s*4\.|$)/i);
+  const findings: FindingItem[] = [];
+  if (sec3Match) {
+    const blocks = sec3Match[0].split(/(?=[-*\s]*Timestamp\s*:)/i);
+    for (const block of blocks) {
+      const tMatch = block.match(/Timestamp\s*:\s*`?(\d{1,2}:\d{2}(?::\d{2})?)`?/i);
+      const wrongMatch = block.match(/Salah karena apa\s*:\s*([\s\S]*?)(?=[-*\s]*Seharusnya apa\s*:|$)/i);
+      const shouldMatch = block.match(/Seharusnya apa\s*:\s*([\s\S]*?)$/i);
+      if (tMatch && (wrongMatch || shouldMatch)) {
+        findings.push({
+          time: tMatch[1].trim(),
+          wrong: (wrongMatch?.[1] || '').replace(/\n+/g, ' ').trim(),
+          shouldBe: (shouldMatch?.[1] || '').replace(/\n+/g, ' ').trim(),
+        });
+      }
+    }
+  }
+
+  return {
+    id: Date.now().toString(),
+    participantName: fallbackParticipant,
+    videoName,
+    createdAt,
+    roleBadge: roleMatch ? roleMatch[1].replace(/[*`]/g, '').trim() : 'Hasil Evaluasi AI',
+    guideFile: guideMatch
+      ? guideMatch[1].replace(/[*`]/g, '').trim()
+      : guides.map((g) => g.name).join(', '),
+    slaStatus: slaMatch ? slaMatch[1].replace(/[*`]/g, '').trim() : 'Evaluasi Selesai',
+    technicalStatus: techMatch ? techMatch[1].replace(/[*`]/g, '').trim() : 'MEDIA_RESOLUTION_LOW',
+    whatsappLines: waLines,
+    transcript: transcript.length > 0 ? transcript : undefined,
+    findings: findings.length > 0 ? findings : undefined,
+    rawMarkdown: rawText,
+  };
+}

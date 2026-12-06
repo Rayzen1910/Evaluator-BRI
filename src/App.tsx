@@ -1,18 +1,26 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
 import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { usePWAInstall } from './hooks/usePWAInstall';
 import {
   BrowserNotifPermission,
   getBrowserNotifPermission,
+  getCurrentPushSubscription,
   getLocalDateKey,
+  isPushSupported,
   isSundayReminderWindow,
   loadReminderEnabled,
   registerReminderServiceWorker,
   REMINDER_NOTIFICATION,
   REMINDER_STORAGE_KEYS,
   saveReminderEnabled,
+  sendServerPushTest,
+  subscribeDeviceToWebPush,
+  syncWebPushOnStartup,
   triggerInAppReminderFeedback,
   triggerWeeklyNotification,
+  unsubscribeDeviceFromWebPush,
 } from './lib/notifications';
 import {
   abortableDelay,
@@ -21,18 +29,14 @@ import {
   cleanWhatsAppText,
   clearGuidesFromStorage,
   DEFAULT_GEMINI_MODEL,
-  deleteGeminiFile,
   detectScriptMismatch,
+  evaluateVideoViaServer,
   EvaluationRecord,
   formatDuration,
   formatFileSize,
   formatIndonesianPeriod,
   formatModelRouteBadge,
   formatWeekId,
-  generateEvaluationWithFallback,
-  getCustomStoredApiKey,
-  getDefaultEnvApiKey,
-  getInitialApiKey,
   getMondayOfCurrentWeek,
   getVideoDurationSeconds,
   GuideItem,
@@ -48,8 +52,6 @@ import {
   SAMPLE_RESULT,
   saveGuidesToStorage,
   STORAGE_KEYS,
-  UploadedGeminiFile,
-  uploadVideoResumable,
 } from './lib/evaluator';
 
 const MAX_QUEUE_VIDEOS = 5;
@@ -75,37 +77,36 @@ export default function App() {
   const currentMonday = useMemo(() => getMondayOfCurrentWeek(), []);
   const currentPeriodLabel = useMemo(() => formatIndonesianPeriod(currentMonday), [currentMonday]);
 
-  const [isLaunching, setIsLaunching] = useState(true);
-  const [launchFadeOut, setLaunchFadeOut] = useState(false);
-  const [launchProgress, setLaunchProgress] = useState(0);
+  const skipLaunchParam = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('autostart') === '1';
+  }, []);
 
-  const [customApiKey, setCustomApiKey] = useState<string>(() => getCustomStoredApiKey());
-  const defaultEnvApiKey = useMemo(() => getDefaultEnvApiKey(), []);
-  const apiKey = customApiKey || defaultEnvApiKey;
+  const [isLaunching, setIsLaunching] = useState(() => !skipLaunchParam);
+  const [launchFadeOut, setLaunchFadeOut] = useState(false);
+  const [launchProgress, setLaunchProgress] = useState(() => (skipLaunchParam ? 100 : 0));
 
   const [activeBottomTab, setActiveBottomTab] = useState<'evaluasi' | 'settings'>('evaluasi');
-  const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
-  const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
-  const [settingsApiFeedback, setSettingsApiFeedback] = useState('');
   const [shortGuideOpen, setShortGuideOpen] = useState(false);
   const [confirmCacheResetOpen, setConfirmCacheResetOpen] = useState(false);
   const [cacheClearedMsg, setCacheClearedMsg] = useState('');
   const [phoneCopiedToast, setPhoneCopiedToast] = useState(false);
 
-  // Weekly Reminder Notification states (Minggu, 21.00 WIB)
+  // Weekly Reminder Notification states (Minggu, 21.00 WIB + Real Web Push)
+  const { isInstalled, isIOS, isInIframe } = usePWAInstall();
   const [weeklyReminderEnabled, setWeeklyReminderEnabled] = useState<boolean>(() => loadReminderEnabled());
   const [notifPermission, setNotifPermission] = useState<BrowserNotifPermission>(() =>
     getBrowserNotifPermission()
   );
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [delayedPushSec, setDelayedPushSec] = useState<number | null>(null);
   const [sundayBannerVisible, setSundayBannerVisible] = useState(false);
   const [sundayBannerDismissed, setSundayBannerDismissed] = useState(false);
   const [testNotifFeedback, setTestNotifFeedback] = useState('');
   const [reminderAlertModalOpen, setReminderAlertModalOpen] = useState(false);
   const [whatsNewModalOpen, setWhatsNewModalOpen] = useState(false);
 
-  const [inlineApiKey, setInlineApiKey] = useState('');
-  const [showInlineApiKey, setShowInlineApiKey] = useState(false);
-  const [inlineApiError, setInlineApiError] = useState('');
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     const saved = safeGetItem(STORAGE_KEYS.MODEL_ID);
     return ALL_MODEL_OPTIONS.some((m) => m.id === saved) ? (saved as string) : DEFAULT_GEMINI_MODEL;
@@ -119,10 +120,6 @@ export default function App() {
     const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
     return !isMobileUA && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
   }, []);
-
-  const [apiModalOpen, setApiModalOpen] = useState(false);
-  const [draftApiKey, setDraftApiKey] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
 
   const [guides, setGuides] = useState<GuideItem[]>([]);
   const [weeklyResetBanner, setWeeklyResetBanner] = useState(false);
@@ -158,7 +155,7 @@ export default function App() {
   const [resultTab, setResultTab] = useState<'summary' | 'transcript' | 'full'>('summary');
   const [copiedToast, setCopiedToast] = useState(false);
   const [copiedAllToast, setCopiedAllToast] = useState(false);
-  const [guideModalOpen, setGuideModalOpen] = useState<boolean>(() => Boolean(getInitialApiKey()));
+  const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [history, setHistory] = useState<EvaluationRecord[]>(() => {
     try {
@@ -175,18 +172,22 @@ export default function App() {
 
   const guideInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
-  const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
 
   // Check one-time "What's New" modal per version
   useEffect(() => {
+    if (skipLaunchParam) return;
     const lastSeen = safeGetItem(LAST_SEEN_VERSION_KEY);
     if (lastSeen !== CURRENT_APP_VERSION) {
       setWhatsNewModalOpen(true);
     }
-  }, []);
+  }, [skipLaunchParam]);
 
   // Opening launch animation with progress bar (~2.6s total)
   useEffect(() => {
+    if (skipLaunchParam) {
+      setIsLaunching(false);
+      return;
+    }
     const start = performance.now();
     const duration = 2600;
     let rafId = 0;
@@ -207,7 +208,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [skipLaunchParam]);
 
   // Weekly cycle auto-reset every Monday (00:00 local time) using IndexedDB + localStorage
   useEffect(() => {
@@ -246,9 +247,14 @@ export default function App() {
     };
   }, []);
 
-  // Register Service Worker & check Sunday 21:00-23:59 weekly reminder
+  // Register Service Worker, sync Web Push subscription, & check Sunday 21:00-23:59 weekly reminder
   useEffect(() => {
-    void registerReminderServiceWorker();
+    void (async () => {
+      await registerReminderServiceWorker();
+      const synced = await syncWebPushOnStartup(weeklyReminderEnabled);
+      const sub = await getCurrentPushSubscription();
+      setPushSubscribed(Boolean(sub) || synced);
+    })();
 
     const evaluateReminderSchedule = async () => {
       setNotifPermission(getBrowserNotifPermission());
@@ -299,7 +305,6 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (apiModalOpen) setApiModalOpen(false);
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
         if (guideModalOpen) setGuideModalOpen(false);
         if (confirmCacheResetOpen) setConfirmCacheResetOpen(false);
@@ -310,14 +315,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, reminderAlertModalOpen, whatsNewModalOpen, mismatchReason]);
-
-  // Auto-focus API key input when modal opens
-  useEffect(() => {
-    if (apiModalOpen) {
-      setTimeout(() => apiKeyInputRef.current?.focus(), 30);
-    }
-  }, [apiModalOpen]);
+  }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, reminderAlertModalOpen, whatsNewModalOpen, mismatchReason]);
 
   // Cleanup recording & evaluation resources on unmount
   useEffect(() => {
@@ -340,70 +338,6 @@ export default function App() {
   const persistHistory = (nextHistory: EvaluationRecord[]) => {
     setHistory(nextHistory);
     safeSetItem(STORAGE_KEYS.HISTORY, JSON.stringify(nextHistory));
-  };
-
-  const persistCustomApiKey = (nextKey: string) => {
-    const trimmed = nextKey.trim();
-    const hadKey = Boolean(apiKey.trim());
-    setCustomApiKey(trimmed);
-    setSettingsApiInput(trimmed);
-    if (trimmed) {
-      safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, trimmed);
-      safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
-      setEvalError('');
-      if (!hadKey) setGuideModalOpen(true);
-    } else {
-      safeRemoveItem(STORAGE_KEYS.CUSTOM_API_KEY);
-      safeRemoveItem(STORAGE_KEYS.API_KEY);
-      safeRemoveItem(STORAGE_KEYS.LEGACY_API_KEY);
-      if (!defaultEnvApiKey) setGuideModalOpen(false);
-    }
-  };
-
-  const openApiModal = () => {
-    setDraftApiKey(customApiKey);
-    setShowApiKey(false);
-    setApiModalOpen(true);
-  };
-
-  const handleSaveApiKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    persistCustomApiKey(draftApiKey);
-    setApiModalOpen(false);
-  };
-
-  const handleSaveInlineApiKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = inlineApiKey.trim();
-    if (!trimmed) {
-      setInlineApiError('Masukkan Gemini API Key terlebih dahulu.');
-      return;
-    }
-    setInlineApiError('');
-    persistCustomApiKey(trimmed);
-    setInlineApiKey('');
-  };
-
-  const handleSaveSettingsApiKey = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = settingsApiInput.trim();
-    if (!trimmed) {
-      setSettingsApiFeedback('Masukkan API Key atau klik Reset / Hapus untuk memakai key bawaan.');
-      return;
-    }
-    persistCustomApiKey(trimmed);
-    setSettingsApiFeedback('API Key kustom berhasil disimpan.');
-    setTimeout(() => setSettingsApiFeedback(''), 2500);
-  };
-
-  const handleResetSettingsApiKey = () => {
-    persistCustomApiKey('');
-    setSettingsApiFeedback(
-      defaultEnvApiKey
-        ? 'API Key kustom dihapus. Kembali menggunakan API Key bawaan.'
-        : 'API Key kustom berhasil dihapus.'
-    );
-    setTimeout(() => setSettingsApiFeedback(''), 2800);
   };
 
   const handleConfirmClearLocalCache = async () => {
@@ -431,25 +365,47 @@ export default function App() {
   const handleToggleWeeklyReminder = async () => {
     const nextEnabled = !weeklyReminderEnabled;
     if (nextEnabled) {
+      setPushBusy(true);
+      setTestNotifFeedback('');
+      let perm: BrowserNotifPermission = getBrowserNotifPermission();
       if (typeof window !== 'undefined' && 'Notification' in window) {
         if (Notification.permission === 'default') {
           try {
-            const perm = await Notification.requestPermission();
+            perm = await Notification.requestPermission();
             setNotifPermission(perm);
           } catch {
-            setNotifPermission(getBrowserNotifPermission());
+            perm = getBrowserNotifPermission();
+            setNotifPermission(perm);
           }
         } else {
-          setNotifPermission(Notification.permission);
+          perm = Notification.permission;
+          setNotifPermission(perm);
         }
       }
       saveReminderEnabled(true);
       setWeeklyReminderEnabled(true);
       setSundayBannerDismissed(false);
+
+      if (perm === 'granted' && isPushSupported()) {
+        const pushRes = await subscribeDeviceToWebPush();
+        setPushSubscribed(pushRes.ok);
+        if (pushRes.ok) {
+          setTestNotifFeedback(
+            'Push notifikasi HP aktif! Pengingat otomatis akan muncul tiap Minggu pukul 21.00 WIB walau aplikasi ditutup.'
+          );
+          setTimeout(() => setTestNotifFeedback(''), 4500);
+        } else if (pushRes.error) {
+          setTestNotifFeedback(`Pengingat aktif, namun push latar belakang belum tersambung: ${pushRes.error}`);
+          setTimeout(() => setTestNotifFeedback(''), 4500);
+        }
+      }
+      setPushBusy(false);
     } else {
       saveReminderEnabled(false);
       setWeeklyReminderEnabled(false);
       setSundayBannerVisible(false);
+      setPushSubscribed(false);
+      void unsubscribeDeviceFromWebPush();
     }
   };
 
@@ -463,13 +419,16 @@ export default function App() {
     const supportsWebNotif = typeof window !== 'undefined' && 'Notification' in window;
 
     if (!supportsWebNotif) {
-      // APK Android WebView mode: getar HP + chime lembut + Pop-up & Banner pengingat dalam aplikasi
       triggerInAppReminderFeedback();
       setSundayBannerVisible(true);
       setSundayBannerDismissed(false);
       setReminderAlertModalOpen(true);
-      setTestNotifFeedback('Tes pengingat dalam aplikasi (Pop-up + Getar HP) berhasil dijalankan!');
-      setTimeout(() => setTestNotifFeedback(''), 3500);
+      setTestNotifFeedback(
+        isIOS && !isInstalled
+          ? 'Di iPhone, pasang dulu lewat Share → Tambah ke Layar Utama agar notifikasi muncul seperti WhatsApp.'
+          : 'Tes pengingat dalam aplikasi (Pop-up + Getar HP) berhasil dijalankan!'
+      );
+      setTimeout(() => setTestNotifFeedback(''), 4500);
       return;
     }
 
@@ -484,25 +443,109 @@ export default function App() {
     }
 
     if (perm !== 'granted') {
-      // Tetap tampilkan tes pengingat dalam aplikasi jika izin notifikasi browser ditolak
       triggerInAppReminderFeedback();
       setSundayBannerVisible(true);
       setSundayBannerDismissed(false);
       setReminderAlertModalOpen(true);
-      setTestNotifFeedback('Izin notifikasi browser ditolak — menampilkan tes pengingat dalam aplikasi.');
-      setTimeout(() => setTestNotifFeedback(''), 4000);
+      setTestNotifFeedback(
+        isInIframe
+          ? 'Browser memblokir notifikasi di dalam preview frame. Buka aplikasi di Tab Browser Penuh agar notif HP bisa muncul!'
+          : 'Izin notifikasi browser ditolak — menampilkan tes pengingat dalam aplikasi.'
+      );
+      setTimeout(() => setTestNotifFeedback(''), 5000);
       return;
     }
 
+    setPushBusy(true);
     triggerInAppReminderFeedback();
-    const ok = await triggerWeeklyNotification();
+
+    let pushSent = false;
+    if (isPushSupported()) {
+      const serverRes = await sendServerPushTest(0);
+      pushSent = serverRes.ok;
+      if (pushSent) {
+        setPushSubscribed(true);
+        saveReminderEnabled(true);
+        setWeeklyReminderEnabled(true);
+      }
+    }
+
+    if (!pushSent) {
+      await triggerWeeklyNotification();
+    }
+
+    setPushBusy(false);
     setReminderAlertModalOpen(true);
     setTestNotifFeedback(
-      ok
-        ? 'Notifikasi sistem & pengingat dalam aplikasi berhasil dikirim!'
-        : 'Pengingat dalam aplikasi berhasil dijalankan!'
+      pushSent
+        ? 'Push notifikasi real berhasil dikirim ke HP/perangkat Anda!'
+        : 'Notifikasi sistem & pengingat dalam aplikasi berhasil dikirim!'
     );
-    setTimeout(() => setTestNotifFeedback(''), 3500);
+    setTimeout(() => setTestNotifFeedback(''), 4000);
+  };
+
+  const handleDelayedLockscreenPushTest = async () => {
+    setTestNotifFeedback('');
+    if (typeof window === 'undefined' || !('Notification' in window) || !isPushSupported()) {
+      setTestNotifFeedback(
+        isIOS && !isInstalled
+          ? 'Di iPhone, pasang dulu ke Layar Utama (Share → Tambah ke Layar Utama) lalu buka dari ikon Layar Utama.'
+          : 'Browser ini belum mendukung Web Push latar belakang. Gunakan Chrome/Edge di Android atau Safari PWA di iPhone.'
+      );
+      setTimeout(() => setTestNotifFeedback(''), 5000);
+      return;
+    }
+
+    let perm: BrowserNotifPermission = Notification.permission;
+    if (perm === 'default') {
+      try {
+        perm = await Notification.requestPermission();
+        setNotifPermission(perm);
+      } catch {
+        perm = getBrowserNotifPermission();
+        setNotifPermission(perm);
+      }
+    }
+
+    if (perm !== 'granted') {
+      setTestNotifFeedback(
+        isInIframe
+          ? 'Buka dulu di Tab Browser Penuh (bukan preview iframe) lalu izinkan Notifikasi.'
+          : 'Izinkan Notifikasi browser terlebih dahulu agar notifikasi bisa muncul saat layar terkunci.'
+      );
+      setTimeout(() => setTestNotifFeedback(''), 5000);
+      return;
+    }
+
+    setPushBusy(true);
+    const res = await sendServerPushTest(5);
+    setPushBusy(false);
+
+    if (!res.ok) {
+      setTestNotifFeedback(res.error || 'Gagal menjadwalkan tes push 5 detik.');
+      setTimeout(() => setTestNotifFeedback(''), 4500);
+      return;
+    }
+
+    setPushSubscribed(true);
+    saveReminderEnabled(true);
+    setWeeklyReminderEnabled(true);
+    setDelayedPushSec(5);
+
+    const timer = window.setInterval(() => {
+      setDelayedPushSec((prev) => {
+        if (prev === null || prev <= 1) {
+          window.clearInterval(timer);
+          return null;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    setTestNotifFeedback(
+      'Tes Push dijadwalkan! Sekarang keluar ke Home Screen atau kunci layar HP — notif masuk dalam 5 detik.'
+    );
+    setTimeout(() => setTestNotifFeedback(''), 7000);
   };
 
   const processGuideFiles = async (files: File[]) => {
@@ -626,11 +669,6 @@ export default function App() {
   };
 
   const handleStartQueueEvaluation = async () => {
-    if (!apiKey.trim()) {
-      setEvalError('Masukkan Gemini API Key terlebih dahulu.');
-      openApiModal();
-      return;
-    }
     if (guides.length === 0) {
       setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf / .docx).');
       return;
@@ -663,7 +701,6 @@ export default function App() {
         if (item.status === 'done' && item.result) continue;
 
         setActiveVideoTabIndex(idx);
-        let uploadedFile: UploadedGeminiFile | null = null;
 
         try {
           // Pastikan durasi sudah terbaca untuk routing Auto
@@ -693,20 +730,6 @@ export default function App() {
                 )
               : item.file;
 
-          uploadedFile = await uploadVideoResumable(
-            fileForUpload,
-            apiKey.trim(),
-            (pct) => updateQueueItem(item.id, { progress: pct }),
-            (detail) => updateQueueItem(item.id, { statusDetail: detail }),
-            controller.signal
-          );
-
-          updateQueueItem(item.id, {
-            status: 'analyzing',
-            statusDetail: 'Menganalisis Video...',
-            progress: 100,
-          });
-
           const displayParticipant = `Video ${idx + 1} — ${item.name.replace(/\.[^.]+$/, '')}`;
 
           const userPrompt = [
@@ -716,15 +739,18 @@ export default function App() {
             combinedGuidesText,
           ].join('\n');
 
-          const { rawText, usedModel, didFallback } = await generateEvaluationWithFallback({
+          const { rawText, usedModel, didFallback } = await evaluateVideoViaServer({
+            file: fileForUpload,
             selectedModel,
             initialModel,
-            apiKey: apiKey.trim(),
-            uploadedFile,
-            fallbackMimeType: fileForUpload.type || 'video/mp4',
             userPrompt,
             isolateVoice,
+            onProgress: (pct) => updateQueueItem(item.id, { progress: pct }),
             onStatus: (detail) => updateQueueItem(item.id, { statusDetail: detail }),
+            onStageChange: (stage) =>
+              updateQueueItem(item.id, {
+                status: stage === 'uploading' ? 'uploading' : stage === 'fallback' ? 'fallback' : 'analyzing',
+              }),
             onFallback: () => updateQueueItem(item.id, { status: 'fallback' }),
             signal: controller.signal,
           });
@@ -772,10 +798,6 @@ export default function App() {
             statusDetail: 'Gagal',
             error: msg,
           });
-        } finally {
-          if (uploadedFile?.name) {
-            void deleteGeminiFile(uploadedFile.name, apiKey.trim());
-          }
         }
 
         // Jeda otomatis 8 detik sebelum lanjut ke video berikutnya
@@ -1198,10 +1220,9 @@ export default function App() {
 
             <button
               type="button"
-              disabled={!apiKey}
               onClick={() => setHistoryDrawerOpen(true)}
               aria-label="Riwayat Evaluasi"
-              className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
+              className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 history
@@ -1209,6 +1230,7 @@ export default function App() {
               <span className="hidden sm:inline">Riwayat ({history.length})</span>
               <span className="sm:hidden font-mono text-[12px]">{history.length}</span>
             </button>
+            <PWAInstallButton variant="header" />
           </div>
         </div>
       </header>
@@ -1282,98 +1304,6 @@ export default function App() {
           </div>
         )}
 
-        {/* GATE WAJIB: Blokir semua fitur sebelum API Key dimasukkan */}
-        {!apiKey ? (
-          <section
-            aria-label="Pengaturan Awal API Key"
-            className="max-w-xl mx-auto my-gutter-lg bg-surface-container-lowest border border-outline-variant rounded-lg p-4 sm:p-gutter-xl shadow-sm flex flex-col gap-gutter-lg"
-          >
-            <div className="flex items-start gap-gutter-md">
-              <div className="w-12 h-12 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[26px]" aria-hidden="true">
-                  lock
-                </span>
-              </div>
-              <div>
-                <span className="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm mb-gutter-xs">
-                  API Key Diperlukan
-                </span>
-                <h2 className="font-headline text-headline-md text-on-surface">
-                  Pasang Gemini API Key untuk Memulai
-                </h2>
-                <p className="text-body-md text-on-surface-variant mt-gutter-xs">
-                  Semua fitur evaluasi akan langsung terbuka setelah Anda memasukkan API Key pribadi (tersimpan lokal di perangkat Anda).
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-primary-container/60 border border-primary/20 rounded-md p-gutter-md flex flex-col gap-gutter-xs text-body-sm text-on-primary-container">
-              <p className="font-label text-label-md">Cara ambil API Key gratis (3 langkah):</p>
-              <ol className="flex flex-col gap-1 list-decimal list-inside">
-                <li>
-                  Buka{' '}
-                  <a
-                    href="https://aistudio.google.com/apikey"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline font-semibold text-primary"
-                  >
-                    aistudio.google.com/apikey
-                  </a>{' '}
-                  dan login dengan akun Google.
-                </li>
-                <li>Klik tombol <strong>Create API key</strong> lalu pilih proyek baru atau yang tersedia.</li>
-                <li>Salin kode berawalan <code>AIza...</code> lalu tempel di kolom bawah ini.</li>
-              </ol>
-            </div>
-
-            <form onSubmit={handleSaveInlineApiKey} className="flex flex-col gap-gutter-md">
-              <label className="flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-md text-on-surface">Google Gemini API Key</span>
-                <div className="relative flex items-center">
-                  <input
-                    type={showInlineApiKey ? 'text' : 'password'}
-                    value={inlineApiKey}
-                    onChange={(e) => {
-                      setInlineApiKey(e.target.value);
-                      if (inlineApiError) setInlineApiError('');
-                    }}
-                    placeholder="Tempel kode API Key Anda di sini (AIzaSy...)"
-                    autoFocus
-                    className="w-full min-h-[48px] pl-gutter-md pr-12 py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowInlineApiKey(!showInlineApiKey)}
-                    aria-label="Tampilkan atau sembunyikan API Key"
-                    className="absolute right-1 w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
-                  >
-                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                      {showInlineApiKey ? 'visibility_off' : 'visibility'}
-                    </span>
-                  </button>
-                </div>
-              </label>
-
-              {inlineApiError && (
-                <div role="alert" className="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">
-                  {inlineApiError}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all"
-              >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  vpn_key
-                </span>
-                <span>Simpan API Key &amp; Buka Aplikasi</span>
-              </button>
-            </form>
-          </section>
-        ) : (
-          <>
             {/* Navigation Tabs: Tab 1 (Input) & Tab 2 (Hasil Evaluasi) */}
             <nav
               aria-label="Navigasi utama"
@@ -2355,8 +2285,6 @@ export default function App() {
                 )}
               </div>
             )}
-          </>
-        )}
         </div>
 
         {/* VIEW 2: SETTINGS */}
@@ -2367,7 +2295,7 @@ export default function App() {
               <div>
                 <h2 className="font-headline text-headline-md text-on-surface">Pengaturan &amp; Bantuan</h2>
                 <p className="text-body-sm text-on-surface-variant">
-                  Kelola notifikasi pengingat, API Key, cache lokal, riwayat update, dan bantuan QA
+                  Kelola notifikasi pengingat, penyimpanan lokal, riwayat update, dan bantuan QA
                 </p>
               </div>
               <span className="px-gutter-sm py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
@@ -2394,27 +2322,30 @@ export default function App() {
                   </div>
                 </div>
 
-                {notifPermission === 'unsupported' ? (
-                  weeklyReminderEnabled ? (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
-                      <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-                      Aktif (Mode Pengingat Dalam Aplikasi)
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label text-[11px]">
-                      <span className="w-2 h-2 rounded-full bg-outline" aria-hidden="true" />
-                      Nonaktif
-                    </span>
-                  )
-                ) : notifPermission === 'granted' ? (
+                {pushSubscribed && notifPermission === 'granted' ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
                     <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-                    Aktif
+                    Push HP Aktif (Latar Belakang)
+                  </span>
+                ) : notifPermission === 'granted' ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
+                    Notif Browser Aktif
                   </span>
                 ) : notifPermission === 'denied' ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label text-[11px]">
                     <span className="w-2 h-2 rounded-full bg-error" aria-hidden="true" />
                     Diblokir Browser
+                  </span>
+                ) : isIOS && !isInstalled ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" />
+                    Perlu Add to Home Screen
+                  </span>
+                ) : weeklyReminderEnabled ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                    Aktif (Dalam Aplikasi)
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label text-[11px]">
@@ -2424,22 +2355,45 @@ export default function App() {
                 )}
               </header>
 
+              {isInIframe && (
+                <div className="bg-primary-container/70 border border-primary/30 rounded-md p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+                  <div className="text-body-sm text-on-primary-container">
+                    <p className="font-label text-label-md">Agar Notifikasi Masuk ke Layar HP Seperti WhatsApp:</p>
+                    <p className="mt-0.5">
+                      Saat ini aplikasi terbuka di dalam preview frame. Buka langsung di tab Chrome/Safari HP lalu izinkan notifikasi atau pasang ke Layar Utama.
+                    </p>
+                  </div>
+                  <a
+                    href={typeof window !== 'undefined' ? window.location.href : '/'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      open_in_new
+                    </span>
+                    <span>Buka di Tab Browser</span>
+                  </a>
+                </div>
+              )}
+
               <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex items-center justify-between gap-gutter-md">
                 <div className="flex flex-col gap-0.5 min-w-0">
                   <span className="font-label text-label-md text-on-surface">
-                    Ingatkan Setiap Minggu Pukul 21.00
+                    Ingatkan Setiap Minggu Pukul 21.00 WIB
                   </span>
                   <span className="text-body-sm text-on-surface-variant">
-                    Mengingatkan 3 jam sebelum file panduan kedaluwarsa.
+                    Push otomatis masuk ke bar notifikasi HP walau aplikasi ditutup (H-3 jam sebelum reset Senin).
                   </span>
                 </div>
                 <button
                   type="button"
                   role="switch"
+                  disabled={pushBusy}
                   aria-checked={weeklyReminderEnabled}
                   aria-label="Aktifkan pengingat mingguan setiap Minggu pukul 21.00"
                   onClick={handleToggleWeeklyReminder}
-                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 disabled:opacity-60 ${
                     weeklyReminderEnabled ? 'bg-primary' : 'bg-outline/40'
                   }`}
                 >
@@ -2451,7 +2405,21 @@ export default function App() {
                 </button>
               </div>
 
-              {notifPermission === 'denied' && (
+              {!isInstalled && !isInIframe && (
+                <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">
+                  <p className="font-label text-label-md text-on-surface">
+                    Pasang ke Layar Utama HP (Disarankan untuk Android &amp; iPhone)
+                  </p>
+                  <p className="text-body-sm text-on-surface-variant">
+                    {isIOS
+                      ? 'Di iPhone, notifikasi seperti WhatsApp hanya aktif jika aplikasi dipasang via Share → Add to Home Screen lalu dibuka dari ikon tersebut.'
+                      : 'Pasang sebagai aplikasi di HP agar notifikasi muncul penuh dengan ikon BRI dan suara di layar kunci.'}
+                  </p>
+                  <PWAInstallButton variant="card" />
+                </div>
+              )}
+
+              {notifPermission === 'denied' && !isInIframe && (
                 <div role="alert" className="bg-error-container/60 border border-error/25 rounded p-gutter-sm text-body-sm text-on-error-container">
                   Izin notifikasi diblokir oleh browser. Untuk mengaktifkannya di HP: ketuk ikon gembok / pengaturan situs di sebelah alamat URL browser → pilih <strong>Izin / Permissions</strong> → ubah <strong>Notifikasi</strong> menjadi <strong>Izinkan (Allow)</strong>.
                 </div>
@@ -2463,11 +2431,27 @@ export default function App() {
                 </div>
               )}
 
-              <div className="flex justify-end">
+              <div className="flex flex-col sm:flex-row justify-end gap-gutter-sm">
                 <button
                   type="button"
+                  disabled={pushBusy || delayedPushSec !== null}
+                  onClick={handleDelayedLockscreenPushTest}
+                  className="w-full sm:w-auto min-h-[40px] px-gutter-md rounded border border-primary/40 bg-primary-container/60 text-on-primary-container font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-primary-container active:scale-[0.98] transition-all disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    screen_lock_portrait
+                  </span>
+                  <span>
+                    {delayedPushSec !== null
+                      ? `Tutup / Kunci Layar (${delayedPushSec} dtk)...`
+                      : 'Tes Push 5 Detik (Kunci Layar)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={pushBusy}
                   onClick={handleTestNotification}
-                  className="w-full sm:w-auto min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-primary-container active:scale-[0.98] transition-all"
+                  className="w-full sm:w-auto min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-primary-container active:scale-[0.98] transition-all disabled:opacity-60"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     send
@@ -2475,101 +2459,6 @@ export default function App() {
                   <span>Tes Notifikasi Sekarang</span>
                 </button>
               </div>
-            </section>
-
-            {/* Kartu 2: Konfigurasi Gemini API Key */}
-            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
-              <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
-                <div className="flex items-center gap-gutter-sm">
-                  <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                      vpn_key
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="font-headline text-headline-sm text-on-surface">
-                      Konfigurasi Gemini API Key
-                    </h3>
-                    <p className="text-body-sm text-on-surface-variant">
-                      Disimpan mandiri di perangkat Anda (<code>custom_gemini_api_key</code>)
-                    </p>
-                  </div>
-                </div>
-
-                {customApiKey ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-                    Menggunakan API Key Kustom
-                  </span>
-                ) : defaultEnvApiKey ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
-                    Menggunakan API Key Bawaan
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-error" aria-hidden="true" />
-                    Belum Terpasang
-                  </span>
-                )}
-              </header>
-
-              <form onSubmit={handleSaveSettingsApiKey} className="flex flex-col gap-gutter-sm">
-                <label className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-md text-on-surface">Google Gemini API Key</span>
-                  <div className="relative flex items-center">
-                    <input
-                      type={showSettingsApiKey ? 'text' : 'password'}
-                      value={settingsApiInput}
-                      onChange={(e) => setSettingsApiInput(e.target.value)}
-                      placeholder="AIzaSy..."
-                      className="w-full min-h-[44px] pl-gutter-md pr-12 py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowSettingsApiKey(!showSettingsApiKey)}
-                      aria-label="Tampilkan atau sembunyikan API Key"
-                      className="absolute right-1 w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
-                    >
-                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                        {showSettingsApiKey ? 'visibility_off' : 'visibility'}
-                      </span>
-                    </button>
-                  </div>
-                </label>
-
-                {settingsApiFeedback && (
-                  <div
-                    role="status"
-                    className="bg-primary-container/60 text-on-primary-container rounded p-gutter-sm text-body-sm"
-                  >
-                    {settingsApiFeedback}
-                  </div>
-                )}
-
-                <div className="flex flex-col sm:flex-row gap-gutter-sm">
-                  <button
-                    type="submit"
-                    className="w-full sm:flex-1 min-h-[44px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
-                  >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      save
-                    </span>
-                    <span>Simpan Key</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!customApiKey}
-                    onClick={handleResetSettingsApiKey}
-                    className="w-full sm:w-auto min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container-low text-error font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-error-container/50 active:scale-[0.98] transition-all disabled:opacity-40"
-                  >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      delete_outline
-                    </span>
-                    <span>Reset / Hapus</span>
-                  </button>
-                </div>
-              </form>
             </section>
 
             {/* Kartu 2: Panduan Singkat & Manajemen Penyimpanan */}
@@ -2858,7 +2747,7 @@ export default function App() {
                   Hapus Cache &amp; Reset Lokal?
                 </h3>
                 <p className="text-body-sm text-on-surface-variant mt-1">
-                  Semua file panduan tersimpan, antrean video, dan riwayat evaluasi di perangkat ini akan dihapus. API Key dan status versi aplikasi tetap aman.
+                  Semua file panduan tersimpan, antrean video, dan riwayat evaluasi di perangkat ini akan dihapus. Status versi aplikasi dan pengaturan pengingat tetap aman.
                 </p>
               </div>
             </header>
@@ -3026,119 +2915,6 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal Pengaturan API Key */}
-      {apiModalOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="api-modal-title"
-          onClick={() => setApiModalOpen(false)}
-          className="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg"
-        >
-          <form
-            onSubmit={handleSaveApiKey}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-xl"
-          >
-            <header className="flex items-start justify-between gap-gutter-sm">
-              <div>
-                <h2 id="api-modal-title" className="font-headline text-headline-md text-on-surface">
-                  Pengaturan Gemini API Key
-                </h2>
-                <p className="text-body-sm text-on-surface-variant mt-gutter-xs">
-                  Disimpan lokal di perangkat Anda (localStorage).
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setApiModalOpen(false)}
-                aria-label="Tutup"
-                className="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
-              >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </header>
-
-            <label className="flex flex-col gap-gutter-xs">
-              <span className="font-label text-label-md text-on-surface">Google Gemini API Key</span>
-              <div className="relative flex items-center">
-                <input
-                  ref={apiKeyInputRef}
-                  type={showApiKey ? 'text' : 'password'}
-                  value={draftApiKey}
-                  onChange={(e) => setDraftApiKey(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="w-full min-h-[44px] pl-gutter-md pr-12 py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowApiKey(!showApiKey)}
-                  aria-label="Tampilkan atau sembunyikan API Key"
-                  className="absolute right-1 w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
-                >
-                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                    {showApiKey ? 'visibility_off' : 'visibility'}
-                  </span>
-                </button>
-              </div>
-            </label>
-
-            <div className="bg-primary-container/60 border border-outline-variant rounded p-gutter-md text-body-sm text-on-primary-container flex flex-col gap-1">
-              <p className="font-label text-label-md">Cara ambil API Key gratis (3 langkah):</p>
-              <p>
-                1. Buka{' '}
-                <a
-                  href="https://aistudio.google.com/apikey"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline font-semibold text-primary"
-                >
-                  aistudio.google.com/apikey
-                </a>{' '}
-                dan login dengan akun Google.
-              </p>
-              <p>2. Klik tombol &ldquo;Create API key&rdquo; lalu pilih proyek baru/tersedia.</p>
-              <p>3. Salin kode berawalan &ldquo;AIza...&rdquo; dan tempel di kolom atas.</p>
-            </div>
-
-            <footer className="flex items-center justify-between gap-gutter-sm">
-              {customApiKey ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    persistCustomApiKey('');
-                    setDraftApiKey('');
-                    setApiModalOpen(false);
-                  }}
-                  className="min-h-[44px] px-gutter-md rounded text-error font-label text-label-md hover:bg-error-container/50"
-                >
-                  Hapus Key
-                </button>
-              ) : (
-                <span />
-              )}
-              <div className="flex items-center gap-gutter-sm">
-                <button
-                  type="button"
-                  onClick={() => setApiModalOpen(false)}
-                  className="min-h-[44px] px-gutter-lg rounded border border-outline-variant text-on-surface font-label text-label-lg hover:bg-surface-container"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="min-h-[44px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
-                >
-                  Simpan
-                </button>
-              </div>
-            </footer>
-          </form>
-        </div>
-      )}
-
       {/* Modal Riwayat Evaluasi */}
       {historyDrawerOpen && (
         <div
@@ -3273,48 +3049,43 @@ export default function App() {
             <div className="flex flex-col gap-gutter-sm overflow-y-auto pr-1 text-body-sm">
               {[
                 {
-                  icon: 'vpn_key',
-                  title: '1. Pengaturan API Key (Wajib di Awal)',
-                  desc: 'Masukkan API Key Google AI Studio pribadi Anda di layar awal atau kapan saja melalui menu Settings di bar navigasi bawah. Key disimpan aman hanya di perangkat Anda.',
-                },
-                {
                   icon: 'upload_file',
-                  title: '2. Panduan Roleplay Minggu Ini (.xlsx / .pdf / .docx)',
+                  title: '1. Panduan Roleplay Minggu Ini (.xlsx / .pdf / .docx)',
                   desc: 'Tempat memasukkan file skrip/aturan resmi sebagai acuan penilaian AI. Bisa klik tombol "+ Tambah File" atau langsung tarik file dari folder Download. File kembar otomatis ditolak, dan daftar panduan otomatis di-reset tiap hari Senin.',
                 },
                 {
                   icon: 'smart_toy',
-                  title: '3. Pilih Model AI Penilai (Default: Auto)',
-                  desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai durasi video (<2 mnt: Flash Lite, 2–6 mnt: 3.8 Flash, >6 mnt: 4 Hydrogen) dan otomatis pindah ke cadangan (atau tunggu 60 detik) jika kuota penuh. Pilihan manual juga tersedia.',
+                  title: '2. Pilih Model AI Penilai (Default: Auto)',
+                  desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai durasi video (<2 mnt: Flash Lite, ≥2 mnt: Gemini 4 Hydrogen) dan otomatis pindah ke cadangan (atau tunggu 60 detik) jika kuota penuh. Pilihan manual juga tersedia.',
                 },
                 {
                   icon: 'video_file',
-                  title: '4. Antrean Multi-Video (Maks. 5) & Rekam Tab',
+                  title: '3. Antrean Multi-Video (Maks. 5) & Rekam Tab',
                   desc: 'Bisa pilih/tarik hingga 5 video sekaligus. Khusus di laptop, tombol "Rekam Layar / Tab Browser" memungkinkan rekam langsung tab Dashboard BRI tanpa download (ingat centang "Bagikan audio tab"). Video diproses satu per satu dengan jeda 8 detik agar stabil.',
                 },
                 {
                   icon: 'graphic_eq',
-                  title: '5. Fokus Suara Peserta (Saring Adzan & Kebisingan)',
+                  title: '4. Fokus Suara Peserta (Saring Adzan & Kebisingan)',
                   desc: 'Aktif otomatis untuk menjernihkan suara percakapan petugas & nasabah, mengabaikan suara adzan/speaker masjid/kebisingan luar, serta mengonfirmasi ucapan lewat gerak bibir peserta.',
                 },
                 {
                   icon: 'stop_circle',
-                  title: '6. Hentikan Analisis & Cek Video Tidak Sesuai',
+                  title: '5. Hentikan Analisis & Cek Video Tidak Sesuai',
                   desc: 'Jika salah memasukkan video saat proses upload/analisis berjalan, klik "Hentikan" untuk membatalkan. Jika isi video tidak nyambung atau tidak ada dalam skrip yang diunggah, aplikasi otomatis memberi peringatan.',
                 },
                 {
                   icon: 'chat',
-                  title: '7. Wadah Hasil per Video & Salin Semua WA',
+                  title: '6. Wadah Hasil per Video & Salin Semua WA',
                   desc: 'Tiap video punya tab hasilnya sendiri (Video 1–Video 5) agar tidak tertukar. Jika minimal 2 video selesai, muncul tombol "Salin Semua Ringkasan WA" untuk menyalin semua ringkasan sekaligus ke grup.',
                 },
                 {
                   icon: 'install_mobile',
-                  title: '8. Menu Settings, Pengingat Minggu 21.00 & PWA',
-                  desc: 'Buka menu Settings di bar bawah untuk mengatur Notifikasi Pengingat Mingguan (tiap Minggu pukul 21.00 WIB sebelum panduan reset), mengganti API Key, melihat Changelog, atau menghapus cache lokal. Di HP, pasang aplikasi ke layar utama lewat "Add to Home Screen".',
+                  title: '7. Menu Settings, Pengingat Minggu 21.00 & PWA',
+                  desc: 'Buka menu Settings di bar bawah untuk mengatur Notifikasi Pengingat Mingguan (tiap Minggu pukul 21.00 WIB sebelum panduan reset), melihat Changelog, atau menghapus cache lokal. Di HP, pasang aplikasi ke layar utama lewat "Add to Home Screen".',
                 },
                 {
                   icon: 'support_agent',
-                  title: '9. Riwayat & Q&A Bantuan Teknis',
+                  title: '8. Riwayat & Q&A Bantuan Teknis',
                   desc: 'Riwayat menyimpan 10 evaluasi terakhir di perangkat. Jika ada kendala atau pertanyaan, hubungi 0895329689737 (Fatar Dhani Muhasibi) via WhatsApp (Sen–Jum 16.00–21.00, Sab–Min 06.00–22.00) atau lewat tombol di halaman Settings.',
                 },
               ].map((item) => (
@@ -3425,6 +3196,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <OfflineIndicator />
     </div>
   );
 }

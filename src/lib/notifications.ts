@@ -1,4 +1,5 @@
-import { safeGetItem, safeSetItem } from './evaluator';
+import { registerSW } from 'virtual:pwa-register';
+import { safeGetItem, safeSetItem } from './evaluatorCore';
 
 export const REMINDER_STORAGE_KEYS = {
   ENABLED: 'weekly_reminder_enabled',
@@ -12,11 +13,22 @@ export const REMINDER_NOTIFICATION = {
 
 export type BrowserNotifPermission = 'granted' | 'denied' | 'default' | 'unsupported';
 
+let swInitialized = false;
+
 export function getBrowserNotifPermission(): BrowserNotifPermission {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
   return Notification.permission;
+}
+
+export function isPushSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  );
 }
 
 export function loadReminderEnabled(): boolean {
@@ -43,9 +55,185 @@ export async function registerReminderServiceWorker(): Promise<ServiceWorkerRegi
     return null;
   }
   try {
-    return await navigator.serviceWorker.register('/sw.js');
+    if (!swInitialized) {
+      swInitialized = true;
+      registerSW({ immediate: true });
+    }
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (existing) return existing;
+
+    return await Promise.race<ServiceWorkerRegistration | null>([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
+    ]);
   } catch {
     return null;
+  }
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+export async function getCurrentPushSubscription(): Promise<PushSubscription | null> {
+  if (!isPushSupported()) return null;
+  try {
+    const reg = await registerReminderServiceWorker();
+    if (!reg) return null;
+    return await reg.pushManager.getSubscription();
+  } catch {
+    return null;
+  }
+}
+
+export async function subscribeDeviceToWebPush(): Promise<{
+  ok: boolean;
+  subscription?: PushSubscription;
+  error?: string;
+}> {
+  if (!isPushSupported()) {
+    return { ok: false, error: 'Browser tidak mendukung Web Push.' };
+  }
+  if (Notification.permission !== 'granted') {
+    return { ok: false, error: 'Izin notifikasi belum diberikan.' };
+  }
+
+  try {
+    const reg = await registerReminderServiceWorker();
+    if (!reg) {
+      return { ok: false, error: 'Service Worker belum siap.' };
+    }
+
+    const keyRes = await fetch('/api/push/vapid-public-key');
+    const keyData = (await keyRes.json().catch(() => ({}))) as { publicKey?: string; error?: string };
+    if (!keyRes.ok || !keyData.publicKey) {
+      return { ok: false, error: keyData.error || 'Gagal mengambil kunci server push.' };
+    }
+
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const keyBytes = urlBase64ToUint8Array(keyData.publicKey);
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: keyBytes.buffer as ArrayBuffer,
+      });
+    }
+
+    const saveRes = await fetch('/api/push/subscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        reminderEnabled: true,
+      }),
+    });
+
+    if (!saveRes.ok) {
+      const saveErr = (await saveRes.json().catch(() => ({}))) as { error?: string };
+      return { ok: false, error: saveErr.error || 'Gagal menyimpan langganan notifikasi.' };
+    }
+
+    return { ok: true, subscription: sub };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Gagal mendaftarkan Web Push perangkat.',
+    };
+  }
+}
+
+export async function unsubscribeDeviceFromWebPush(): Promise<void> {
+  try {
+    const sub = await getCurrentPushSubscription();
+    if (!sub) return;
+    await fetch('/api/push/unsubscribe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: sub.endpoint }),
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+export async function syncWebPushOnStartup(enabled: boolean): Promise<boolean> {
+  if (!isPushSupported() || Notification.permission !== 'granted') {
+    return false;
+  }
+  if (!enabled) {
+    return Boolean(await getCurrentPushSubscription());
+  }
+  const result = await subscribeDeviceToWebPush();
+  return result.ok;
+}
+
+export async function sendServerPushTest(delaySeconds = 0): Promise<{
+  ok: boolean;
+  scheduled?: boolean;
+  error?: string;
+}> {
+  const subResult = await subscribeDeviceToWebPush();
+  if (!subResult.ok || !subResult.subscription) {
+    return { ok: false, error: subResult.error || 'Perangkat belum terdaftar untuk push.' };
+  }
+
+  try {
+    const res = await fetch('/api/push/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: subResult.subscription.toJSON(),
+        delaySeconds,
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      scheduled?: boolean;
+      error?: string;
+    };
+
+    if (res.status === 410) {
+      await subResult.subscription.unsubscribe().catch(() => {});
+      const retrySub = await subscribeDeviceToWebPush();
+      if (retrySub.ok && retrySub.subscription) {
+        const retryRes = await fetch('/api/push/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subscription: retrySub.subscription.toJSON(),
+            delaySeconds,
+          }),
+        });
+        const retryData = (await retryRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          scheduled?: boolean;
+          error?: string;
+        };
+        return {
+          ok: retryRes.ok && Boolean(retryData.ok),
+          scheduled: retryData.scheduled,
+          error: retryData.error,
+        };
+      }
+    }
+
+    return {
+      ok: res.ok && Boolean(data.ok),
+      scheduled: data.scheduled,
+      error: data.error,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Gagal menghubungi server push.',
+    };
   }
 }
 
@@ -57,21 +245,22 @@ export async function triggerWeeklyNotification(): Promise<boolean> {
     return false;
   }
 
-  const options: NotificationOptions = {
+  const options = {
     body: REMINDER_NOTIFICATION.body,
-    icon: '/icon.svg',
-    badge: '/icon.svg',
+    icon: '/pwa-192x192.png',
+    badge: '/pwa-badge-96x96.png',
     tag: 'bri-weekly-roleplay-reminder',
-  };
+    renotify: true,
+    requireInteraction: true,
+    vibrate: [300, 120, 300, 120, 400],
+    data: { url: '/' },
+  } as NotificationOptions;
 
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration('/sw.js')
-        || (await registerReminderServiceWorker());
-      if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(REMINDER_NOTIFICATION.title, options);
-        return true;
-      }
+    const reg = await registerReminderServiceWorker();
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(REMINDER_NOTIFICATION.title, options);
+      return true;
     }
   } catch {
     // Fallback to Notification constructor
@@ -97,7 +286,9 @@ export function triggerReminderVibration(): void {
 
 export function playGentleReminderChime(): void {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;

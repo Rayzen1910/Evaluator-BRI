@@ -15,11 +15,11 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     title: 'v1.2.0 (Terbaru) — Navigasi, Pengingat & Pengaturan',
     isLatest: true,
     summary:
-      'Penambahan Pop-up info update otomatis per versi, Bottom Navigation Bar (Evaluasi & Settings), notifikasi pengingat otomatis setiap Minggu pukul 21.00 (H-3 jam masa berlaku file panduan), konfigurasi Gemini API Key mandiri, dan pusat bantuan QA.',
+      'Penambahan Pop-up info update otomatis per versi, Bottom Navigation Bar (Evaluasi & Settings), notifikasi pengingat otomatis setiap Minggu pukul 21.00 (H-3 jam masa berlaku file panduan), sistem evaluasi AI server-side, dan pusat bantuan QA.',
     highlights: [
       'Bottom Navigation Bar (Evaluasi & Settings) ramah satu tangan di HP',
       'Notifikasi pengingat mingguan otomatis tiap Minggu pukul 21.00 WIB + tombol Tes Notifikasi',
-      'Konfigurasi Gemini API Key mandiri di halaman Settings dengan fallback otomatis',
+      'Pemrosesan evaluasi Gemini AI terintegrasi di server dengan fallback model otomatis',
       'Pop-up info update ("What\'s New") otomatis 1x setiap ada versi baru',
       'Pusat bantuan & kontak langsung QA (Fatar Dhani Muhasibi) via WhatsApp',
     ],
