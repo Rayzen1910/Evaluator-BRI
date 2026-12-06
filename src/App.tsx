@@ -85,10 +85,10 @@ export default function App() {
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Opening launch animation with progress bar (~1.3s total)
+  // Opening launch animation with progress bar (~2.6s total)
   useEffect(() => {
     const start = performance.now();
-    const duration = 1250;
+    const duration = 2600;
     let rafId = 0;
 
     const tick = (now: number) => {
@@ -102,7 +102,7 @@ export default function App() {
         rafId = requestAnimationFrame(tick);
       } else {
         setLaunchFadeOut(true);
-        setTimeout(() => setIsLaunching(false), 320);
+        setTimeout(() => setIsLaunching(false), 400);
       }
     };
 
