@@ -474,11 +474,64 @@ export default function App() {
           </button>
         </nav>
 
-        {/* TAB 1: Input Panduan & Video Peserta */}
+        {/* Onboarding Banner: Muncul otomatis jika pengguna belum memasang API Key */}
+        {!apiKey && (
+          <div
+            role="region"
+            aria-label="Panduan pemasangan API Key"
+            className="mb-gutter-lg bg-primary-container/70 border border-primary/25 rounded-md p-gutter-lg flex flex-col md:flex-row md:items-center justify-between gap-gutter-md"
+          >
+            <div className="flex items-start gap-gutter-md">
+              <div className="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0 mt-0.5">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  key
+                </span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <h2 className="font-headline text-headline-sm text-on-primary-container">
+                  Belum ada Gemini API Key? Ikuti 3 langkah cepat ini:
+                </h2>
+                <ol className="text-body-sm text-on-primary-container/90 flex flex-col gap-0.5 list-decimal list-inside">
+                  <li>
+                    Buka{' '}
+                    <a
+                      href="https://aistudio.google.com/apikey"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline font-semibold text-primary"
+                    >
+                      aistudio.google.com/apikey
+                    </a>{' '}
+                    → login Google → klik <strong>Create API key</strong> → salin kode <code>AIza...</code>
+                  </li>
+                  <li>
+                    Klik tombol <strong>Pasang API Key Sekarang</strong> di samping (atau tombol <strong>API Key</strong> bertitik merah di kanan atas).
+                  </li>
+                  <li>
+                    Tempel kode ke kolom <strong>Google Gemini API Key</strong> lalu klik <strong>Simpan</strong> (tersimpan aman di perangkat Anda).
+                  </li>
+                </ol>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={openApiModal}
+              className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-gutter-xs shrink-0 hover:opacity-95 active:scale-[0.98] transition-all"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                vpn_key
+              </span>
+              <span>Pasang API Key Sekarang</span>
+            </button>
+          </div>
+        )}
+
+        {/* TAB 1: Input Panduan & Video Peserta (Seimbang 50% / 50%) */}
         {mainTab === 'input' && (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-start">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg md:gap-gutter-xl items-stretch">
             {/* Kartu 1: Panduan Roleplay Minggu Ini */}
-            <section className="md:col-span-5 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
               <header className="flex items-start justify-between gap-gutter-sm">
                 <div className="min-w-0">
                   <h2 className="font-headline text-headline-sm text-on-surface">
@@ -552,7 +605,7 @@ export default function App() {
                 className="hidden"
               />
 
-              <div className="flex flex-wrap gap-gutter-sm">
+              <div className="mt-auto pt-gutter-sm flex flex-wrap gap-gutter-sm">
                 <button
                   type="button"
                   disabled={guideParsing}
@@ -577,7 +630,7 @@ export default function App() {
             </section>
 
             {/* Kartu 2: Evaluasi Video Peserta */}
-            <section className="md:col-span-7 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
               <h2 className="font-headline text-headline-sm text-on-surface">Evaluasi Video Peserta</h2>
 
               <label className="flex flex-col gap-gutter-xs">
@@ -730,7 +783,7 @@ export default function App() {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-gutter-sm">
+              <div className="mt-auto pt-gutter-sm flex flex-wrap items-center gap-gutter-sm">
                 <button
                   type="button"
                   disabled={isEvaluating}
@@ -809,7 +862,7 @@ export default function App() {
                       {evaluationResult.participantName}
                     </h2>
                   </div>
-                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                  <div className="mt-auto pt-gutter-sm flex flex-wrap items-center gap-gutter-sm">
                     <button
                       type="button"
                       onClick={() => setMainTab('input')}
