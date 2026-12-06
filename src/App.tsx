@@ -1653,6 +1653,27 @@ export default function App() {
         )}
       </main>
 
+      {/* Footer Q&A / Bantuan */}
+      <footer className="mt-auto border-t border-outline-variant bg-surface-container-lowest">
+        <div className="max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm text-body-sm text-on-surface-variant">
+          <span>Evaluator Roleplay BRI • Quality Assurance &amp; Service Excellence</span>
+          <div className="flex items-center gap-gutter-xs">
+            <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
+              support_agent
+            </span>
+            <span>Q&amp;A / Bantuan:</span>
+            <a
+              href="https://wa.me/62895329689737"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-primary hover:underline"
+            >
+              0895329689737 (Fatar Dhani Muhasibi)
+            </a>
+          </div>
+        </div>
+      </footer>
+
       {/* Modal Pengaturan API Key */}
       {apiModalOpen && (
         <div
@@ -1935,6 +1956,11 @@ export default function App() {
                   title: '7. Riwayat Evaluasi',
                   desc: 'Menyimpan hingga 10 hasil evaluasi terakhir di perangkat Anda agar bisa dibuka kembali atau di-copy ulang kapan saja.',
                 },
+                {
+                  icon: 'support_agent',
+                  title: '8. Q&A & Bantuan Teknis',
+                  desc: 'Jika ada pertanyaan, kendala penggunaan, atau butuh bantuan terkait aplikasi, silakan hubungi 0895329689737 (Fatar Dhani Muhasibi) melalui WhatsApp.',
+                },
               ].map((item) => (
                 <div
                   key={item.title}
@@ -1951,7 +1977,18 @@ export default function App() {
               ))}
             </div>
 
-            <footer className="flex justify-end pt-gutter-xs border-t border-outline-variant">
+            <footer className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-outline-variant">
+              <a
+                href="https://wa.me/62895329689737"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[40px] px-gutter-md rounded bg-success-container text-on-success-container font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-90"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  chat
+                </span>
+                <span>Q&amp;A: Hubungi 0895329689737 (Fatar Dhani Muhasibi)</span>
+              </a>
               <button
                 type="button"
                 onClick={() => setGuideModalOpen(false)}
