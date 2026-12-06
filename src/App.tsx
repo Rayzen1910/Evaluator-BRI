@@ -242,20 +242,37 @@ export default function App() {
     setGuideParsing(true);
     setWeeklyResetBanner(false);
     try {
+      const existingNames = new Set(guides.map((g) => g.name.trim().toLowerCase()));
+      const duplicateNames: string[] = [];
       const parsedItems: GuideItem[] = [];
+
       for (const f of files) {
-        const lower = f.name.toLowerCase();
-        if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+        const normalizedName = f.name.trim().toLowerCase();
+        if (existingNames.has(normalizedName)) {
+          duplicateNames.push(f.name);
+          continue;
+        }
+        existingNames.add(normalizedName);
+
+        if (normalizedName.endsWith('.xlsx') || normalizedName.endsWith('.xls')) {
           parsedItems.push(await parseExcelFile(f));
-        } else if (lower.endsWith('.pdf')) {
+        } else if (normalizedName.endsWith('.pdf')) {
           parsedItems.push(await parsePdfFile(f));
-        } else if (lower.endsWith('.docx')) {
+        } else if (normalizedName.endsWith('.docx')) {
           parsedItems.push(await parseDocxFile(f));
         } else {
           throw new Error(`Format tidak didukung: ${f.name} (gunakan .xlsx, .xls, .pdf, atau .docx)`);
         }
       }
-      persistGuides([...guides, ...parsedItems]);
+
+      if (parsedItems.length > 0) {
+        persistGuides([...guides, ...parsedItems]);
+      }
+      if (duplicateNames.length > 0) {
+        setGuideError(
+          `File sudah ada dan ditolak (duplikat): ${duplicateNames.join(', ')}`
+        );
+      }
     } catch (err) {
       setGuideError(err instanceof Error ? err.message : 'Gagal membaca file panduan.');
     } finally {
