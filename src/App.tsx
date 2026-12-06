@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  cleanWhatsAppText,
+  clearGuidesFromStorage,
   DEFAULT_SAMPLE_GUIDES,
   EvaluationRecord,
   formatFileSize,
   formatIndonesianPeriod,
   formatWeekId,
+  getInitialApiKey,
   getMondayOfCurrentWeek,
   GuideItem,
+  loadGuidesFromStorage,
   parseEvaluationMarkdown,
   parseExcelFile,
   parsePdfFile,
@@ -14,6 +18,7 @@ import {
   safeRemoveItem,
   safeSetItem,
   SAMPLE_RESULT,
+  saveGuidesToStorage,
   STORAGE_KEYS,
   SYSTEM_INSTRUCTION_V6,
   uploadVideoResumable,
@@ -23,7 +28,7 @@ export default function App() {
   const currentMonday = useMemo(() => getMondayOfCurrentWeek(), []);
   const currentPeriodLabel = useMemo(() => formatIndonesianPeriod(currentMonday), [currentMonday]);
 
-  const [apiKey, setApiKey] = useState<string>(() => safeGetItem(STORAGE_KEYS.API_KEY) || '');
+  const [apiKey, setApiKey] = useState<string>(() => getInitialApiKey());
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [draftApiKey, setDraftApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
@@ -61,32 +66,41 @@ export default function App() {
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Weekly cycle auto-reset every Monday
+  // Weekly cycle auto-reset every Monday (00:00 local time) using IndexedDB + localStorage
   useEffect(() => {
-    const checkWeeklyCycle = () => {
+    let active = true;
+    const checkWeeklyCycle = async () => {
       const nowWeekId = formatWeekId(getMondayOfCurrentWeek());
-      const storedWeekId = safeGetItem(STORAGE_KEYS.WEEK_ID);
-      const rawGuides = safeGetItem(STORAGE_KEYS.GUIDES);
-      if (storedWeekId && storedWeekId !== nowWeekId) {
-        safeRemoveItem(STORAGE_KEYS.GUIDES);
-        safeSetItem(STORAGE_KEYS.WEEK_ID, nowWeekId);
+      const stored = await loadGuidesFromStorage();
+      if (!active) return;
+
+      if (stored && stored.weekId && stored.weekId !== nowWeekId) {
+        await clearGuidesFromStorage(nowWeekId);
+        if (!active) return;
         setGuides([]);
         setWeeklyResetBanner(true);
+      } else if (stored && stored.guides.length > 0) {
+        setGuides(stored.guides);
+      } else if (stored && stored.weekId === nowWeekId) {
+        setGuides(stored.guides);
       } else {
-        if (!storedWeekId) safeSetItem(STORAGE_KEYS.WEEK_ID, nowWeekId);
-        if (rawGuides) {
-          try {
-            const parsed = JSON.parse(rawGuides);
-            if (Array.isArray(parsed)) setGuides(parsed);
-          } catch {
-            // ignore corrupted storage
-          }
-        }
+        await saveGuidesToStorage({ weekId: nowWeekId, guides: DEFAULT_SAMPLE_GUIDES });
       }
     };
-    checkWeeklyCycle();
-    window.addEventListener('focus', checkWeeklyCycle);
-    return () => window.removeEventListener('focus', checkWeeklyCycle);
+
+    void checkWeeklyCycle();
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void checkWeeklyCycle();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, []);
 
   // Close modals on Escape key
@@ -110,8 +124,8 @@ export default function App() {
 
   const persistGuides = (nextGuides: GuideItem[]) => {
     setGuides(nextGuides);
-    safeSetItem(STORAGE_KEYS.WEEK_ID, formatWeekId(getMondayOfCurrentWeek()));
-    safeSetItem(STORAGE_KEYS.GUIDES, JSON.stringify(nextGuides));
+    const weekId = formatWeekId(getMondayOfCurrentWeek());
+    void saveGuidesToStorage({ weekId, guides: nextGuides });
   };
 
   const persistHistory = (nextHistory: EvaluationRecord[]) => {
@@ -276,7 +290,7 @@ export default function App() {
   };
 
   const handleCopyWhatsApp = async (lines: string[]) => {
-    const textToCopy = (lines || []).join('\n');
+    const textToCopy = cleanWhatsAppText(lines);
     let copied = false;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -907,6 +921,24 @@ export default function App() {
                 </button>
               </div>
             </label>
+
+            <div className="bg-primary-container/60 border border-outline-variant rounded p-gutter-md text-body-sm text-on-primary-container flex flex-col gap-1">
+              <p className="font-label text-label-md">Cara ambil API Key gratis (3 langkah):</p>
+              <p>
+                1. Buka{' '}
+                <a
+                  href="https://aistudio.google.com/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-semibold text-primary"
+                >
+                  aistudio.google.com/apikey
+                </a>{' '}
+                dan login dengan akun Google.
+              </p>
+              <p>2. Klik tombol &ldquo;Create API key&rdquo; lalu pilih proyek baru/tersedia.</p>
+              <p>3. Salin kode berawalan &ldquo;AIza...&rdquo; dan tempel di kolom atas.</p>
+            </div>
 
             <footer className="flex items-center justify-between gap-gutter-sm">
               {apiKey ? (
