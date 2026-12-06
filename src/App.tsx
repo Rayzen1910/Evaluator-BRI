@@ -86,6 +86,7 @@ export default function App() {
   const [mainTab, setMainTab] = useState<'input' | 'result'>('input');
   const [resultTab, setResultTab] = useState<'summary' | 'transcript' | 'full'>('summary');
   const [copiedToast, setCopiedToast] = useState(false);
+  const [guideModalOpen, setGuideModalOpen] = useState(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [history, setHistory] = useState<EvaluationRecord[]>(() => {
     try {
@@ -172,12 +173,13 @@ export default function App() {
       if (e.key === 'Escape') {
         if (apiModalOpen) setApiModalOpen(false);
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
+        if (guideModalOpen) setGuideModalOpen(false);
         if (mismatchReason) setMismatchReason(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [apiModalOpen, historyDrawerOpen, mismatchReason]);
+  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, mismatchReason]);
 
   // Auto-focus API key input when modal opens
   useEffect(() => {
@@ -735,8 +737,20 @@ export default function App() {
             </span>
           </div>
 
-          {/* Right: API Key Settings & History */}
+          {/* Right: Panduan, API Key Settings & History */}
           <div className="order-2 md:order-3 flex items-center gap-gutter-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setGuideModalOpen(true)}
+              aria-label="Panduan Fitur"
+              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-primary-container/70 border border-primary/25 text-on-primary-container font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                help
+              </span>
+              <span className="hidden sm:inline">Panduan</span>
+            </button>
+
             <button
               type="button"
               onClick={openApiModal}
@@ -1839,6 +1853,113 @@ export default function App() {
                 </button>
               </footer>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Modal Panduan Penggunaan Fitur */}
+      {guideModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="guide-modal-title"
+          onClick={() => setGuideModalOpen(false)}
+          className="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[85vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-xl"
+          >
+            <header className="flex items-start justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
+              <div className="flex items-center gap-gutter-sm">
+                <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    menu_book
+                  </span>
+                </div>
+                <div>
+                  <h2 id="guide-modal-title" className="font-headline text-headline-md text-on-surface">
+                    Panduan Fitur Aplikasi
+                  </h2>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Penjelasan singkat fungsi tiap menu &amp; tombol agar mudah digunakan
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuideModalOpen(false)}
+                aria-label="Tutup panduan"
+                className="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            <div className="flex flex-col gap-gutter-sm overflow-y-auto pr-1 text-body-sm">
+              {[
+                {
+                  icon: 'vpn_key',
+                  title: '1. Pengaturan API Key (Wajib di Awal)',
+                  desc: 'Menghubungkan aplikasi dengan akun Google AI Studio pribadi Anda (gratis). Key disimpan aman hanya di browser perangkat Anda. Titik hijau berarti sudah terpasang.',
+                },
+                {
+                  icon: 'upload_file',
+                  title: '2. Panduan Roleplay Minggu Ini (.xlsx / .pdf / .docx)',
+                  desc: 'Tempat memasukkan file skrip/aturan resmi sebagai acuan penilaian AI. Bisa klik tombol "+ Tambah File" atau langsung tarik file dari folder Download. File kembar otomatis ditolak, dan daftar panduan otomatis di-reset tiap hari Senin.',
+                },
+                {
+                  icon: 'smart_toy',
+                  title: '3. Pilihan Model AI Evaluator (Free Tier)',
+                  desc: 'Pilih otak AI yang menilai video (semua gratis): Gemini 4 Hydrogen paling teliti membaca gestur & skrip; 3.8 Flash lebih cepat & kuota lebih lega; 3.5 Flash Lite paling ringan untuk video singkat.',
+                },
+                {
+                  icon: 'video_file',
+                  title: '4. Upload Video vs Rekam Layar / Tab Browser',
+                  desc: 'Upload Video dipakai di HP maupun laptop untuk memilih file .mp4/.mov/.webm. Khusus di laptop (Chrome/Edge), tombol "Rekam Layar / Tab Browser" memungkinkan rekam langsung dari tab Dashboard BRI tanpa download file (ingat centang "Bagikan audio tab").',
+                },
+                {
+                  icon: 'stop_circle',
+                  title: '5. Hentikan Analisis & Cek Video Tidak Sesuai',
+                  desc: 'Jika salah memasukkan video saat proses upload/analisis berjalan, klik "Hentikan Analisis" untuk membatalkan. Jika isi video tidak nyambung atau tidak ada dalam skrip yang diunggah, aplikasi otomatis memunculkan pop-up peringatan.',
+                },
+                {
+                  icon: 'chat',
+                  title: '6. Tab Hasil Evaluasi & Copy WhatsApp',
+                  desc: 'Setelah selesai, hasil otomatis pindah ke Tab 2. Klik "Copy Ringkasan WhatsApp" untuk menyalin poin evaluasi siap kirim ke grup unit kerja. Detail lengkap dipisah ke 3 tab: Skenario/SLA/Temuan, Transkrip & Gestur, dan Laporan Lengkap AI.',
+                },
+                {
+                  icon: 'history',
+                  title: '7. Riwayat Evaluasi',
+                  desc: 'Menyimpan hingga 10 hasil evaluasi terakhir di perangkat Anda agar bisa dibuka kembali atau di-copy ulang kapan saja.',
+                },
+              ].map((item) => (
+                <div
+                  key={item.title}
+                  className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex items-start gap-gutter-sm"
+                >
+                  <span className="material-symbols-outlined text-[20px] text-primary shrink-0 mt-0.5" aria-hidden="true">
+                    {item.icon}
+                  </span>
+                  <div className="flex flex-col gap-0.5">
+                    <h3 className="font-label text-label-md text-on-surface">{item.title}</h3>
+                    <p className="text-body-sm text-on-surface-variant leading-relaxed">{item.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <footer className="flex justify-end pt-gutter-xs border-t border-outline-variant">
+              <button
+                type="button"
+                onClick={() => setGuideModalOpen(false)}
+                className="min-h-[40px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-md hover:opacity-95"
+              >
+                Mengerti
+              </button>
+            </footer>
           </div>
         </div>
       )}
