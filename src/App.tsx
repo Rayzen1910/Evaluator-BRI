@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   cleanWhatsAppText,
   clearGuidesFromStorage,
-  DEFAULT_SAMPLE_GUIDES,
   EvaluationRecord,
   formatFileSize,
   formatIndonesianPeriod,
@@ -33,7 +32,7 @@ export default function App() {
   const [draftApiKey, setDraftApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
 
-  const [guides, setGuides] = useState<GuideItem[]>(DEFAULT_SAMPLE_GUIDES);
+  const [guides, setGuides] = useState<GuideItem[]>([]);
   const [weeklyResetBanner, setWeeklyResetBanner] = useState(false);
   const [guideParsing, setGuideParsing] = useState(false);
   const [guideError, setGuideError] = useState('');
@@ -56,9 +55,9 @@ export default function App() {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed)) return parsed;
       }
-      return [SAMPLE_RESULT];
+      return [];
     } catch {
-      return [SAMPLE_RESULT];
+      return [];
     }
   });
 
@@ -84,7 +83,7 @@ export default function App() {
       } else if (stored && stored.weekId === nowWeekId) {
         setGuides(stored.guides);
       } else {
-        await saveGuidesToStorage({ weekId: nowWeekId, guides: DEFAULT_SAMPLE_GUIDES });
+        await saveGuidesToStorage({ weekId: nowWeekId, guides: [] });
       }
     };
 
