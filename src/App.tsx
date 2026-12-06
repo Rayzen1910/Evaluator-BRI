@@ -57,6 +57,8 @@ export default function App() {
   const [evalError, setEvalError] = useState('');
 
   const [evaluationResult, setEvaluationResult] = useState<EvaluationRecord | null>(null);
+  const [mainTab, setMainTab] = useState<'input' | 'result'>('input');
+  const [resultTab, setResultTab] = useState<'summary' | 'transcript' | 'full'>('summary');
   const [copiedToast, setCopiedToast] = useState(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [history, setHistory] = useState<EvaluationRecord[]>(() => {
@@ -211,6 +213,8 @@ export default function App() {
     setEvalError('');
     setUploadProgress(0);
     setEvalStatusText('');
+    setMainTab('input');
+    setResultTab('summary');
     if (videoInputRef.current) videoInputRef.current.value = '';
   };
 
@@ -292,6 +296,8 @@ export default function App() {
       const newRecord = parseEvaluationMarkdown(rawText, displayParticipant, videoFile.name, guides);
 
       setEvaluationResult(newRecord);
+      setResultTab('summary');
+      setMainTab('result');
       const nextHistory = [newRecord, ...history].slice(0, 10);
       persistHistory(nextHistory);
     } catch (err) {
@@ -432,11 +438,47 @@ export default function App() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-start">
-          {/* PANEL KIRI (~38% -> 5 cols) */}
-          <div className="md:col-span-5 flex flex-col gap-gutter-lg">
+        {/* Navigation Tabs: Tab 1 (Input) & Tab 2 (Hasil Evaluasi) */}
+        <nav aria-label="Navigasi utama" className="mb-gutter-lg flex items-center gap-gutter-sm border-b border-outline-variant">
+          <button
+            type="button"
+            onClick={() => setMainTab('input')}
+            className={
+              mainTab === 'input'
+                ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
+                : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
+            }
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              upload_file
+            </span>
+            <span>1. Input &amp; Panduan</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMainTab('result')}
+            className={
+              mainTab === 'result'
+                ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
+                : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
+            }
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              fact_check
+            </span>
+            <span>2. Hasil Evaluasi</span>
+            {evaluationResult && (
+              <span className="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true" />
+            )}
+          </button>
+        </nav>
+
+        {/* TAB 1: Input Panduan & Video Peserta */}
+        {mainTab === 'input' && (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-start">
             {/* Kartu 1: Panduan Roleplay Minggu Ini */}
-            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <section className="md:col-span-5 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
               <header className="flex items-start justify-between gap-gutter-sm">
                 <div className="min-w-0">
                   <h2 className="font-headline text-headline-sm text-on-surface">
@@ -535,7 +577,7 @@ export default function App() {
             </section>
 
             {/* Kartu 2: Evaluasi Video Peserta */}
-            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <section className="md:col-span-7 bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
               <h2 className="font-headline text-headline-sm text-on-surface">Evaluasi Video Peserta</h2>
 
               <label className="flex flex-col gap-gutter-xs">
@@ -688,22 +730,39 @@ export default function App() {
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={isEvaluating}
-                onClick={handleStartEvaluation}
-                className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
-              >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  play_circle
-                </span>
-                <span>{isEvaluating ? 'Sedang Mengevaluasi...' : 'Mulai Evaluasi Video'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-gutter-sm">
+                <button
+                  type="button"
+                  disabled={isEvaluating}
+                  onClick={handleStartEvaluation}
+                  className="flex-1 min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    play_circle
+                  </span>
+                  <span>{isEvaluating ? 'Sedang Mengevaluasi...' : 'Mulai Evaluasi Video'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isEvaluating}
+                  onClick={() => {
+                    setEvaluationResult(SAMPLE_RESULT);
+                    setResultTab('summary');
+                    setMainTab('result');
+                  }}
+                  className="min-h-[48px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
+                >
+                  Lihat Contoh Hasil
+                </button>
+              </div>
             </section>
           </div>
+        )}
 
-          {/* PANEL KANAN (~62% -> 7 cols): Area Laporan Hasil Evaluasi */}
-          <div className="md:col-span-7 flex flex-col gap-gutter-lg">
+        {/* TAB 2: Area Laporan Hasil Evaluasi */}
+        {mainTab === 'result' && (
+          <div className="flex flex-col gap-gutter-lg">
             {!evaluationResult ? (
               <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-lg">
                 <div className="w-16 h-16 rounded-full bg-primary-container text-primary flex items-center justify-center">
@@ -713,47 +772,32 @@ export default function App() {
                 </div>
                 <div className="max-w-md flex flex-col gap-gutter-xs">
                   <h2 className="font-headline text-headline-md text-on-surface">
-                    Siap Mengevaluasi Video Roleplay
+                    Belum Ada Hasil Evaluasi
                   </h2>
                   <p className="text-body-md text-on-surface-variant">
-                    Ikuti 3 langkah singkat berikut untuk mendapatkan laporan lengkap dan ringkasan WhatsApp:
+                    Unggah panduan dan video roleplay di Tab 1, lalu klik Mulai Evaluasi Video.
                   </p>
                 </div>
 
-                <div className="w-full max-w-md grid grid-cols-1 gap-gutter-sm text-left">
-                  <div className="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
-                    <span className="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">
-                      1
-                    </span>
-                    <p className="text-body-md text-on-surface">
-                      Pastikan API Key Gemini terpasang di tombol pengaturan atas
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
-                    <span className="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">
-                      2
-                    </span>
-                    <p className="text-body-md text-on-surface">
-                      Unggah file panduan roleplay minggu ini (.xlsx / .pdf / .docx)
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
-                    <span className="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">
-                      3
-                    </span>
-                    <p className="text-body-md text-on-surface">
-                      Unggah video roleplay peserta dan klik Mulai Evaluasi Video
-                    </p>
-                  </div>
+                <div className="flex flex-wrap items-center justify-center gap-gutter-sm">
+                  <button
+                    type="button"
+                    onClick={() => setMainTab('input')}
+                    className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
+                  >
+                    Kembali ke Tab Input
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEvaluationResult(SAMPLE_RESULT);
+                      setResultTab('summary');
+                    }}
+                    className="min-h-[44px] px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-lg hover:bg-primary-container"
+                  >
+                    Lihat Contoh Hasil Evaluasi
+                  </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setEvaluationResult(SAMPLE_RESULT)}
-                  className="min-h-[44px] px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-lg hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change"
-                >
-                  Lihat Contoh Hasil Evaluasi
-                </button>
               </section>
             ) : (
               <section className="flex flex-col gap-gutter-lg" aria-label="Hasil Evaluasi">
@@ -765,16 +809,28 @@ export default function App() {
                       {evaluationResult.participantName}
                     </h2>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleResetNextVideo}
-                    className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.98] transition-all"
-                  >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      refresh
-                    </span>
-                    <span>Evaluasi Video Berikutnya</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={() => setMainTab('input')}
+                      className="min-h-[44px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-gutter-xs hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        arrow_back
+                      </span>
+                      <span>Kembali ke Input</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResetNextVideo}
+                      className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        refresh
+                      </span>
+                      <span>Evaluasi Video Berikutnya</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Kartu Highlight: Ringkasan Evaluasi Siap Kirim (WhatsApp) */}
@@ -809,109 +865,178 @@ export default function App() {
                   </button>
                 </article>
 
-                {/* Bagian 1: Identifikasi Skenario & Status SLA */}
-                <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-                  <header className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
-                    <h3 className="font-headline text-headline-sm text-primary">
-                      1. Identifikasi Skenario &amp; Status SLA
-                    </h3>
-                    <span className="px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
-                      {evaluationResult.roleBadge}
-                    </span>
-                  </header>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                    <div className="bg-surface-container-low rounded p-gutter-md">
-                      <p className="text-body-sm text-on-surface-variant">File Panduan Acuan</p>
-                      <p className="font-label text-label-lg text-on-surface mt-gutter-xs">
-                        {evaluationResult.guideFile}
-                      </p>
-                    </div>
-                    <div className="bg-success-container/60 rounded p-gutter-md">
-                      <p className="text-body-sm text-on-success-container">Status SLA &amp; Kepatuhan Teknis</p>
-                      <p className="font-label text-label-lg text-on-success-container mt-gutter-xs">
-                        {evaluationResult.slaStatus}
-                      </p>
-                      <p className="text-body-sm text-on-success-container">
-                        {evaluationResult.technicalStatus}
-                      </p>
-                    </div>
+                {/* Sub-Tab Pemisah: Ringkasan & SLA | Transkrip & Gestur | Laporan Lengkap AI */}
+                <div className="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden">
+                  <div
+                    role="tablist"
+                    aria-label="Detail laporan evaluasi"
+                    className="flex flex-wrap border-b border-outline-variant bg-surface-container-low px-gutter-sm pt-gutter-sm gap-gutter-xs"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={resultTab === 'summary'}
+                      onClick={() => setResultTab('summary')}
+                      className={
+                        resultTab === 'summary'
+                          ? 'px-gutter-md py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-label-md text-primary'
+                          : 'px-gutter-md py-gutter-sm rounded-t font-label text-label-md text-on-surface-variant hover:text-on-surface'
+                      }
+                    >
+                      1. Skenario, SLA &amp; Temuan
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={resultTab === 'transcript'}
+                      onClick={() => setResultTab('transcript')}
+                      className={
+                        resultTab === 'transcript'
+                          ? 'px-gutter-md py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-label-md text-primary'
+                          : 'px-gutter-md py-gutter-sm rounded-t font-label text-label-md text-on-surface-variant hover:text-on-surface'
+                      }
+                    >
+                      2. Transkrip &amp; Gestur
+                    </button>
+
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={resultTab === 'full'}
+                      onClick={() => setResultTab('full')}
+                      className={
+                        resultTab === 'full'
+                          ? 'px-gutter-md py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-label-md text-primary'
+                          : 'px-gutter-md py-gutter-sm rounded-t font-label text-label-md text-on-surface-variant hover:text-on-surface'
+                      }
+                    >
+                      3. Laporan Lengkap AI
+                    </button>
                   </div>
-                </article>
 
-                {/* Bagian 2: Transkrip Lengkap & Gestur */}
-                {evaluationResult.transcript && evaluationResult.transcript.length > 0 && (
-                  <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-                    <header className="border-b border-outline-variant pb-gutter-sm">
-                      <h3 className="font-headline text-headline-sm text-primary">
-                        2. Transkrip Lengkap &amp; Gestur
-                      </h3>
-                    </header>
-                    <div className="flex flex-col gap-gutter-sm">
-                      {evaluationResult.transcript.map((row, idx) => (
-                        <div key={idx} className="flex items-start gap-gutter-sm">
-                          <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
-                            [{row.time}]
+                  {/* Sub-tab 1: Identifikasi Skenario, Status SLA & Catatan Ketidaksesuaian */}
+                  {resultTab === 'summary' && (
+                    <div className="p-gutter-lg flex flex-col gap-gutter-lg">
+                      <div className="flex flex-col gap-gutter-md">
+                        <header className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
+                          <h3 className="font-headline text-headline-sm text-primary">
+                            Identifikasi Skenario &amp; Status SLA
+                          </h3>
+                          <span className="px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
+                            {evaluationResult.roleBadge}
                           </span>
-                          <p className="text-body-md text-on-surface-variant">
-                            <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  </article>
-                )}
-
-                {/* Bagian 3: Catatan Evaluasi Ketidaksesuaian */}
-                {evaluationResult.findings && evaluationResult.findings.length > 0 && (
-                  <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
-                    <header className="border-b border-outline-variant pb-gutter-sm">
-                      <h3 className="font-headline text-headline-sm text-primary">
-                        3. Catatan Evaluasi Ketidaksesuaian
-                      </h3>
-                    </header>
-                    <div className="flex flex-col gap-gutter-md">
-                      {evaluationResult.findings.map((f, idx) => (
-                        <div
-                          key={idx}
-                          className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
-                        >
-                          <div className="flex items-center gap-gutter-sm">
-                            <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
-                              Timestamp {f.time}
-                            </span>
+                        </header>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                          <div className="bg-surface-container-low rounded p-gutter-md">
+                            <p className="text-body-sm text-on-surface-variant">File Panduan Acuan</p>
+                            <p className="font-label text-label-lg text-on-surface mt-gutter-xs">
+                              {evaluationResult.guideFile}
+                            </p>
                           </div>
-                          <div>
-                            <p className="font-label text-label-md text-error">Salah karena apa?</p>
-                            <p className="text-body-md text-on-surface mt-gutter-xs">{f.wrong}</p>
-                          </div>
-                          <div>
-                            <p className="font-label text-label-md text-success">Seharusnya apa?</p>
-                            <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
+                          <div className="bg-success-container/60 rounded p-gutter-md">
+                            <p className="text-body-sm text-on-success-container">Status SLA &amp; Kepatuhan Teknis</p>
+                            <p className="font-label text-label-lg text-on-success-container mt-gutter-xs">
+                              {evaluationResult.slaStatus}
+                            </p>
+                            <p className="text-body-sm text-on-success-container">
+                              {evaluationResult.technicalStatus}
+                            </p>
                           </div>
                         </div>
-                      ))}
-                    </div>
-                  </article>
-                )}
+                      </div>
 
-                {/* Fallback: Raw Markdown jika AI mengembalikan format di luar parser terstruktur */}
-                {evaluationResult.rawMarkdown &&
-                  (!evaluationResult.transcript?.length || !evaluationResult.findings?.length) && (
-                    <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                      <div className="flex flex-col gap-gutter-md">
+                        <header className="border-b border-outline-variant pb-gutter-sm">
+                          <h3 className="font-headline text-headline-sm text-primary">
+                            Catatan Evaluasi Ketidaksesuaian
+                          </h3>
+                        </header>
+                        {evaluationResult.findings && evaluationResult.findings.length > 0 ? (
+                          <div className="flex flex-col gap-gutter-md">
+                            {evaluationResult.findings.map((f, idx) => (
+                              <div
+                                key={idx}
+                                className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
+                              >
+                                <div className="flex items-center gap-gutter-sm">
+                                  <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
+                                    Timestamp {f.time}
+                                  </span>
+                                </div>
+                                <div>
+                                  <p className="font-label text-label-md text-error">Salah karena apa?</p>
+                                  <p className="text-body-md text-on-surface mt-gutter-xs">{f.wrong}</p>
+                                </div>
+                                <div>
+                                  <p className="font-label text-label-md text-success">Seharusnya apa?</p>
+                                  <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="bg-success-container/40 border border-success/30 rounded p-gutter-md text-body-md text-on-success-container">
+                            Tidak ada ketidaksesuaian script yang ditemukan — sudah sesuai kriteria utama.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Sub-tab 2: Transkrip Lengkap & Gestur */}
+                  {resultTab === 'transcript' && (
+                    <div className="p-gutter-lg flex flex-col gap-gutter-md">
+                      <header className="border-b border-outline-variant pb-gutter-sm">
+                        <h3 className="font-headline text-headline-sm text-primary">
+                          Transkrip Lengkap &amp; Gestur
+                        </h3>
+                      </header>
+                      {evaluationResult.transcript && evaluationResult.transcript.length > 0 ? (
+                        <div className="flex flex-col gap-gutter-sm max-h-[60vh] overflow-y-auto pr-1">
+                          {evaluationResult.transcript.map((row, idx) => (
+                            <div key={idx} className="flex items-start gap-gutter-sm">
+                              <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
+                                [{row.time}]
+                              </span>
+                              <p className="text-body-md text-on-surface-variant">
+                                <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-body-md text-on-surface-variant">
+                          Transkrip terstruktur tidak tersedia. Silakan lihat di tab &ldquo;3. Laporan Lengkap AI&rdquo;.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Sub-tab 3: Laporan Lengkap Evaluator AI */}
+                  {resultTab === 'full' && (
+                    <div className="p-gutter-lg flex flex-col gap-gutter-md">
                       <header className="border-b border-outline-variant pb-gutter-sm">
                         <h3 className="font-headline text-headline-sm text-primary">
                           Laporan Lengkap Evaluator AI
                         </h3>
                       </header>
-                      <pre className="text-body-md text-on-surface whitespace-pre-wrap break-words font-body">
-                        {evaluationResult.rawMarkdown}
-                      </pre>
-                    </article>
+                      {evaluationResult.rawMarkdown ? (
+                        <pre className="text-body-md text-on-surface whitespace-pre-wrap break-words font-body max-h-[60vh] overflow-y-auto pr-1">
+                          {evaluationResult.rawMarkdown}
+                        </pre>
+                      ) : (
+                        <p className="text-body-md text-on-surface-variant">
+                          Ini adalah data contoh. Laporan lengkap AI akan muncul setelah evaluasi video asli dijalankan.
+                        </p>
+                      )}
+                    </div>
                   )}
+                </div>
               </section>
             )}
           </div>
-        </div>
+        )}
       </main>
 
       {/* Modal Pengaturan API Key */}
@@ -1072,6 +1197,8 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setEvaluationResult(item);
+                        setResultTab('summary');
+                        setMainTab('result');
                         setHistoryDrawerOpen(false);
                       }}
                       className="flex-1 min-w-0 text-left p-gutter-md flex items-center justify-between gap-gutter-sm"

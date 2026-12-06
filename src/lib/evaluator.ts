@@ -546,7 +546,12 @@ export function parseEvaluationMarkdown(
     for (const line of lines) {
       const m = line.match(/^\s*[-*]?\s*`?\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?`?\s*([^:]+):\s*(.+)$/);
       if (m) {
-        transcript.push({ time: m[1].trim(), role: m[2].replace(/\*\*/g, '').trim(), text: m[3].trim() });
+        const cleanRole = m[2].replace(/[*`]/g, '').trim();
+        const cleanText = m[3]
+          .replace(/^\*+\s*/, '')
+          .replace(/\s*\*+$/, '')
+          .trim();
+        transcript.push({ time: m[1].trim(), role: cleanRole, text: cleanText });
       }
     }
   }
