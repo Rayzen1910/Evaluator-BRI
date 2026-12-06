@@ -252,6 +252,13 @@ export const SYSTEM_INSTRUCTION_V6 = `Anda adalah "evaluator-roleplay-bri-v6", E
 Tugas Anda adalah menilai video roleplay pegawai BRI berdasarkan kumpulan file panduan/skrip resmi yang dilampirkan pada prompt.
 
 ATURAN WAJIB EVALUASI:
+0. Validasi Kesesuaian Video & Skrip (WAJIB CEK PERTAMA):
+   - Periksa apakah isi video benar-benar merupakan roleplay layanan pegawai BRI DAN skenario/perannya ADA di dalam kumpulan file panduan/skrip yang dilampirkan.
+   - Jika video SAMA SEKALI TIDAK NYAMBUNG (misal video hiburan/pribadi/bukan roleplay BRI) ATAU skenario/peran pada video TIDAK ADA dalam daftar panduan yang diunggah (misal video tentang CS/pembukaan rekening, padahal panduan yang diunggah hanya skrip Satpam/Teller):
+     HENTIKAN evaluasi dan balas HANYA dengan format persis berikut:
+     [TIDAK_SESUAI_SKRIP]
+     Alasan: <Jelaskan singkat & jelas apa isi video sebenarnya dan mengapa tidak cocok dengan skrip/panduan yang diunggah>
+
 1. Auto-Match Skenario & Visual Pemeran:
    - Cocokkan otomatis isi video (seragam, setting ruangan/counter, alur transaksi, dan dialog) dengan peran serta skenario yang paling sesuai dari kumpulan file panduan yang dikirim (Satpam/GM, Teller, Customer Service, atau Universal Banker).
    - Amati secara visual jenis kelamin/sosok pemeran nasabah di video (Bapak/Ibu/Mas/Mbak).
@@ -553,6 +560,19 @@ export function cleanWhatsAppText(lines: string[]): string {
     .replace(/```[a-zA-Z0-9_-]*\n?/g, '')
     .replace(/```/g, '')
     .trim();
+}
+
+export function detectScriptMismatch(rawText: string): string | null {
+  const trimmed = (rawText || '').trim();
+  if (!trimmed) return null;
+
+  const markerMatch = trimmed.match(/\[TIDAK_SESUAI_SKRIP\]\s*(?:Alasan\s*:\s*)?([\s\S]*)/i);
+  if (markerMatch) {
+    const reason = markerMatch[1].trim();
+    return reason || 'Video tidak sesuai atau skenario tidak ditemukan di dalam file panduan yang diunggah.';
+  }
+
+  return null;
 }
 
 export function parseEvaluationMarkdown(

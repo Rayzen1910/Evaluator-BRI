@@ -3,6 +3,7 @@ import {
   cleanWhatsAppText,
   clearGuidesFromStorage,
   DEFAULT_GEMINI_MODEL,
+  detectScriptMismatch,
   EvaluationRecord,
   formatFileSize,
   formatIndonesianPeriod,
@@ -62,6 +63,7 @@ export default function App() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [evalStatusText, setEvalStatusText] = useState('');
   const [evalError, setEvalError] = useState('');
+  const [mismatchReason, setMismatchReason] = useState<string | null>(null);
 
   // Tab / Screen Recorder state (getDisplayMedia + MediaRecorder)
   const [isRecording, setIsRecording] = useState(false);
@@ -164,11 +166,12 @@ export default function App() {
       if (e.key === 'Escape') {
         if (apiModalOpen) setApiModalOpen(false);
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
+        if (mismatchReason) setMismatchReason(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [apiModalOpen, historyDrawerOpen]);
+  }, [apiModalOpen, historyDrawerOpen, mismatchReason]);
 
   // Auto-focus API key input when modal opens
   useEffect(() => {
@@ -362,6 +365,12 @@ export default function App() {
       const rawText =
         data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('\n') || '';
       if (!rawText) throw new Error('Gemini tidak mengembalikan teks evaluasi.');
+
+      const mismatch = detectScriptMismatch(rawText);
+      if (mismatch) {
+        setMismatchReason(mismatch);
+        return;
+      }
 
       const newRecord = parseEvaluationMarkdown(rawText, displayParticipant, targetVideoFile.name, guides);
 
@@ -1757,6 +1766,76 @@ export default function App() {
                 </button>
               </footer>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Pop-up Peringatan: Video Tidak Nyambung / Tidak Ada dalam Skrip */}
+      {mismatchReason && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="mismatch-modal-title"
+          onClick={() => setMismatchReason(null)}
+          className="fixed inset-0 z-[60] bg-on-surface/60 flex items-center justify-center p-gutter-lg"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-surface-container-lowest border-2 border-error/40 rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
+          >
+            <header className="flex items-start gap-gutter-md">
+              <div className="w-11 h-11 rounded-full bg-error-container text-error flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+                  warning
+                </span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <h2 id="mismatch-modal-title" className="font-headline text-headline-md text-error">
+                  Video Tidak Sesuai Skrip
+                </h2>
+                <p className="text-body-sm text-on-surface-variant mt-0.5">
+                  Video tidak nyambung atau skenario tidak ditemukan dalam file panduan minggu ini.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMismatchReason(null)}
+                aria-label="Tutup peringatan"
+                className="w-9 h-9 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            <div className="bg-error-container/40 border border-error/20 rounded-md p-gutter-md text-body-md text-on-surface whitespace-pre-wrap break-words">
+              {mismatchReason}
+            </div>
+
+            <footer className="flex flex-wrap items-center justify-end gap-gutter-sm pt-gutter-xs">
+              <button
+                type="button"
+                onClick={() => setMismatchReason(null)}
+                className="min-h-[44px] px-gutter-lg rounded border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMismatchReason(null);
+                  setVideoFile(null);
+                  if (videoInputRef.current) videoInputRef.current.value = '';
+                }}
+                className="min-h-[44px] px-gutter-lg rounded bg-error text-on-error font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-95"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  swap_horiz
+                </span>
+                <span>Ganti Video</span>
+              </button>
+            </footer>
           </div>
         </div>
       )}
