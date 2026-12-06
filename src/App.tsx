@@ -47,6 +47,11 @@ export default function App() {
     () => FREE_GEMINI_MODELS.find((m) => m.id === selectedModel) || FREE_GEMINI_MODELS[0],
     [selectedModel]
   );
+  const supportsTabRecording = useMemo(() => {
+    if (typeof navigator === 'undefined') return false;
+    const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    return !isMobileUA && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
+  }, []);
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [draftApiKey, setDraftApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
@@ -1137,8 +1142,8 @@ export default function App() {
                 className="hidden"
               />
 
-              {/* Drag & Drop / File Picker Box & Tombol Rekam Tab */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+              {/* Drag & Drop / File Picker Box & Tombol Rekam Tab (hanya tampil di Laptop) */}
+              <div className={supportsTabRecording ? 'grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm' : 'grid grid-cols-1'}>
                 <div
                   role="button"
                   tabIndex={0}
@@ -1205,27 +1210,29 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Tombol Tambahan: Rekam Layar / Tab Browser */}
-                <button
-                  type="button"
-                  disabled={isEvaluating || isRecording}
-                  onClick={handleStartTabRecording}
-                  className="w-full min-h-[120px] p-gutter-md rounded-md border-2 border-dashed border-primary/40 bg-primary-container/40 hover:bg-primary-container/70 flex flex-col items-center justify-center gap-gutter-xs text-center transition-colors duration-state-change disabled:opacity-50"
-                >
-                  <span className="material-symbols-outlined text-[30px] text-primary" aria-hidden="true">
-                    screen_record
-                  </span>
-                  <span className="font-label text-label-md text-on-primary-container">
-                    Rekam Layar / Tab Browser
-                  </span>
-                  <span className="text-body-sm text-on-surface-variant">
-                    Untuk pengguna laptop: rekam langsung dari tab dashboard tanpa download
-                  </span>
-                </button>
+                {/* Tombol Tambahan: Rekam Layar / Tab Browser (Disembunyikan di HP) */}
+                {supportsTabRecording && (
+                  <button
+                    type="button"
+                    disabled={isEvaluating || isRecording}
+                    onClick={handleStartTabRecording}
+                    className="w-full min-h-[120px] p-gutter-md rounded-md border-2 border-dashed border-primary/40 bg-primary-container/40 hover:bg-primary-container/70 flex flex-col items-center justify-center gap-gutter-xs text-center transition-colors duration-state-change disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[30px] text-primary" aria-hidden="true">
+                      screen_record
+                    </span>
+                    <span className="font-label text-label-md text-on-primary-container">
+                      Rekam Layar / Tab Browser
+                    </span>
+                    <span className="text-body-sm text-on-surface-variant">
+                      Untuk pengguna laptop: rekam langsung dari tab dashboard tanpa download
+                    </span>
+                  </button>
+                )}
               </div>
 
-              {/* Petunjuk Singkat Audio Tab */}
-              {!isRecording && (
+              {/* Petunjuk Singkat Audio Tab (Hanya tampil jika Rekam Tab tersedia) */}
+              {supportsTabRecording && !isRecording && (
                 <p className="text-body-sm text-on-surface-variant flex items-start gap-1.5">
                   <span className="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5" aria-hidden="true">
                     info
