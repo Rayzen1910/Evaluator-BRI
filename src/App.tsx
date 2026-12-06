@@ -86,7 +86,7 @@ export default function App() {
   const [mainTab, setMainTab] = useState<'input' | 'result'>('input');
   const [resultTab, setResultTab] = useState<'summary' | 'transcript' | 'full'>('summary');
   const [copiedToast, setCopiedToast] = useState(false);
-  const [guideModalOpen, setGuideModalOpen] = useState(false);
+  const [guideModalOpen, setGuideModalOpen] = useState<boolean>(() => Boolean(getInitialApiKey()));
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [history, setHistory] = useState<EvaluationRecord[]>(() => {
     try {
@@ -218,13 +218,16 @@ export default function App() {
 
   const handleSaveApiKey = (e: React.FormEvent) => {
     e.preventDefault();
+    const hadKey = Boolean(apiKey.trim());
     const trimmed = draftApiKey.trim();
     setApiKey(trimmed);
     if (trimmed) {
       safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
       setEvalError('');
+      if (!hadKey) setGuideModalOpen(true);
     } else {
       safeRemoveItem(STORAGE_KEYS.API_KEY);
+      setGuideModalOpen(false);
     }
     setApiModalOpen(false);
   };
@@ -241,6 +244,7 @@ export default function App() {
     safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
     setInlineApiKey('');
     setEvalError('');
+    setGuideModalOpen(true);
   };
 
   const processGuideFiles = async (files: File[]) => {
