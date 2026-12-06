@@ -298,6 +298,12 @@ ATURAN KHUSUS "whatsappLines":
 - Jika tidak ada kesalahan sama sekali, isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria."
 - DILARANG KERAS memasukkan masalah artikulasi, pelafalan, atau suara kurang jelas ke dalam "whatsappLines".`;
 
+export const VOCAL_ISOLATION_INSTRUCTION = `
+
+ATURAN TAMBAHAN FOKUS SUARA PESERTA (SARING SUARA ADZAN & KEBISINGAN LATAR):
+- Abaikan Suara Latar & Adzan: Fokuskan pendengaran sepenuhnya hanya pada suara percakapan langsung antara petugas BRI (Satpam/Teller/CS/UB) dan nasabah yang ada di dalam layar. Abaikan sepenuhnya suara adzan, pengeras suara masjid, pengumuman ruangan, suara kendaraan, atau obrolan orang di luar kamera.
+- Konfirmasi Visual Gerak Bibir (Lip-Sync): Apabila di detik tertentu suara adzan atau kebisingan terdengar cukup keras menutupi audio, perhatikan gerakan bibir, ekspresi wajah, dan gestur tangan peserta di video. Jika gerak bibir dan gestur peserta jelas menunjukkan ia tetap mengucapkan salam, menyebut nama/KTP, atau menjelaskan prosedur sesuai skrip dengan lancar, nyatakan dialog tersebut TERUCAP / SESUAI dan JANGAN PERNAH menandai sebagai kesalahan maupun menyuruh peserta mengulang video hanya karena tertutup suara adzan/latar.`;
+
 export const SAMPLE_RESULT: EvaluationRecord = {
   id: 'sample-1',
   participantName: 'Siti Rahmawati — KC Jakarta Selatan',
@@ -589,10 +595,14 @@ export async function generateEvaluationWithFallback(params: {
   uploadedFile: UploadedGeminiFile;
   fallbackMimeType: string;
   userPrompt: string;
+  isolateVoice?: boolean;
   onStatus: (status: string) => void;
   signal?: AbortSignal;
 }): Promise<{ rawText: string; usedModel: string }> {
-  const { selectedModel, apiKey, uploadedFile, fallbackMimeType, userPrompt, onStatus, signal } = params;
+  const { selectedModel, apiKey, uploadedFile, fallbackMimeType, userPrompt, isolateVoice, onStatus, signal } = params;
+  const systemText = isolateVoice
+    ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
+    : SYSTEM_INSTRUCTION_V6;
   const chain = getModelFallbackChain(selectedModel);
   let lastErrorMessage = '';
 
@@ -611,7 +621,7 @@ export async function generateEvaluationWithFallback(params: {
         signal,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_V6 }] },
+          systemInstruction: { parts: [{ text: systemText }] },
           contents: [
             {
               role: 'user',

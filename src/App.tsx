@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
 import {
   buildBoundedGuidesText,
   cleanWhatsAppText,
@@ -68,6 +69,7 @@ export default function App() {
   const [participantName, setParticipantName] = useState('');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [isolateVoice, setIsolateVoice] = useState(true);
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [evalStatusText, setEvalStatusText] = useState('');
@@ -83,6 +85,7 @@ export default function App() {
   const recordedChunksRef = useRef<BlobPart[]>([]);
   const recordingTimerRef = useRef<number | null>(null);
   const cancelRecordingRef = useRef(false);
+  const filterCleanupRef = useRef<(() => void) | null>(null);
   const evalAbortControllerRef = useRef<AbortController | null>(null);
 
   const [evaluationResult, setEvaluationResult] = useState<EvaluationRecord | null>(null);
@@ -325,7 +328,7 @@ export default function App() {
     if (videoInputRef.current) videoInputRef.current.value = '';
   };
 
-  const runEvaluation = async (targetVideoFile: File) => {
+  const runEvaluation = async (targetVideoFile: File, alreadyFiltered = false) => {
     if (!apiKey.trim()) {
       setEvalError('Masukkan Gemini API Key terlebih dahulu.');
       openApiModal();
@@ -343,12 +346,17 @@ export default function App() {
     setIsEvaluating(true);
     setEvalError('');
     setUploadProgress(0);
-    setEvalStatusText('Mengunggah Video...');
+    setEvalStatusText(isolateVoice && !alreadyFiltered ? 'Menyaring suara latar...' : 'Mengunggah Video...');
 
     let uploadedFile: UploadedGeminiFile | null = null;
     try {
+      const fileForUpload =
+        isolateVoice && !alreadyFiltered
+          ? await preprocessVideoVocalFilter(targetVideoFile, setEvalStatusText, controller.signal)
+          : targetVideoFile;
+
       uploadedFile = await uploadVideoResumable(
-        targetVideoFile,
+        fileForUpload,
         apiKey.trim(),
         setUploadProgress,
         setEvalStatusText,
@@ -369,8 +377,9 @@ export default function App() {
         selectedModel,
         apiKey: apiKey.trim(),
         uploadedFile,
-        fallbackMimeType: targetVideoFile.type || 'video/mp4',
+        fallbackMimeType: fileForUpload.type || 'video/mp4',
         userPrompt,
+        isolateVoice,
         onStatus: setEvalStatusText,
         signal: controller.signal,
       });
@@ -428,6 +437,10 @@ export default function App() {
       window.clearInterval(recordingTimerRef.current);
       recordingTimerRef.current = null;
     }
+    if (filterCleanupRef.current) {
+      filterCleanupRef.current();
+      filterCleanupRef.current = null;
+    }
     if (mediaStreamRef.current) {
       mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       mediaStreamRef.current = null;
@@ -463,10 +476,15 @@ export default function App() {
         setRecordingAudioWarning(true);
       }
 
+      const filtered = isolateVoice
+        ? createFilteredRecordingStream(stream)
+        : { stream, cleanup: () => {} };
+      filterCleanupRef.current = filtered.cleanup;
+
       const preferredMimeTypes = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
       const chosenMimeType = preferredMimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
 
-      const recorder = new MediaRecorder(stream, {
+      const recorder = new MediaRecorder(filtered.stream, {
         mimeType: chosenMimeType,
         videoBitsPerSecond: 1_000_000,
       });
@@ -500,7 +518,7 @@ export default function App() {
 
         const recordedFile = new File([blob], 'rekaman-roleplay.webm', { type: chosenMimeType });
         setVideoFile(recordedFile);
-        void runEvaluation(recordedFile);
+        void runEvaluation(recordedFile, isolateVoice);
       };
 
       const videoTrack = stream.getVideoTracks()[0];
@@ -1331,6 +1349,25 @@ export default function App() {
                   {evalError}
                 </div>
               )}
+
+              {/* Toggle Fokus Suara Peserta (Saring Suara Adzan & Kebisingan Latar) */}
+              <label className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-sm flex items-start gap-gutter-sm cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={isolateVoice}
+                  disabled={isEvaluating || isRecording}
+                  onChange={(e) => setIsolateVoice(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-outline text-primary focus:ring-primary shrink-0"
+                />
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="font-label text-label-md text-on-surface">
+                    Fokus Suara Peserta (Saring Suara Adzan &amp; Kebisingan Latar)
+                  </span>
+                  <span className="text-body-sm text-on-surface-variant">
+                    Menjernihkan vokal percakapan petugas &amp; nasabah serta menginstruksikan AI mengabaikan suara adzan/latar saat menilai.
+                  </span>
+                </div>
+              </label>
 
               <div className="mt-auto pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
                 <button
