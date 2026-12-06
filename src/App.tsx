@@ -713,16 +713,16 @@ export default function App() {
 
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant w-full">
-        <div className="max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+        <div className="max-w-7xl mx-auto px-3 sm:px-gutter-xl py-2.5 sm:py-gutter-md flex flex-wrap items-center justify-between gap-2 sm:gap-gutter-sm">
           {/* Left: Logo & Title */}
-          <div className="flex items-center gap-gutter-sm min-w-0">
-            <div className="w-10 h-10 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+          <div className="flex items-center gap-2 sm:gap-gutter-sm min-w-0 flex-1 sm:flex-none">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[20px] sm:text-[22px]" aria-hidden="true">
                 fact_check
               </span>
             </div>
             <div className="min-w-0">
-              <h1 className="font-headline text-headline-sm md:text-headline-md text-on-surface truncate">
+              <h1 className="font-headline text-[15px] sm:text-headline-md text-on-surface truncate leading-tight">
                 Evaluator Roleplay BRI
               </h1>
               <p className="text-body-sm text-on-surface-variant hidden sm:block">
@@ -733,21 +733,22 @@ export default function App() {
 
           {/* Center: Active Period Badge */}
           <div className="order-3 md:order-2 w-full md:w-auto flex items-center">
-            <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
-              <span className="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">
+            <span className="w-full md:w-auto inline-flex items-center justify-center md:justify-start gap-1.5 px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px] sm:text-label-md">
+              <span className="material-symbols-outlined text-[14px] sm:text-[15px] shrink-0" aria-hidden="true">
                 calendar_month
               </span>
-              <span>Periode Aktif: Senin – Minggu (Reset Otomatis Tiap Senin)</span>
+              <span className="sm:hidden">Periode: Sen–Min (Reset Tiap Senin)</span>
+              <span className="hidden sm:inline">Periode Aktif: Senin – Minggu (Reset Otomatis Tiap Senin)</span>
             </span>
           </div>
 
           {/* Right: Panduan, API Key Settings & History */}
-          <div className="order-2 md:order-3 flex items-center gap-gutter-xs shrink-0">
+          <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-gutter-xs shrink-0">
             <button
               type="button"
               onClick={() => setGuideModalOpen(true)}
               aria-label="Panduan Fitur"
-              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-primary-container/70 border border-primary/25 text-on-primary-container font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change"
+              className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-primary-container/70 border border-primary/25 text-on-primary-container font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 help
@@ -759,13 +760,13 @@ export default function App() {
               type="button"
               onClick={openApiModal}
               aria-label="Pengaturan API Key"
-              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
             >
               <span
                 className={
                   apiKey
-                    ? 'w-2.5 h-2.5 rounded-full bg-success shrink-0'
-                    : 'w-2.5 h-2.5 rounded-full bg-error shrink-0'
+                    ? 'w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-success shrink-0'
+                    : 'w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-error shrink-0'
                 }
                 aria-hidden="true"
               />
@@ -780,20 +781,20 @@ export default function App() {
               disabled={!apiKey}
               onClick={() => setHistoryDrawerOpen(true)}
               aria-label="Riwayat Evaluasi"
-              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
+              className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 history
               </span>
               <span className="hidden sm:inline">Riwayat ({history.length})</span>
-              <span className="sm:hidden font-mono text-mono-md">{history.length}</span>
+              <span className="sm:hidden font-mono text-[12px]">{history.length}</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Adaptive Grid */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-lg md:py-gutter-xl">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl py-3 sm:py-gutter-xl">
         {weeklyResetBanner && (
           <div
             role="status"
@@ -917,20 +918,20 @@ export default function App() {
         ) : (
           <>
             {/* Navigation Tabs: Tab 1 (Input) & Tab 2 (Hasil Evaluasi) */}
-            <nav aria-label="Navigasi utama" className="mb-gutter-lg flex items-center gap-gutter-sm border-b border-outline-variant">
+            <nav aria-label="Navigasi utama" className="mb-gutter-md sm:mb-gutter-lg grid grid-cols-2 sm:flex items-center sm:gap-gutter-sm border-b border-outline-variant">
               <button
                 type="button"
                 onClick={() => setMainTab('input')}
                 className={
                   mainTab === 'input'
-                    ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
-                    : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
+                    ? 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
+                    : 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
                 }
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   upload_file
                 </span>
-                <span>1. Input &amp; Panduan</span>
+                <span className="truncate">1. Input &amp; Panduan</span>
               </button>
 
               <button
@@ -938,14 +939,14 @@ export default function App() {
                 onClick={() => setMainTab('result')}
                 className={
                   mainTab === 'result'
-                    ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
-                    : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
+                    ? 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
+                    : 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
                 }
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   fact_check
                 </span>
-                <span>2. Hasil Evaluasi</span>
+                <span className="truncate">2. Hasil Evaluasi</span>
                 {evaluationResult && (
                   <span className="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true" />
                 )}
@@ -954,7 +955,7 @@ export default function App() {
 
         {/* TAB 1: Input Panduan & Video Peserta (Seimbang 50% / 50%) */}
         {mainTab === 'input' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg md:gap-gutter-xl items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-stretch">
             {/* Kartu 1: Panduan Roleplay Minggu Ini (Support Drag & Drop) */}
             <section
               onDragOver={(e) => {
@@ -973,7 +974,7 @@ export default function App() {
                   void processGuideFiles(Array.from(e.dataTransfer.files));
                 }
               }}
-              className={`h-full rounded-md p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
+              className={`h-full rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
                 isGuideDragging
                   ? 'bg-primary-container/50 border-2 border-dashed border-primary'
                   : 'bg-surface-container-lowest border border-outline-variant'
@@ -1074,12 +1075,12 @@ export default function App() {
                 className="hidden"
               />
 
-              <div className="mt-auto pt-gutter-sm flex flex-wrap gap-gutter-sm">
+              <div className="mt-auto pt-gutter-sm flex flex-col sm:flex-row gap-gutter-sm">
                 <button
                   type="button"
                   disabled={guideParsing}
                   onClick={() => guideInputRef.current?.click()}
-                  className="flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-primary-container text-on-primary-container border border-outline-variant font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
+                  className="w-full sm:flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-primary-container text-on-primary-container border border-outline-variant font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     add
@@ -1091,7 +1092,7 @@ export default function App() {
                   type="button"
                   disabled={guides.length === 0}
                   onClick={() => persistGuides([])}
-                  className="min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md inline-flex items-center justify-center hover:bg-error-container hover:text-on-error-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
+                  className="w-full sm:w-auto min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md inline-flex items-center justify-center hover:bg-error-container hover:text-on-error-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
                 >
                   <span>Reset Panduan</span>
                 </button>
@@ -1099,7 +1100,7 @@ export default function App() {
             </section>
 
             {/* Kartu 2: Evaluasi Video Peserta */}
-            <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
               <h2 className="font-headline text-headline-sm text-on-surface">Evaluasi Video Peserta</h2>
 
               <label className="flex flex-col gap-gutter-xs">
@@ -1346,12 +1347,12 @@ export default function App() {
                 </div>
               )}
 
-              <div className="mt-auto pt-gutter-sm flex flex-wrap items-center gap-gutter-sm">
+              <div className="mt-auto pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
                 <button
                   type="button"
                   disabled={isEvaluating || isRecording}
                   onClick={handleStartEvaluation}
-                  className="flex-1 min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
+                  className="w-full sm:flex-1 min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
                 >
                   <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                     play_circle
@@ -1367,7 +1368,7 @@ export default function App() {
                     setResultTab('summary');
                     setMainTab('result');
                   }}
-                  className="min-h-[48px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[48px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
                 >
                   Lihat Contoh Hasil
                 </button>
@@ -1418,39 +1419,39 @@ export default function App() {
             ) : (
               <section className="flex flex-col gap-gutter-lg" aria-label="Hasil Evaluasi">
                 {/* Header Ringkas Peserta & Reset Video Berikutnya */}
-                <div className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+                <div className="bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
                   <div className="min-w-0">
                     <p className="text-body-sm text-on-surface-variant">Hasil Evaluasi Peserta</p>
-                    <h2 className="font-headline text-headline-md text-on-surface truncate">
+                    <h2 className="font-headline text-headline-sm sm:text-headline-md text-on-surface break-words">
                       {evaluationResult.participantName}
                     </h2>
                   </div>
-                  <div className="mt-auto pt-gutter-sm flex flex-wrap items-center gap-gutter-sm">
+                  <div className="grid grid-cols-2 sm:flex items-center gap-gutter-sm w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() => setMainTab('input')}
-                      className="min-h-[44px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-gutter-xs hover:bg-surface-container"
+                      className="min-h-[42px] px-2.5 sm:px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-[12px] sm:text-label-md inline-flex items-center justify-center gap-1 hover:bg-surface-container"
                     >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                         arrow_back
                       </span>
-                      <span>Kembali ke Input</span>
+                      <span>Kembali</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleResetNextVideo}
-                      className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.98] transition-all"
+                      className="min-h-[42px] px-2.5 sm:px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-[12px] sm:text-label-lg inline-flex items-center justify-center gap-1 hover:opacity-95 active:scale-[0.98] transition-all"
                     >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                         refresh
                       </span>
-                      <span>Evaluasi Video Berikutnya</span>
+                      <span>Video Berikutnya</span>
                     </button>
                   </div>
                 </div>
 
                 {/* Kartu Highlight: Ringkasan Evaluasi Siap Kirim (WhatsApp) */}
-                <article className="bg-success-container/50 border-2 border-success rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                <article className="bg-success-container/50 border-2 border-success rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
                   <header className="flex items-center justify-between gap-gutter-sm">
                     <div>
                       <h3 className="font-headline text-headline-sm text-on-success-container">
@@ -1486,7 +1487,7 @@ export default function App() {
                   <div
                     role="tablist"
                     aria-label="Detail laporan evaluasi"
-                    className="flex flex-wrap border-b border-outline-variant bg-surface-container-low px-gutter-sm pt-gutter-sm gap-gutter-xs"
+                    className="grid grid-cols-3 sm:flex border-b border-outline-variant bg-surface-container-low px-1.5 sm:px-gutter-sm pt-1.5 sm:pt-gutter-sm gap-1 sm:gap-gutter-xs"
                   >
                     <button
                       type="button"
@@ -1495,11 +1496,12 @@ export default function App() {
                       onClick={() => setResultTab('summary')}
                       className={
                         resultTab === 'summary'
-                          ? 'px-gutter-md py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-label-md text-primary'
-                          : 'px-gutter-md py-gutter-sm rounded-t font-label text-label-md text-on-surface-variant hover:text-on-surface'
+                          ? 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-[11px] sm:text-label-md text-primary text-center truncate'
+                          : 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t font-label text-[11px] sm:text-label-md text-on-surface-variant hover:text-on-surface text-center truncate'
                       }
                     >
-                      1. Skenario, SLA &amp; Temuan
+                      <span className="sm:hidden">1. SLA &amp; Temuan</span>
+                      <span className="hidden sm:inline">1. Skenario, SLA &amp; Temuan</span>
                     </button>
 
                     <button
@@ -1509,11 +1511,12 @@ export default function App() {
                       onClick={() => setResultTab('transcript')}
                       className={
                         resultTab === 'transcript'
-                          ? 'px-gutter-md py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-label-md text-primary'
-                          : 'px-gutter-md py-gutter-sm rounded-t font-label text-label-md text-on-surface-variant hover:text-on-surface'
+                          ? 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-[11px] sm:text-label-md text-primary text-center truncate'
+                          : 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t font-label text-[11px] sm:text-label-md text-on-surface-variant hover:text-on-surface text-center truncate'
                       }
                     >
-                      2. Transkrip &amp; Gestur
+                      <span className="sm:hidden">2. Transkrip</span>
+                      <span className="hidden sm:inline">2. Transkrip &amp; Gestur</span>
                     </button>
 
                     <button
@@ -1523,17 +1526,18 @@ export default function App() {
                       onClick={() => setResultTab('full')}
                       className={
                         resultTab === 'full'
-                          ? 'px-gutter-md py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-label-md text-primary'
-                          : 'px-gutter-md py-gutter-sm rounded-t font-label text-label-md text-on-surface-variant hover:text-on-surface'
+                          ? 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-[11px] sm:text-label-md text-primary text-center truncate'
+                          : 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t font-label text-[11px] sm:text-label-md text-on-surface-variant hover:text-on-surface text-center truncate'
                       }
                     >
-                      3. Laporan Lengkap AI
+                      <span className="sm:hidden">3. Laporan AI</span>
+                      <span className="hidden sm:inline">3. Laporan Lengkap AI</span>
                     </button>
                   </div>
 
                   {/* Sub-tab 1: Identifikasi Skenario, Status SLA & Catatan Ketidaksesuaian */}
                   {resultTab === 'summary' && (
-                    <div className="p-gutter-lg flex flex-col gap-gutter-lg">
+                    <div className="p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-lg">
                       <div className="flex flex-col gap-gutter-md">
                         <header className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
                           <h3 className="font-headline text-headline-sm text-primary">
@@ -1659,13 +1663,13 @@ export default function App() {
 
       {/* Footer Q&A / Bantuan */}
       <footer className="mt-auto border-t border-outline-variant bg-surface-container-lowest">
-        <div className="max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm text-body-sm text-on-surface-variant">
-          <span>Evaluator Roleplay BRI • Quality Assurance &amp; Service Excellence</span>
-          <div className="flex flex-wrap items-center gap-gutter-xs">
-            <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
+        <div className="max-w-7xl mx-auto px-3 sm:px-gutter-xl py-3 sm:py-gutter-md flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-gutter-sm text-center sm:text-left text-[11px] sm:text-body-sm text-on-surface-variant">
+          <span>Evaluator Roleplay BRI • QA &amp; Service Excellence</span>
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1">
+            <span className="material-symbols-outlined text-[15px] text-success" aria-hidden="true">
               support_agent
             </span>
-            <span>Q&amp;A / Bantuan:</span>
+            <span>Q&amp;A:</span>
             <a
               href="https://wa.me/62895329689737"
               target="_blank"
@@ -1984,22 +1988,22 @@ export default function App() {
               ))}
             </div>
 
-            <footer className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-outline-variant">
+            <footer className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-gutter-sm pt-gutter-xs border-t border-outline-variant">
               <a
                 href="https://wa.me/62895329689737"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[40px] px-gutter-md rounded bg-success-container text-on-success-container font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-90"
+                className="min-h-[42px] px-gutter-md rounded bg-success-container text-on-success-container font-label text-[12px] sm:text-label-md inline-flex items-center justify-center gap-gutter-xs hover:opacity-90 text-center"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
                   chat
                 </span>
-                <span>Q&amp;A: Hubungi 0895329689737 (Fatar Dhani Muhasibi)</span>
+                <span>Q&amp;A: 0895329689737 (Fatar Dhani Muhasibi)</span>
               </a>
               <button
                 type="button"
                 onClick={() => setGuideModalOpen(false)}
-                className="min-h-[40px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-md hover:opacity-95"
+                className="min-h-[42px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-md hover:opacity-95"
               >
                 Mengerti
               </button>
