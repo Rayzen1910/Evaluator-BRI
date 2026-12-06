@@ -11,6 +11,7 @@ import {
   REMINDER_NOTIFICATION,
   REMINDER_STORAGE_KEYS,
   saveReminderEnabled,
+  triggerInAppReminderFeedback,
   triggerWeeklyNotification,
 } from './lib/notifications';
 import {
@@ -99,6 +100,7 @@ export default function App() {
   const [sundayBannerVisible, setSundayBannerVisible] = useState(false);
   const [sundayBannerDismissed, setSundayBannerDismissed] = useState(false);
   const [testNotifFeedback, setTestNotifFeedback] = useState('');
+  const [reminderAlertModalOpen, setReminderAlertModalOpen] = useState(false);
   const [whatsNewModalOpen, setWhatsNewModalOpen] = useState(false);
 
   const [inlineApiKey, setInlineApiKey] = useState('');
@@ -260,10 +262,12 @@ export default function App() {
         setSundayBannerVisible(true);
         const todayKey = getLocalDateKey(now);
         const lastNotified = safeGetItem(REMINDER_STORAGE_KEYS.LAST_NOTIFIED_SUNDAY);
-        if (lastNotified !== todayKey && getBrowserNotifPermission() === 'granted') {
-          const sent = await triggerWeeklyNotification();
-          if (sent) {
-            safeSetItem(REMINDER_STORAGE_KEYS.LAST_NOTIFIED_SUNDAY, todayKey);
+        if (lastNotified !== todayKey) {
+          safeSetItem(REMINDER_STORAGE_KEYS.LAST_NOTIFIED_SUNDAY, todayKey);
+          triggerInAppReminderFeedback();
+          setReminderAlertModalOpen(true);
+          if (getBrowserNotifPermission() === 'granted') {
+            void triggerWeeklyNotification();
           }
         }
       } else {
@@ -299,13 +303,14 @@ export default function App() {
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
         if (guideModalOpen) setGuideModalOpen(false);
         if (confirmCacheResetOpen) setConfirmCacheResetOpen(false);
+        if (reminderAlertModalOpen) setReminderAlertModalOpen(false);
         if (whatsNewModalOpen) handleDismissWhatsNew();
         if (mismatchReason) setMismatchReason(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, whatsNewModalOpen, mismatchReason]);
+  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, reminderAlertModalOpen, whatsNewModalOpen, mismatchReason]);
 
   // Auto-focus API key input when modal opens
   useEffect(() => {
@@ -455,8 +460,16 @@ export default function App() {
 
   const handleTestNotification = async () => {
     setTestNotifFeedback('');
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setTestNotifFeedback('Browser ini tidak mendukung Web Notification API.');
+    const supportsWebNotif = typeof window !== 'undefined' && 'Notification' in window;
+
+    if (!supportsWebNotif) {
+      // APK Android WebView mode: getar HP + chime lembut + Pop-up & Banner pengingat dalam aplikasi
+      triggerInAppReminderFeedback();
+      setSundayBannerVisible(true);
+      setSundayBannerDismissed(false);
+      setReminderAlertModalOpen(true);
+      setTestNotifFeedback('Tes pengingat dalam aplikasi (Pop-up + Getar HP) berhasil dijalankan!');
+      setTimeout(() => setTestNotifFeedback(''), 3500);
       return;
     }
 
@@ -471,15 +484,23 @@ export default function App() {
     }
 
     if (perm !== 'granted') {
-      setTestNotifFeedback('Izin notifikasi ditolak/diblokir. Aktifkan izin notifikasi di pengaturan browser HP Anda.');
+      // Tetap tampilkan tes pengingat dalam aplikasi jika izin notifikasi browser ditolak
+      triggerInAppReminderFeedback();
+      setSundayBannerVisible(true);
+      setSundayBannerDismissed(false);
+      setReminderAlertModalOpen(true);
+      setTestNotifFeedback('Izin notifikasi browser ditolak — menampilkan tes pengingat dalam aplikasi.');
+      setTimeout(() => setTestNotifFeedback(''), 4000);
       return;
     }
 
+    triggerInAppReminderFeedback();
     const ok = await triggerWeeklyNotification();
+    setReminderAlertModalOpen(true);
     setTestNotifFeedback(
       ok
-        ? 'Notifikasi tes berhasil dikirim!'
-        : 'Gagal memunculkan notifikasi sistem. Pastikan notifikasi browser aktif.'
+        ? 'Notifikasi sistem & pengingat dalam aplikasi berhasil dikirim!'
+        : 'Pengingat dalam aplikasi berhasil dijalankan!'
     );
     setTimeout(() => setTestNotifFeedback(''), 3500);
   };
@@ -2373,7 +2394,19 @@ export default function App() {
                   </div>
                 </div>
 
-                {notifPermission === 'granted' ? (
+                {notifPermission === 'unsupported' ? (
+                  weeklyReminderEnabled ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                      <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                      Aktif (Mode Pengingat Dalam Aplikasi)
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label text-[11px]">
+                      <span className="w-2 h-2 rounded-full bg-outline" aria-hidden="true" />
+                      Nonaktif
+                    </span>
+                  )
+                ) : notifPermission === 'granted' ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
                     <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
                     Aktif
@@ -2843,6 +2876,75 @@ export default function App() {
                 className="min-h-[40px] px-gutter-md rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
               >
                 Ya, Hapus Cache
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {/* Pop-up Modal Pengingat Mingguan (APK WebView & Desktop) */}
+      {reminderAlertModalOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="reminder-modal-title"
+          onClick={() => setReminderAlertModalOpen(false)}
+          className="fixed inset-0 z-[75] bg-on-surface/60 flex items-center justify-center p-3 sm:p-gutter-lg"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-surface-container-lowest border-2 border-tertiary rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
+          >
+            <header className="flex items-start gap-gutter-sm">
+              <div className="w-11 h-11 rounded-full bg-warning-container text-warning flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+                  notifications_active
+                </span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <span className="inline-block px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container font-label text-[11px] mb-1">
+                  Pengingat Minggu 21.00 WIB
+                </span>
+                <h2 id="reminder-modal-title" className="font-headline text-headline-sm sm:text-headline-md text-on-surface">
+                  {REMINDER_NOTIFICATION.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReminderAlertModalOpen(false)}
+                aria-label="Tutup pengingat"
+                className="w-9 h-9 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            <div className="bg-warning-container/60 border border-warning/30 rounded-md p-gutter-md text-body-md text-on-warning-container leading-relaxed">
+              {REMINDER_NOTIFICATION.body}
+            </div>
+
+            <footer className="flex flex-col sm:flex-row gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => {
+                  setReminderAlertModalOpen(false);
+                  setActiveBottomTab('evaluasi');
+                }}
+                className="w-full sm:flex-1 min-h-[44px] px-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  play_circle
+                </span>
+                <span>Buka Evaluasi Sekarang</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setReminderAlertModalOpen(false)}
+                className="w-full sm:w-auto min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container"
+              >
+                Mengerti
               </button>
             </footer>
           </div>
