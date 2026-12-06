@@ -41,6 +41,7 @@ export interface EvaluationRecord {
 }
 
 export const STORAGE_KEYS = {
+  CUSTOM_API_KEY: 'custom_gemini_api_key',
   API_KEY: 'bri_eval_gemini_key',
   LEGACY_API_KEY: 'gemini_api_key',
   MODEL_ID: 'bri_eval_gemini_model',
@@ -132,15 +133,29 @@ export function safeRemoveItem(key: string): void {
   }
 }
 
-export function getInitialApiKey(): string {
-  const current = safeGetItem(STORAGE_KEYS.API_KEY);
-  if (current) return current;
+export function getDefaultEnvApiKey(): string {
+  const envKey = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_GEMINI_API_KEY;
+  return (envKey || '').trim();
+}
+
+export function getCustomStoredApiKey(): string {
+  const custom = safeGetItem(STORAGE_KEYS.CUSTOM_API_KEY);
+  if (custom && custom.trim()) return custom.trim();
+  const prev = safeGetItem(STORAGE_KEYS.API_KEY);
+  if (prev && prev.trim()) {
+    safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, prev.trim());
+    return prev.trim();
+  }
   const legacy = safeGetItem(STORAGE_KEYS.LEGACY_API_KEY);
-  if (legacy) {
-    safeSetItem(STORAGE_KEYS.API_KEY, legacy);
-    return legacy;
+  if (legacy && legacy.trim()) {
+    safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, legacy.trim());
+    return legacy.trim();
   }
   return '';
+}
+
+export function getInitialApiKey(): string {
+  return getCustomStoredApiKey() || getDefaultEnvApiKey();
 }
 
 function openGuidesDB(): Promise<IDBDatabase> {

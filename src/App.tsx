@@ -16,6 +16,8 @@ import {
   formatModelRouteBadge,
   formatWeekId,
   generateEvaluationWithFallback,
+  getCustomStoredApiKey,
+  getDefaultEnvApiKey,
   getInitialApiKey,
   getMondayOfCurrentWeek,
   getVideoDurationSeconds,
@@ -63,7 +65,19 @@ export default function App() {
   const [launchFadeOut, setLaunchFadeOut] = useState(false);
   const [launchProgress, setLaunchProgress] = useState(0);
 
-  const [apiKey, setApiKey] = useState<string>(() => getInitialApiKey());
+  const [customApiKey, setCustomApiKey] = useState<string>(() => getCustomStoredApiKey());
+  const defaultEnvApiKey = useMemo(() => getDefaultEnvApiKey(), []);
+  const apiKey = customApiKey || defaultEnvApiKey;
+
+  const [activeBottomTab, setActiveBottomTab] = useState<'evaluasi' | 'settings'>('evaluasi');
+  const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
+  const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
+  const [settingsApiFeedback, setSettingsApiFeedback] = useState('');
+  const [shortGuideOpen, setShortGuideOpen] = useState(false);
+  const [confirmCacheResetOpen, setConfirmCacheResetOpen] = useState(false);
+  const [cacheClearedMsg, setCacheClearedMsg] = useState('');
+  const [phoneCopiedToast, setPhoneCopiedToast] = useState(false);
+
   const [inlineApiKey, setInlineApiKey] = useState('');
   const [showInlineApiKey, setShowInlineApiKey] = useState(false);
   const [inlineApiError, setInlineApiError] = useState('');
@@ -206,12 +220,13 @@ export default function App() {
         if (apiModalOpen) setApiModalOpen(false);
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
         if (guideModalOpen) setGuideModalOpen(false);
+        if (confirmCacheResetOpen) setConfirmCacheResetOpen(false);
         if (mismatchReason) setMismatchReason(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, mismatchReason]);
+  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, mismatchReason]);
 
   // Auto-focus API key input when modal opens
   useEffect(() => {
@@ -243,25 +258,33 @@ export default function App() {
     safeSetItem(STORAGE_KEYS.HISTORY, JSON.stringify(nextHistory));
   };
 
+  const persistCustomApiKey = (nextKey: string) => {
+    const trimmed = nextKey.trim();
+    const hadKey = Boolean(apiKey.trim());
+    setCustomApiKey(trimmed);
+    setSettingsApiInput(trimmed);
+    if (trimmed) {
+      safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, trimmed);
+      safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
+      setEvalError('');
+      if (!hadKey) setGuideModalOpen(true);
+    } else {
+      safeRemoveItem(STORAGE_KEYS.CUSTOM_API_KEY);
+      safeRemoveItem(STORAGE_KEYS.API_KEY);
+      safeRemoveItem(STORAGE_KEYS.LEGACY_API_KEY);
+      if (!defaultEnvApiKey) setGuideModalOpen(false);
+    }
+  };
+
   const openApiModal = () => {
-    setDraftApiKey(apiKey);
+    setDraftApiKey(customApiKey);
     setShowApiKey(false);
     setApiModalOpen(true);
   };
 
   const handleSaveApiKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const hadKey = Boolean(apiKey.trim());
-    const trimmed = draftApiKey.trim();
-    setApiKey(trimmed);
-    if (trimmed) {
-      safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
-      setEvalError('');
-      if (!hadKey) setGuideModalOpen(true);
-    } else {
-      safeRemoveItem(STORAGE_KEYS.API_KEY);
-      setGuideModalOpen(false);
-    }
+    persistCustomApiKey(draftApiKey);
     setApiModalOpen(false);
   };
 
@@ -273,11 +296,52 @@ export default function App() {
       return;
     }
     setInlineApiError('');
-    setApiKey(trimmed);
-    safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
+    persistCustomApiKey(trimmed);
     setInlineApiKey('');
-    setEvalError('');
-    setGuideModalOpen(true);
+  };
+
+  const handleSaveSettingsApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = settingsApiInput.trim();
+    if (!trimmed) {
+      setSettingsApiFeedback('Masukkan API Key atau klik Reset / Hapus untuk memakai key bawaan.');
+      return;
+    }
+    persistCustomApiKey(trimmed);
+    setSettingsApiFeedback('API Key kustom berhasil disimpan.');
+    setTimeout(() => setSettingsApiFeedback(''), 2500);
+  };
+
+  const handleResetSettingsApiKey = () => {
+    persistCustomApiKey('');
+    setSettingsApiFeedback(
+      defaultEnvApiKey
+        ? 'API Key kustom dihapus. Kembali menggunakan API Key bawaan.'
+        : 'API Key kustom berhasil dihapus.'
+    );
+    setTimeout(() => setSettingsApiFeedback(''), 2800);
+  };
+
+  const handleConfirmClearLocalCache = async () => {
+    const nowWeekId = formatWeekId(getMondayOfCurrentWeek());
+    await clearGuidesFromStorage(nowWeekId);
+    safeRemoveItem(STORAGE_KEYS.HISTORY);
+    setGuides([]);
+    setHistory([]);
+    if (!isEvaluating) {
+      setVideoQueue([]);
+      setStandaloneResult(null);
+      setActiveVideoTabIndex(0);
+    }
+    setConfirmCacheResetOpen(false);
+    setCacheClearedMsg('Cache panduan & riwayat lokal berhasil dibersihkan.');
+    setTimeout(() => setCacheClearedMsg(''), 3000);
+  };
+
+  const handleCopySupportPhone = async () => {
+    await copyTextToClipboard('0895329689737');
+    setPhoneCopiedToast(true);
+    setTimeout(() => setPhoneCopiedToast(false), 2200);
   };
 
   const processGuideFiles = async (files: File[]) => {
@@ -1008,8 +1072,10 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl py-3 sm:py-gutter-xl">
+      {/* Main Content (pb-24 agar tidak tertutup Bottom Navigation Bar) */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl pt-3 sm:pt-gutter-xl pb-24">
+        {/* VIEW 1: EVALUASI (State selalu terjaga dengan hidden/block saat pindah ke Settings) */}
+        <div className={activeBottomTab === 'evaluasi' ? 'block' : 'hidden'}>
         {weeklyResetBanner && (
           <div
             role="status"
@@ -2115,31 +2181,435 @@ export default function App() {
             )}
           </>
         )}
-      </main>
+        </div>
 
-      {/* Footer Q&A / Bantuan */}
-      <footer className="mt-auto border-t border-outline-variant bg-surface-container-lowest">
-        <div className="max-w-7xl mx-auto px-3 sm:px-gutter-xl py-3 sm:py-gutter-md flex flex-col sm:flex-row items-center justify-between gap-1.5 sm:gap-gutter-sm text-center sm:text-left text-[11px] sm:text-body-sm text-on-surface-variant">
-          <span>Evaluator Roleplay BRI • QA &amp; Service Excellence</span>
-          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-1">
-            <span className="material-symbols-outlined text-[15px] text-success" aria-hidden="true">
-              support_agent
-            </span>
-            <span>Q&amp;A:</span>
-            <a
-              href="https://wa.me/62895329689737"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-primary hover:underline"
-            >
-              0895329689737 (Fatar Dhani Muhasibi)
-            </a>
-            <span className="text-on-surface-variant/80">
-              • Sen–Jum 16.00–21.00 | Sab–Min 06.00–22.00
-            </span>
+        {/* VIEW 2: SETTINGS */}
+        <div className={activeBottomTab === 'settings' ? 'block' : 'hidden'}>
+          <div className="max-w-2xl mx-auto flex flex-col gap-gutter-lg">
+            {/* Header Halaman Settings */}
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <div>
+                <h2 className="font-headline text-headline-md text-on-surface">Pengaturan &amp; Bantuan</h2>
+                <p className="text-body-sm text-on-surface-variant">
+                  Kelola API Key, cache lokal, riwayat pembaruan, dan pusat bantuan QA
+                </p>
+              </div>
+              <span className="px-gutter-sm py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
+                v1.2.0
+              </span>
+            </div>
+
+            {/* Kartu 1: Konfigurasi Gemini API Key */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
+                <div className="flex items-center gap-gutter-sm">
+                  <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      vpn_key
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="font-headline text-headline-sm text-on-surface">
+                      Konfigurasi Gemini API Key
+                    </h3>
+                    <p className="text-body-sm text-on-surface-variant">
+                      Disimpan mandiri di perangkat Anda (<code>custom_gemini_api_key</code>)
+                    </p>
+                  </div>
+                </div>
+
+                {customApiKey ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                    Menggunakan API Key Kustom
+                  </span>
+                ) : defaultEnvApiKey ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
+                    Menggunakan API Key Bawaan
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-error" aria-hidden="true" />
+                    Belum Terpasang
+                  </span>
+                )}
+              </header>
+
+              <form onSubmit={handleSaveSettingsApiKey} className="flex flex-col gap-gutter-sm">
+                <label className="flex flex-col gap-gutter-xs">
+                  <span className="font-label text-label-md text-on-surface">Google Gemini API Key</span>
+                  <div className="relative flex items-center">
+                    <input
+                      type={showSettingsApiKey ? 'text' : 'password'}
+                      value={settingsApiInput}
+                      onChange={(e) => setSettingsApiInput(e.target.value)}
+                      placeholder="AIzaSy..."
+                      className="w-full min-h-[44px] pl-gutter-md pr-12 py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsApiKey(!showSettingsApiKey)}
+                      aria-label="Tampilkan atau sembunyikan API Key"
+                      className="absolute right-1 w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                        {showSettingsApiKey ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                </label>
+
+                {settingsApiFeedback && (
+                  <div
+                    role="status"
+                    className="bg-primary-container/60 text-on-primary-container rounded p-gutter-sm text-body-sm"
+                  >
+                    {settingsApiFeedback}
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                  <button
+                    type="submit"
+                    className="w-full sm:flex-1 min-h-[44px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      save
+                    </span>
+                    <span>Simpan Key</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!customApiKey}
+                    onClick={handleResetSettingsApiKey}
+                    className="w-full sm:w-auto min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container-low text-error font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-error-container/50 active:scale-[0.98] transition-all disabled:opacity-40"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      delete_outline
+                    </span>
+                    <span>Reset / Hapus</span>
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            {/* Kartu 2: Panduan Singkat & Manajemen Penyimpanan */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex items-center gap-gutter-sm">
+                <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    storage
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-headline text-headline-sm text-on-surface">
+                    Panduan Singkat &amp; Penyimpanan Lokal
+                  </h3>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Cara pakai cepat dan pembersihan cache aplikasi di browser
+                  </p>
+                </div>
+              </header>
+
+              {/* Accordion Panduan Singkat */}
+              <div className="border border-outline-variant rounded-md overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={shortGuideOpen}
+                  onClick={() => setShortGuideOpen(!shortGuideOpen)}
+                  className="w-full min-h-[44px] px-gutter-md py-gutter-sm bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 text-left"
+                >
+                  <span className="font-label text-label-md text-on-surface inline-flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                      menu_book
+                    </span>
+                    <span>Panduan Singkat Penggunaan (3 Langkah)</span>
+                  </span>
+                  <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">
+                    {shortGuideOpen ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+
+                {shortGuideOpen && (
+                  <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-2 text-body-sm text-on-surface-variant">
+                    <p>
+                      <strong className="text-on-surface">1. Unggah File Skrip:</strong> Masukkan file panduan Excel
+                      (<code>.xlsx</code>/<code>.xls</code>), PDF, atau Word (<code>.docx</code>) di tab Evaluasi.
+                    </p>
+                    <p>
+                      <strong className="text-on-surface">2. Unggah / Rekam Video Roleplay:</strong> Pilih hingga 5
+                      video peserta (atau rekam langsung tab Dashboard BRI di laptop), lalu klik Mulai Evaluasi.
+                    </p>
+                    <p>
+                      <strong className="text-on-surface">3. Cek Hasil &amp; Salin Ringkasan WhatsApp:</strong> Buka
+                      tab hasil tiap video (<code>Video 1</code>–<code>Video 5</code>) dan klik tombol Copy Ringkasan
+                      WhatsApp.
+                    </p>
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setGuideModalOpen(true)}
+                        className="text-primary font-label text-label-md hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>Lihat Panduan Fitur Lengkap</span>
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          open_in_new
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {cacheClearedMsg && (
+                <div role="status" className="bg-success-container text-on-success-container rounded p-gutter-sm text-body-sm">
+                  {cacheClearedMsg}
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm pt-1">
+                <div className="text-body-sm text-on-surface-variant">
+                  Tersimpan lokal: <strong className="text-on-surface">{guides.length} panduan</strong> •{' '}
+                  <strong className="text-on-surface">{history.length} riwayat</strong>
+                </div>
+                <button
+                  type="button"
+                  disabled={isEvaluating}
+                  onClick={() => setConfirmCacheResetOpen(true)}
+                  className="min-h-[42px] px-gutter-md rounded border border-error/40 bg-error-container/50 text-on-error-container font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-error-container active:scale-[0.98] transition-all disabled:opacity-40"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    cleaning_services
+                  </span>
+                  <span>Hapus Cache / Reset State Lokal</span>
+                </button>
+              </div>
+            </section>
+
+            {/* Kartu 3: Riwayat Update Aplikasi (Changelog) */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex items-center gap-gutter-sm">
+                <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    new_releases
+                  </span>
+                </div>
+                <div>
+                  <h3 className="font-headline text-headline-sm text-on-surface">
+                    Riwayat Update Aplikasi (Changelog)
+                  </h3>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Catatan pembaruan dan peningkatan fitur Evaluator Roleplay BRI
+                  </p>
+                </div>
+              </header>
+
+              <div className="flex flex-col gap-gutter-sm">
+                <article className="bg-primary-container/40 border border-primary/25 rounded-md p-gutter-md flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="font-label text-label-md text-primary">
+                      v1.2.0 (Terbaru) — Navigasi &amp; Pengaturan
+                    </h4>
+                    <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-label text-[10px]">
+                      Aktif
+                    </span>
+                  </div>
+                  <p className="text-body-sm text-on-surface-variant leading-relaxed">
+                    Penambahan Bottom Navigation Bar (Evaluasi &amp; Settings), konfigurasi Gemini API Key mandiri,
+                    riwayat pembaruan aplikasi, panduan singkat, dan kontak bantuan QA.
+                  </p>
+                </article>
+
+                <article className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                  <h4 className="font-label text-label-md text-on-surface">
+                    v1.1.0 — Pembaruan Kriteria &amp; Stabilitas
+                  </h4>
+                  <p className="text-body-sm text-on-surface-variant leading-relaxed">
+                    Penyesuaian sapaan nasabah sesuai gender (Bapak/Ibu/Mas/Mbak), fleksibilitas penyebutan KTP dan
+                    info antrean, pemisahan tab hasil analisis, penyaringan suara latar (adzan), serta sistem
+                    auto-fallback multi-model AI.
+                  </p>
+                </article>
+
+                <article className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                  <h4 className="font-label text-label-md text-on-surface">v1.0.0 — Rilis Perdana</h4>
+                  <p className="text-body-sm text-on-surface-variant leading-relaxed">
+                    Peluncuran fitur evaluasi video roleplay berbasis skrip Excel/PDF, transkrip otomatis, pengecekan
+                    dialog/gestur/SLA, dan generator ringkasan siap kirim WhatsApp.
+                  </p>
+                </article>
+              </div>
+            </section>
+
+            {/* Kartu 4: Tentang Aplikasi & Pusat Bantuan (QA / Support) */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                <div className="flex items-center gap-gutter-sm">
+                  <div className="w-9 h-9 rounded-full bg-success-container text-success flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      support_agent
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="font-headline text-headline-sm text-on-surface">
+                      Tentang Aplikasi &amp; Pusat Bantuan (QA / Support)
+                    </h3>
+                    <p className="text-body-sm text-on-surface-variant">
+                      Evaluator Roleplay Layanan Nasabah BRI
+                    </p>
+                  </div>
+                </div>
+                <span className="px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant font-mono text-[12px] text-on-surface">
+                  Version 1.2.0 (Stable)
+                </span>
+              </header>
+
+              <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
+                <span className="font-label text-label-sm text-on-surface-variant">QA &amp; Developer Support</span>
+                <p className="font-headline text-headline-sm text-on-surface">Fatar Dhani Muhasibi</p>
+                <p className="font-mono text-mono-md text-primary">0895329689737</p>
+                <p className="text-body-sm text-on-surface-variant">
+                  Jam aktif: Senin–Jumat 16.00–21.00 • Sabtu–Minggu 06.00–22.00
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                <a
+                  href="https://wa.me/62895329689737?text=Halo%20Fatar%2C%20saya%20ingin%20bertanya%20atau%20melaporkan%20kendala%20terkait%20aplikasi%20Evaluator%20Roleplay%20BRI."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:flex-1 min-h-[46px] px-gutter-md rounded bg-success text-on-success font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                >
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    chat
+                  </span>
+                  <span>Hubungi QA via WhatsApp</span>
+                </a>
+
+                <button
+                  type="button"
+                  onClick={handleCopySupportPhone}
+                  className="w-full sm:w-auto min-h-[46px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {phoneCopiedToast ? 'check' : 'content_copy'}
+                  </span>
+                  <span>{phoneCopiedToast ? 'Nomor berhasil disalin' : 'Salin Nomor Telepon'}</span>
+                </button>
+              </div>
+            </section>
           </div>
         </div>
-      </footer>
+      </main>
+
+      {/* Bottom Navigation Bar (Fixed Bottom Mobile-First) */}
+      <nav
+        aria-label="Navigasi bawah aplikasi"
+        className="fixed bottom-0 left-0 right-0 z-50 bg-surface-container-lowest/95 backdrop-blur border-t border-outline-variant shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
+      >
+        <div className="max-w-md mx-auto grid grid-cols-2 px-4 py-1.5">
+          <button
+            type="button"
+            onClick={() => setActiveBottomTab('evaluasi')}
+            aria-current={activeBottomTab === 'evaluasi' ? 'page' : undefined}
+            className="flex flex-col items-center justify-center gap-0.5 py-1 group"
+          >
+            <span
+              className={`inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
+                activeBottomTab === 'evaluasi'
+                  ? 'bg-primary text-on-primary shadow-xs'
+                  : 'text-on-surface-variant group-hover:bg-surface-container'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                assignment
+              </span>
+            </span>
+            <span
+              className={`font-label text-[11px] transition-colors ${
+                activeBottomTab === 'evaluasi' ? 'text-primary font-semibold' : 'text-on-surface-variant'
+              }`}
+            >
+              Evaluasi
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveBottomTab('settings')}
+            aria-current={activeBottomTab === 'settings' ? 'page' : undefined}
+            className="flex flex-col items-center justify-center gap-0.5 py-1 group"
+          >
+            <span
+              className={`inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
+                activeBottomTab === 'settings'
+                  ? 'bg-primary text-on-primary shadow-xs'
+                  : 'text-on-surface-variant group-hover:bg-surface-container'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                settings
+              </span>
+            </span>
+            <span
+              className={`font-label text-[11px] transition-colors ${
+                activeBottomTab === 'settings' ? 'text-primary font-semibold' : 'text-on-surface-variant'
+              }`}
+            >
+              Settings
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Dialog Konfirmasi Hapus Cache / Reset State Lokal */}
+      {confirmCacheResetOpen && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="confirm-cache-title"
+          onClick={() => setConfirmCacheResetOpen(false)}
+          className="fixed inset-0 z-[60] bg-on-surface/50 flex items-center justify-center p-gutter-lg"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-xl"
+          >
+            <header className="flex items-start gap-gutter-sm">
+              <div className="w-10 h-10 rounded-full bg-error-container text-error flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                  warning
+                </span>
+              </div>
+              <div>
+                <h3 id="confirm-cache-title" className="font-headline text-headline-sm text-on-surface">
+                  Hapus Cache &amp; Reset Lokal?
+                </h3>
+                <p className="text-body-sm text-on-surface-variant mt-1">
+                  Semua file panduan tersimpan, antrean video, dan riwayat evaluasi di perangkat ini akan dihapus. API Key Anda tetap aman.
+                </p>
+              </div>
+            </header>
+            <footer className="flex items-center justify-end gap-gutter-sm">
+              <button
+                type="button"
+                onClick={() => setConfirmCacheResetOpen(false)}
+                className="min-h-[40px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmClearLocalCache}
+                className="min-h-[40px] px-gutter-md rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
+              >
+                Ya, Hapus Cache
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
 
       {/* Modal Pengaturan API Key */}
       {apiModalOpen && (
@@ -2219,14 +2689,12 @@ export default function App() {
             </div>
 
             <footer className="flex items-center justify-between gap-gutter-sm">
-              {apiKey ? (
+              {customApiKey ? (
                 <button
                   type="button"
                   onClick={() => {
-                    setApiKey('');
+                    persistCustomApiKey('');
                     setDraftApiKey('');
-                    safeRemoveItem(STORAGE_KEYS.API_KEY);
-                    setGuideModalOpen(false);
                     setApiModalOpen(false);
                   }}
                   className="min-h-[44px] px-gutter-md rounded text-error font-label text-label-md hover:bg-error-container/50"
