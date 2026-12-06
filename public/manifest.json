@@ -1,0 +1,19 @@
+{
+  "name": "Evaluator Roleplay BRI",
+  "short_name": "Evaluator BRI",
+  "description": "Quality Assurance & Service Excellence — Evaluator Video Roleplay Pegawai BRI",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#00529C",
+  "background_color": "#F8FAFC",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

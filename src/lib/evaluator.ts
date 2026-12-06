@@ -52,15 +52,26 @@ export const STORAGE_KEYS = {
 export interface GeminiModelOption {
   id: string;
   label: string;
+  shortLabel: string;
   badge: string;
   pros: string;
   cons: string;
 }
 
+export const AUTO_MODEL_OPTION: GeminiModelOption = {
+  id: 'auto',
+  label: 'Auto (Direkomendasikan)',
+  shortLabel: 'Auto',
+  badge: 'Pintar & Hemat',
+  pros: 'Memilih model paling pas otomatis dari durasi video (<2 mnt: Flash Lite, 2–6 mnt: 3.8 Flash, >6 mnt: Hydrogen) + cadangan otomatis jika penuh.',
+  cons: 'Model yang dipakai menyesuaikan panjang video agar tetap cepat dan hemat kuota gratis.',
+};
+
 export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
   {
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
+    shortLabel: '4 Hydrogen',
     badge: 'Rekomendasi',
     pros: 'Paling pintar & teliti membaca ucapan, gerakan tubuh, dan kecocokan skrip.',
     cons: 'Prosesnya sedikit lebih lama dan batas pemakaian gratis hariannya lebih cepat habis.',
@@ -68,6 +79,7 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
   {
     id: 'gemini-3.8-flash',
     label: 'Gemini 3.8 Flash',
+    shortLabel: '3.8 Flash',
     badge: 'Seimbang',
     pros: 'Prosesnya cepat dan kuota gratis hariannya lebih banyak untuk menilai banyak video.',
     cons: 'Ketelitiannya sedikit di bawah Hydrogen, terutama untuk gerakan kecil atau video panjang.',
@@ -75,13 +87,16 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
   {
     id: 'gemini-3.5-flash-lite',
     label: 'Gemini 3.5 Flash Lite',
+    shortLabel: '3.5 Flash-Lite',
     badge: 'Tercepat',
     pros: 'Paling cepat selesai dan paling hemat kuota gratis, cocok untuk video singkat.',
     cons: 'Penilaiannya lebih ringkas, jadi bisa melewatkan kesalahan kecil pada video yang panjang.',
   },
 ];
 
-export const DEFAULT_GEMINI_MODEL = FREE_GEMINI_MODELS[0].id;
+export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [AUTO_MODEL_OPTION, ...FREE_GEMINI_MODELS];
+
+export const DEFAULT_GEMINI_MODEL = AUTO_MODEL_OPTION.id;
 
 const IDB_NAME = 'bri_roleplay_evaluator_db';
 const IDB_STORE = 'weekly_guides';
@@ -457,7 +472,7 @@ export interface UploadedGeminiFile {
   state: string;
 }
 
-function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+export function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException('Aborted', 'AbortError'));
@@ -589,30 +604,98 @@ export function buildBoundedGuidesText(guides: GuideItem[]): string {
   return `${combined.slice(0, MAX_GUIDE_CHARS)}\n\n[...sebagian teks panduan dipotong otomatis pada batas 30.000 karakter untuk menghemat token]`;
 }
 
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return '--:--';
+  }
+  const rounded = Math.round(seconds);
+  const mins = String(Math.floor(rounded / 60)).padStart(2, '0');
+  const secs = String(rounded % 60).padStart(2, '0');
+  return `${mins}:${secs}`;
+}
+
+export function getVideoDurationSeconds(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    if (typeof document === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+
+    let settled = false;
+    const finish = (dur: number | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      video.removeAttribute('src');
+      video.load();
+      URL.revokeObjectURL(url);
+      resolve(dur);
+    };
+
+    const timer = window.setTimeout(() => finish(null), 5000);
+    video.onloadedmetadata = () => {
+      const d = video.duration;
+      finish(Number.isFinite(d) && d > 0 ? d : null);
+    };
+    video.onerror = () => finish(null);
+    video.src = url;
+  });
+}
+
+export function resolveInitialModel(selectedModel: string, durationSeconds: number | null): string {
+  if (selectedModel !== 'auto') return selectedModel;
+  if (durationSeconds === null) return 'gemini-3.8-flash';
+  if (durationSeconds < 120) return 'gemini-3.5-flash-lite';
+  if (durationSeconds <= 360) return 'gemini-3.8-flash';
+  return 'gemini-4-hydrogen';
+}
+
+export function formatModelRouteBadge(
+  selectedMode: string,
+  usedModel: string,
+  didFallback: boolean
+): string {
+  const short = FREE_GEMINI_MODELS.find((m) => m.id === usedModel)?.shortLabel || usedModel;
+  if (selectedMode === 'auto') {
+    return didFallback ? `Auto -> Fallback ${short}` : `Auto -> ${short}`;
+  }
+  return didFallback ? `Fallback -> ${short}` : short;
+}
+
 export async function generateEvaluationWithFallback(params: {
   selectedModel: string;
+  initialModel: string;
   apiKey: string;
   uploadedFile: UploadedGeminiFile;
   fallbackMimeType: string;
   userPrompt: string;
   isolateVoice?: boolean;
   onStatus: (status: string) => void;
+  onFallback?: (modelId: string) => void;
   signal?: AbortSignal;
-}): Promise<{ rawText: string; usedModel: string }> {
-  const { selectedModel, apiKey, uploadedFile, fallbackMimeType, userPrompt, isolateVoice, onStatus, signal } = params;
+}): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+  const {
+    initialModel,
+    apiKey,
+    uploadedFile,
+    fallbackMimeType,
+    userPrompt,
+    isolateVoice,
+    onStatus,
+    onFallback,
+    signal,
+  } = params;
   const systemText = isolateVoice
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
     : SYSTEM_INSTRUCTION_V6;
-  const chain = getModelFallbackChain(selectedModel);
+  const chain = getModelFallbackChain(initialModel);
   let lastErrorMessage = '';
 
-  for (let i = 0; i < chain.length; i++) {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const modelId = chain[i];
-    const modelLabel = FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
-    onStatus(i === 0 ? `Menganalisis dengan ${modelLabel}...` : `Model sibuk, beralih ke ${modelLabel}...`);
-
-    const response = await fetch(
+  const callModel = (modelId: string) =>
+    fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         modelId
       )}:generateContent?key=${encodeURIComponent(apiKey)}`,
@@ -644,12 +727,27 @@ export async function generateEvaluationWithFallback(params: {
       }
     );
 
+  for (let i = 0; i < chain.length; i++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const modelId = chain[i];
+    const modelLabel = FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
+    const isFallbackStep = i > 0;
+
+    if (isFallbackStep) {
+      onFallback?.(modelId);
+      onStatus(`Fallback ke ${modelLabel}...`);
+    } else {
+      onStatus(`Menganalisis (${modelLabel})...`);
+    }
+
+    let response = await callModel(modelId);
+
     if (response.ok) {
       const data = await response.json();
       const rawText =
         data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('\n') || '';
       if (!rawText) throw new Error('Gemini tidak mengembalikan teks evaluasi.');
-      return { rawText, usedModel: modelId };
+      return { rawText, usedModel: modelId, didFallback: isFallbackStep };
     }
 
     const status = response.status;
@@ -664,8 +762,26 @@ export async function generateEvaluationWithFallback(params: {
       if (i < chain.length - 1) {
         continue;
       }
+
+      // Sudah di tingkat paling bawah (gemini-3.5-flash-lite): tunggu cooldown 60 detik lalu coba 1x
+      for (let sec = 60; sec > 0; sec--) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        onStatus(`Kuota penuh (429), cooldown ${sec} dtk...`);
+        await abortableDelay(1000, signal);
+      }
+
+      onStatus(`Mencoba ulang ${modelLabel}...`);
+      response = await callModel(modelId);
+      if (response.ok) {
+        const data = await response.json();
+        const rawText =
+          data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('\n') || '';
+        if (!rawText) throw new Error('Gemini tidak mengembalikan teks evaluasi.');
+        return { rawText, usedModel: modelId, didFallback: true };
+      }
+
       throw new Error(
-        'Semua model AI sedang sibuk / batas kuota tercapai (429). Silakan tunggu sekitar 60 detik lalu coba lagi.'
+        'Semua model AI masih sibuk / batas kuota tercapai (429) setelah cooldown 60 detik. Silakan coba beberapa saat lagi.'
       );
     }
 
