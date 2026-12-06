@@ -72,6 +72,7 @@ export default function App() {
   const recordedChunksRef = useRef<BlobPart[]>([]);
   const recordingTimerRef = useRef<number | null>(null);
   const cancelRecordingRef = useRef(false);
+  const evalAbortControllerRef = useRef<AbortController | null>(null);
 
   const [evaluationResult, setEvaluationResult] = useState<EvaluationRecord | null>(null);
   const [mainTab, setMainTab] = useState<'input' | 'result'>('input');
@@ -176,13 +177,14 @@ export default function App() {
     }
   }, [apiModalOpen]);
 
-  // Cleanup recording resources on unmount
+  // Cleanup recording & evaluation resources on unmount
   useEffect(() => {
     return () => {
       if (recordingTimerRef.current !== null) window.clearInterval(recordingTimerRef.current);
       if (mediaStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((t) => t.stop());
       }
+      evalAbortControllerRef.current?.abort();
     };
   }, []);
 
@@ -295,17 +297,22 @@ export default function App() {
       return;
     }
 
+    evalAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    evalAbortControllerRef.current = controller;
+
     setIsEvaluating(true);
     setEvalError('');
     setUploadProgress(0);
-    setEvalStatusText('Mengunggah...');
+    setEvalStatusText('Mengunggah Video...');
 
     try {
       const uploadedFile = await uploadVideoResumable(
         targetVideoFile,
         apiKey.trim(),
         setUploadProgress,
-        setEvalStatusText
+        setEvalStatusText,
+        controller.signal
       );
       const combinedGuidesText = guides.map((g) => g.text).join('\n\n====================\n\n');
       const displayParticipant = participantName.trim() || 'Peserta Tanpa Nama';
@@ -324,6 +331,7 @@ export default function App() {
         )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
         {
           method: 'POST',
+          signal: controller.signal,
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_V6 }] },
@@ -363,10 +371,21 @@ export default function App() {
       const nextHistory = [newRecord, ...history].slice(0, 10);
       persistHistory(nextHistory);
     } catch (err) {
-      setEvalError(err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.');
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setEvalError('Analisis dihentikan. Silakan ganti video atau mulai evaluasi ulang.');
+      } else {
+        setEvalError(err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.');
+      }
     } finally {
+      if (evalAbortControllerRef.current === controller) {
+        evalAbortControllerRef.current = null;
+      }
       setIsEvaluating(false);
     }
+  };
+
+  const handleCancelEvaluation = () => {
+    evalAbortControllerRef.current?.abort();
   };
 
   const handleStartEvaluation = async () => {
@@ -1205,6 +1224,18 @@ export default function App() {
                       className="h-2 bg-primary rounded-full transition-all duration-200"
                       style={{ width: `${Math.max(10, uploadProgress)}%` }}
                     />
+                  </div>
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={handleCancelEvaluation}
+                      className="min-h-[36px] px-gutter-md py-1 rounded border border-error/40 bg-error-container text-on-error-container font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-90 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        stop_circle
+                      </span>
+                      <span>Hentikan Analisis</span>
+                    </button>
                   </div>
                 </div>
               )}

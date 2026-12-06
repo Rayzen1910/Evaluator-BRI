@@ -440,11 +440,30 @@ export interface UploadedGeminiFile {
   state: string;
 }
 
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 export async function uploadVideoResumable(
   file: File,
   apiKey: string,
   onProgress: (pct: number) => void,
-  onStatus: (status: string) => void
+  onStatus: (status: string) => void,
+  signal?: AbortSignal
 ): Promise<UploadedGeminiFile> {
   const mimeType = file.type || 'video/mp4';
   onStatus('Mengunggah Video...');
@@ -452,6 +471,7 @@ export async function uploadVideoResumable(
     `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`,
     {
       method: 'POST',
+      signal,
       headers: {
         'X-Goog-Upload-Protocol': 'resumable',
         'X-Goog-Upload-Command': 'start',
@@ -471,7 +491,17 @@ export async function uploadVideoResumable(
   }
 
   const fileInfo = await new Promise<UploadedGeminiFile>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
     const xhr = new XMLHttpRequest();
+    const onAbort = () => {
+      xhr.abort();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
     xhr.open('POST', uploadUrl, true);
     xhr.setRequestHeader('X-Goog-Upload-Offset', '0');
     xhr.setRequestHeader('X-Goog-Upload-Command', 'upload, finalize');
@@ -479,6 +509,7 @@ export async function uploadVideoResumable(
       if (ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * 100));
     };
     xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
       if (xhr.status >= 200 && xhr.status < 300) {
         const parsed = JSON.parse(xhr.responseText);
         resolve(parsed.file || parsed);
@@ -486,19 +517,28 @@ export async function uploadVideoResumable(
         reject(new Error(`Upload video gagal (${xhr.status}).`));
       }
     };
-    xhr.onerror = () => reject(new Error('Koneksi terputus saat mengunggah video.'));
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('Koneksi terputus saat mengunggah video.'));
+    };
+    xhr.onabort = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
     xhr.send(file);
   });
 
   let currentFile = fileInfo;
   let attempts = 0;
   while (currentFile.state !== 'ACTIVE') {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     if (currentFile.state === 'FAILED') throw new Error('Pemrosesan video di Gemini gagal.');
     if (++attempts > 60) throw new Error('Waktu tunggu pemrosesan video habis.');
     onStatus('Memproses Video di Gemini...');
-    await new Promise((r) => setTimeout(r, 2500));
+    await abortableDelay(2500, signal);
     const pollRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/${currentFile.name}?key=${encodeURIComponent(apiKey)}`
+      `https://generativelanguage.googleapis.com/v1beta/${currentFile.name}?key=${encodeURIComponent(apiKey)}`,
+      { signal }
     );
     if (!pollRes.ok) throw new Error('Gagal memeriksa status video.');
     currentFile = await pollRes.json();
