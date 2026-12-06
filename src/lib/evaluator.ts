@@ -1,13 +1,14 @@
 import * as XLSX from 'xlsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import mammoth from 'mammoth';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export interface GuideItem {
   id: string;
   name: string;
-  type: 'excel' | 'pdf';
+  type: 'excel' | 'pdf' | 'docx';
   meta: string;
   text: string;
 }
@@ -376,6 +377,24 @@ export async function parsePdfFile(file: File): Promise<GuideItem> {
     type: 'pdf',
     meta: `${pdf.numPages} halaman`,
     text: pageTexts.join('\n\n') || `[FILE: ${file.name}] (Kosong)`,
+  };
+}
+
+export async function parseDocxFile(file: File): Promise<GuideItem> {
+  const buffer = await file.arrayBuffer();
+  const result = await mammoth.extractRawText({ arrayBuffer: buffer });
+  const rawText = (result.value || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+  const wordCount = rawText ? rawText.split(/\s+/).length : 0;
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: file.name,
+    type: 'docx',
+    meta: `${wordCount} kata`,
+    text: rawText ? `[FILE: ${file.name} | DOCX]\n${rawText}` : `[FILE: ${file.name}] (Kosong)`,
   };
 }
 

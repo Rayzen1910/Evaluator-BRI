@@ -10,6 +10,7 @@ import {
   getMondayOfCurrentWeek,
   GuideItem,
   loadGuidesFromStorage,
+  parseDocxFile,
   parseEvaluationMarkdown,
   parseExcelFile,
   parsePdfFile,
@@ -165,8 +166,10 @@ export default function App() {
           parsedItems.push(await parseExcelFile(f));
         } else if (lower.endsWith('.pdf')) {
           parsedItems.push(await parsePdfFile(f));
+        } else if (lower.endsWith('.docx')) {
+          parsedItems.push(await parseDocxFile(f));
         } else {
-          throw new Error(`Format tidak didukung: ${f.name} (gunakan .xlsx, .xls, atau .pdf)`);
+          throw new Error(`Format tidak didukung: ${f.name} (gunakan .xlsx, .xls, .pdf, atau .docx)`);
         }
       }
       persistGuides([...guides, ...parsedItems]);
@@ -208,7 +211,7 @@ export default function App() {
       return;
     }
     if (guides.length === 0) {
-      setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf).');
+      setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf / .docx).');
       return;
     }
     if (!videoFile) {
@@ -454,11 +457,13 @@ export default function App() {
                           className={
                             g.type === 'pdf'
                               ? 'material-symbols-outlined text-[20px] text-error shrink-0'
-                              : 'material-symbols-outlined text-[20px] text-success shrink-0'
+                              : g.type === 'docx'
+                                ? 'material-symbols-outlined text-[20px] text-primary shrink-0'
+                                : 'material-symbols-outlined text-[20px] text-success shrink-0'
                           }
                           aria-hidden="true"
                         >
-                          {g.type === 'pdf' ? 'picture_as_pdf' : 'table_view'}
+                          {g.type === 'pdf' ? 'picture_as_pdf' : g.type === 'docx' ? 'description' : 'table_view'}
                         </span>
                         <div className="min-w-0">
                           <p className="font-label text-label-md text-on-surface truncate">{g.name}</p>
@@ -481,7 +486,7 @@ export default function App() {
               ) : (
                 <div className="bg-surface-container-low border border-dashed border-outline-variant rounded p-gutter-md text-center">
                   <p className="text-body-sm text-on-surface-variant">
-                    Belum ada file panduan. Unggah skrip (.xlsx, .xls, .pdf).
+                    Belum ada file panduan. Unggah skrip (.xlsx, .xls, .pdf, .docx).
                   </p>
                 </div>
               )}
@@ -490,7 +495,7 @@ export default function App() {
                 ref={guideInputRef}
                 type="file"
                 multiple
-                accept=".xlsx,.xls,.pdf"
+                accept=".xlsx,.xls,.pdf,.docx"
                 onChange={handleGuideFilesChange}
                 className="hidden"
               />
@@ -505,7 +510,7 @@ export default function App() {
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     add
                   </span>
-                  <span>{guideParsing ? 'Memproses...' : '+ Tambah File (.xlsx/.pdf)'}</span>
+                  <span>{guideParsing ? 'Memproses...' : '+ Tambah File (.xlsx/.pdf/.docx)'}</span>
                 </button>
 
                 <button
@@ -682,7 +687,7 @@ export default function App() {
                       2
                     </span>
                     <p className="text-body-md text-on-surface">
-                      Unggah file panduan roleplay minggu ini (.xlsx / .pdf)
+                      Unggah file panduan roleplay minggu ini (.xlsx / .pdf / .docx)
                     </p>
                   </div>
                   <div className="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
