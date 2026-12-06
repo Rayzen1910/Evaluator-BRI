@@ -30,6 +30,10 @@ export default function App() {
   const currentMonday = useMemo(() => getMondayOfCurrentWeek(), []);
   const currentPeriodLabel = useMemo(() => formatIndonesianPeriod(currentMonday), [currentMonday]);
 
+  const [isLaunching, setIsLaunching] = useState(true);
+  const [launchFadeOut, setLaunchFadeOut] = useState(false);
+  const [launchProgress, setLaunchProgress] = useState(0);
+
   const [apiKey, setApiKey] = useState<string>(() => getInitialApiKey());
   const [inlineApiKey, setInlineApiKey] = useState('');
   const [showInlineApiKey, setShowInlineApiKey] = useState(false);
@@ -80,6 +84,31 @@ export default function App() {
   const guideInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Opening launch animation with progress bar (~1.3s total)
+  useEffect(() => {
+    const start = performance.now();
+    const duration = 1250;
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - start;
+      const ratio = Math.min(1, elapsed / duration);
+      // Ease-out cubic for smooth natural progress
+      const eased = 1 - Math.pow(1 - ratio, 3);
+      setLaunchProgress(Math.round(eased * 100));
+
+      if (ratio < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        setLaunchFadeOut(true);
+        setTimeout(() => setIsLaunching(false), 320);
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, []);
 
   // Weekly cycle auto-reset every Monday (00:00 local time) using IndexedDB + localStorage
   useEffect(() => {
@@ -353,8 +382,67 @@ export default function App() {
     setTimeout(() => setCopiedToast(false), 2200);
   };
 
+  const launchStatusText =
+    launchProgress < 35
+      ? 'Mempersiapkan aplikasi...'
+      : launchProgress < 75
+        ? 'Memeriksa konfigurasi & panduan...'
+        : 'Siap digunakan...';
+
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-surface flex flex-col">
+      {/* Animasi Pembuka & Loading Bar */}
+      {isLaunching && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label="Mempersiapkan aplikasi Evaluator Roleplay BRI"
+          className={`fixed inset-0 z-[100] bg-surface-container-lowest flex flex-col items-center justify-center p-gutter-xl transition-all duration-300 ${
+            launchFadeOut ? 'opacity-0 scale-[1.02] pointer-events-none' : 'opacity-100 scale-100'
+          }`}
+        >
+          <div className="w-full max-w-xs flex flex-col items-center text-center gap-gutter-lg">
+            {/* Animated Logo */}
+            <div className="relative flex items-center justify-center">
+              <span className="absolute w-20 h-20 rounded-2xl bg-primary/15 animate-ping" aria-hidden="true" />
+              <div className="relative w-16 h-16 rounded-2xl bg-primary text-on-primary shadow-lg flex items-center justify-center">
+                <span className="material-symbols-outlined text-[34px]" aria-hidden="true">
+                  fact_check
+                </span>
+              </div>
+            </div>
+
+            {/* Title */}
+            <div className="flex flex-col gap-1">
+              <h1 className="font-headline text-headline-md text-on-surface">
+                Evaluator Roleplay BRI
+              </h1>
+              <p className="text-body-sm text-on-surface-variant">
+                Quality Assurance &amp; Service Excellence
+              </p>
+            </div>
+
+            {/* Progress Bar & Status */}
+            <div className="w-full flex flex-col gap-gutter-xs">
+              <div className="flex items-center justify-between text-body-sm">
+                <span className="font-label text-label-md text-on-surface-variant">
+                  {launchStatusText}
+                </span>
+                <span className="font-mono text-mono-md text-primary tabular-nums">
+                  {launchProgress}%
+                </span>
+              </div>
+              <div className="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-primary to-tertiary transition-[width] duration-75"
+                  style={{ width: `${Math.max(4, launchProgress)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant w-full">
         <div className="max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
