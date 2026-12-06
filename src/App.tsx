@@ -54,6 +54,7 @@ export default function App() {
   const [guides, setGuides] = useState<GuideItem[]>([]);
   const [weeklyResetBanner, setWeeklyResetBanner] = useState(false);
   const [guideParsing, setGuideParsing] = useState(false);
+  const [isGuideDragging, setIsGuideDragging] = useState(false);
   const [guideError, setGuideError] = useState('');
 
   const [participantName, setParticipantName] = useState('');
@@ -235,8 +236,7 @@ export default function App() {
     setEvalError('');
   };
 
-  const handleGuideFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+  const processGuideFiles = async (files: File[]) => {
     if (!files.length) return;
     setGuideError('');
     setGuideParsing(true);
@@ -262,6 +262,11 @@ export default function App() {
       setGuideParsing(false);
       if (guideInputRef.current) guideInputRef.current.value = '';
     }
+  };
+
+  const handleGuideFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    await processGuideFiles(files);
   };
 
   const handleVideoSelect = (file: File | null | undefined) => {
@@ -910,8 +915,30 @@ export default function App() {
         {/* TAB 1: Input Panduan & Video Peserta (Seimbang 50% / 50%) */}
         {mainTab === 'input' && (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-lg md:gap-gutter-xl items-stretch">
-            {/* Kartu 1: Panduan Roleplay Minggu Ini */}
-            <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+            {/* Kartu 1: Panduan Roleplay Minggu Ini (Support Drag & Drop) */}
+            <section
+              onDragOver={(e) => {
+                e.preventDefault();
+                if (!guideParsing) setIsGuideDragging(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setIsGuideDragging(false);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsGuideDragging(false);
+                if (!guideParsing && e.dataTransfer.files?.length) {
+                  void processGuideFiles(Array.from(e.dataTransfer.files));
+                }
+              }}
+              className={`h-full rounded-md p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
+                isGuideDragging
+                  ? 'bg-primary-container/50 border-2 border-dashed border-primary'
+                  : 'bg-surface-container-lowest border border-outline-variant'
+              }`}
+            >
               <header className="flex items-start justify-between gap-gutter-sm">
                 <div className="min-w-0">
                   <h2 className="font-headline text-headline-sm text-on-surface">
@@ -931,47 +958,69 @@ export default function App() {
               )}
 
               {guides.length > 0 ? (
-                <ul className="flex flex-col gap-gutter-sm">
-                  {guides.map((g) => (
-                    <li
-                      key={g.id}
-                      className="flex items-center justify-between gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm"
-                    >
-                      <div className="flex items-center gap-gutter-sm min-w-0">
-                        <span
-                          className={
-                            g.type === 'pdf'
-                              ? 'material-symbols-outlined text-[20px] text-error shrink-0'
-                              : g.type === 'docx'
-                                ? 'material-symbols-outlined text-[20px] text-primary shrink-0'
-                                : 'material-symbols-outlined text-[20px] text-success shrink-0'
-                          }
-                          aria-hidden="true"
-                        >
-                          {g.type === 'pdf' ? 'picture_as_pdf' : g.type === 'docx' ? 'description' : 'table_view'}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-label text-label-md text-on-surface truncate">{g.name}</p>
-                          <p className="text-body-sm text-on-surface-variant">{g.meta}</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => persistGuides(guides.filter((item) => item.id !== g.id))}
-                        aria-label={`Hapus ${g.name}`}
-                        className="inline-flex items-center justify-center w-9 h-9 rounded text-on-surface-variant hover:bg-surface-container hover:text-error active:scale-95 transition-all shrink-0"
+                <>
+                  <ul className="flex flex-col gap-gutter-sm">
+                    {guides.map((g) => (
+                      <li
+                        key={g.id}
+                        className="flex items-center justify-between gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm"
                       >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          delete
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                        <div className="flex items-center gap-gutter-sm min-w-0">
+                          <span
+                            className={
+                              g.type === 'pdf'
+                                ? 'material-symbols-outlined text-[20px] text-error shrink-0'
+                                : g.type === 'docx'
+                                  ? 'material-symbols-outlined text-[20px] text-primary shrink-0'
+                                  : 'material-symbols-outlined text-[20px] text-success shrink-0'
+                            }
+                            aria-hidden="true"
+                          >
+                            {g.type === 'pdf' ? 'picture_as_pdf' : g.type === 'docx' ? 'description' : 'table_view'}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-label text-label-md text-on-surface truncate">{g.name}</p>
+                            <p className="text-body-sm text-on-surface-variant">{g.meta}</p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => persistGuides(guides.filter((item) => item.id !== g.id))}
+                          aria-label={`Hapus ${g.name}`}
+                          className="inline-flex items-center justify-center w-9 h-9 rounded text-on-surface-variant hover:bg-surface-container hover:text-error active:scale-95 transition-all shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                            delete
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-body-sm text-on-surface-variant text-center">
+                    Tarik &amp; lepas file skrip tambahan ke kotak ini (.xlsx, .pdf, .docx)
+                  </p>
+                </>
               ) : (
-                <div className="bg-surface-container-low border border-dashed border-outline-variant rounded p-gutter-md text-center">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => !guideParsing && guideInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && !guideParsing) {
+                      e.preventDefault();
+                      guideInputRef.current?.click();
+                    }
+                  }}
+                  className="bg-surface-container-low hover:bg-surface-container border-2 border-dashed border-outline-variant rounded-md p-gutter-lg text-center cursor-pointer flex flex-col items-center justify-center gap-gutter-xs transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[28px] text-primary" aria-hidden="true">
+                    upload_file
+                  </span>
+                  <p className="font-label text-label-md text-on-surface">
+                    Tarik &amp; Lepas File Skrip ke Sini
+                  </p>
                   <p className="text-body-sm text-on-surface-variant">
-                    Belum ada file panduan. Unggah skrip (.xlsx, .xls, .pdf, .docx).
+                    Atau klik di sini untuk memilih (.xlsx, .xls, .pdf, .docx)
                   </p>
                 </div>
               )}
