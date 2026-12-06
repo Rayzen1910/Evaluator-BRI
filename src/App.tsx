@@ -31,6 +31,9 @@ export default function App() {
   const currentPeriodLabel = useMemo(() => formatIndonesianPeriod(currentMonday), [currentMonday]);
 
   const [apiKey, setApiKey] = useState<string>(() => getInitialApiKey());
+  const [inlineApiKey, setInlineApiKey] = useState('');
+  const [showInlineApiKey, setShowInlineApiKey] = useState(false);
+  const [inlineApiError, setInlineApiError] = useState('');
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     const saved = safeGetItem(STORAGE_KEYS.MODEL_ID);
     return FREE_GEMINI_MODELS.some((m) => m.id === saved) ? (saved as string) : DEFAULT_GEMINI_MODEL;
@@ -162,6 +165,20 @@ export default function App() {
       safeRemoveItem(STORAGE_KEYS.API_KEY);
     }
     setApiModalOpen(false);
+  };
+
+  const handleSaveInlineApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = inlineApiKey.trim();
+    if (!trimmed) {
+      setInlineApiError('Masukkan Gemini API Key terlebih dahulu.');
+      return;
+    }
+    setInlineApiError('');
+    setApiKey(trimmed);
+    safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
+    setInlineApiKey('');
+    setEvalError('');
   };
 
   const handleGuideFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -392,9 +409,10 @@ export default function App() {
 
             <button
               type="button"
+              disabled={!apiKey}
               onClick={() => setHistoryDrawerOpen(true)}
               aria-label="Riwayat Evaluasi"
-              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
+              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 history
@@ -438,94 +456,133 @@ export default function App() {
           </div>
         )}
 
-        {/* Navigation Tabs: Tab 1 (Input) & Tab 2 (Hasil Evaluasi) */}
-        <nav aria-label="Navigasi utama" className="mb-gutter-lg flex items-center gap-gutter-sm border-b border-outline-variant">
-          <button
-            type="button"
-            onClick={() => setMainTab('input')}
-            className={
-              mainTab === 'input'
-                ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
-                : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
-            }
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              upload_file
-            </span>
-            <span>1. Input &amp; Panduan</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMainTab('result')}
-            className={
-              mainTab === 'result'
-                ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
-                : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
-            }
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              fact_check
-            </span>
-            <span>2. Hasil Evaluasi</span>
-            {evaluationResult && (
-              <span className="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true" />
-            )}
-          </button>
-        </nav>
-
-        {/* Onboarding Banner: Muncul otomatis jika pengguna belum memasang API Key */}
-        {!apiKey && (
-          <div
-            role="region"
-            aria-label="Panduan pemasangan API Key"
-            className="mb-gutter-lg bg-primary-container/70 border border-primary/25 rounded-md p-gutter-lg flex flex-col md:flex-row md:items-center justify-between gap-gutter-md"
+        {/* GATE WAJIB: Blokir semua fitur sebelum API Key dimasukkan */}
+        {!apiKey ? (
+          <section
+            aria-label="Pengaturan Awal API Key"
+            className="max-w-xl mx-auto my-gutter-lg bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-xl shadow-sm flex flex-col gap-gutter-lg"
           >
             <div className="flex items-start gap-gutter-md">
-              <div className="w-10 h-10 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0 mt-0.5">
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  key
+              <div className="w-12 h-12 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[26px]" aria-hidden="true">
+                  lock
                 </span>
               </div>
-              <div className="flex flex-col gap-1">
-                <h2 className="font-headline text-headline-sm text-on-primary-container">
-                  Belum ada Gemini API Key? Ikuti 3 langkah cepat ini:
+              <div>
+                <span className="inline-flex items-center gap-1 px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm mb-gutter-xs">
+                  API Key Diperlukan
+                </span>
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Pasang Gemini API Key untuk Memulai
                 </h2>
-                <ol className="text-body-sm text-on-primary-container/90 flex flex-col gap-0.5 list-decimal list-inside">
-                  <li>
-                    Buka{' '}
-                    <a
-                      href="https://aistudio.google.com/apikey"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="underline font-semibold text-primary"
-                    >
-                      aistudio.google.com/apikey
-                    </a>{' '}
-                    → login Google → klik <strong>Create API key</strong> → salin kode <code>AIza...</code>
-                  </li>
-                  <li>
-                    Klik tombol <strong>Pasang API Key Sekarang</strong> di samping (atau tombol <strong>API Key</strong> bertitik merah di kanan atas).
-                  </li>
-                  <li>
-                    Tempel kode ke kolom <strong>Google Gemini API Key</strong> lalu klik <strong>Simpan</strong> (tersimpan aman di perangkat Anda).
-                  </li>
-                </ol>
+                <p className="text-body-md text-on-surface-variant mt-gutter-xs">
+                  Semua fitur evaluasi akan langsung terbuka setelah Anda memasukkan API Key pribadi (tersimpan lokal di perangkat Anda).
+                </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={openApiModal}
-              className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-gutter-xs shrink-0 hover:opacity-95 active:scale-[0.98] transition-all"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                vpn_key
-              </span>
-              <span>Pasang API Key Sekarang</span>
-            </button>
-          </div>
-        )}
+            <div className="bg-primary-container/60 border border-primary/20 rounded-md p-gutter-md flex flex-col gap-gutter-xs text-body-sm text-on-primary-container">
+              <p className="font-label text-label-md">Cara ambil API Key gratis (3 langkah):</p>
+              <ol className="flex flex-col gap-1 list-decimal list-inside">
+                <li>
+                  Buka{' '}
+                  <a
+                    href="https://aistudio.google.com/apikey"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline font-semibold text-primary"
+                  >
+                    aistudio.google.com/apikey
+                  </a>{' '}
+                  dan login dengan akun Google.
+                </li>
+                <li>Klik tombol <strong>Create API key</strong> lalu pilih proyek baru atau yang tersedia.</li>
+                <li>Salin kode berawalan <code>AIza...</code> lalu tempel di kolom bawah ini.</li>
+              </ol>
+            </div>
+
+            <form onSubmit={handleSaveInlineApiKey} className="flex flex-col gap-gutter-md">
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-on-surface">Google Gemini API Key</span>
+                <div className="relative flex items-center">
+                  <input
+                    type={showInlineApiKey ? 'text' : 'password'}
+                    value={inlineApiKey}
+                    onChange={(e) => {
+                      setInlineApiKey(e.target.value);
+                      if (inlineApiError) setInlineApiError('');
+                    }}
+                    placeholder="Tempel kode API Key Anda di sini (AIzaSy...)"
+                    autoFocus
+                    className="w-full min-h-[48px] pl-gutter-md pr-12 py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowInlineApiKey(!showInlineApiKey)}
+                    aria-label="Tampilkan atau sembunyikan API Key"
+                    className="absolute right-1 w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      {showInlineApiKey ? 'visibility_off' : 'visibility'}
+                    </span>
+                  </button>
+                </div>
+              </label>
+
+              {inlineApiError && (
+                <div role="alert" className="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">
+                  {inlineApiError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  vpn_key
+                </span>
+                <span>Simpan API Key &amp; Buka Aplikasi</span>
+              </button>
+            </form>
+          </section>
+        ) : (
+          <>
+            {/* Navigation Tabs: Tab 1 (Input) & Tab 2 (Hasil Evaluasi) */}
+            <nav aria-label="Navigasi utama" className="mb-gutter-lg flex items-center gap-gutter-sm border-b border-outline-variant">
+              <button
+                type="button"
+                onClick={() => setMainTab('input')}
+                className={
+                  mainTab === 'input'
+                    ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
+                    : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
+                }
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  upload_file
+                </span>
+                <span>1. Input &amp; Panduan</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMainTab('result')}
+                className={
+                  mainTab === 'result'
+                    ? 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
+                    : 'inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md font-label text-label-lg text-on-surface-variant hover:text-on-surface'
+                }
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  fact_check
+                </span>
+                <span>2. Hasil Evaluasi</span>
+                {evaluationResult && (
+                  <span className="w-2 h-2 rounded-full bg-success shrink-0" aria-hidden="true" />
+                )}
+              </button>
+            </nav>
 
         {/* TAB 1: Input Panduan & Video Peserta (Seimbang 50% / 50%) */}
         {mainTab === 'input' && (
@@ -1089,6 +1146,8 @@ export default function App() {
               </section>
             )}
           </div>
+        )}
+          </>
         )}
       </main>
 
