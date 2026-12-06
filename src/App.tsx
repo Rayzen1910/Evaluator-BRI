@@ -1177,26 +1177,6 @@ export default function App() {
 
             <button
               type="button"
-              onClick={openApiModal}
-              aria-label="Pengaturan API Key"
-              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
-            >
-              <span
-                className={
-                  apiKey
-                    ? 'w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-success shrink-0'
-                    : 'w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-error shrink-0'
-                }
-                aria-hidden="true"
-              />
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                settings
-              </span>
-              <span className="hidden sm:inline">API Key</span>
-            </button>
-
-            <button
-              type="button"
               disabled={!apiKey}
               onClick={() => setHistoryDrawerOpen(true)}
               aria-label="Riwayat Evaluasi"
@@ -3193,7 +3173,7 @@ export default function App() {
                 {
                   icon: 'vpn_key',
                   title: '1. Pengaturan API Key (Wajib di Awal)',
-                  desc: 'Menghubungkan aplikasi dengan akun Google AI Studio pribadi Anda (gratis). Key disimpan aman hanya di browser perangkat Anda. Titik hijau berarti sudah terpasang.',
+                  desc: 'Masukkan API Key Google AI Studio pribadi Anda di layar awal atau kapan saja melalui menu Settings di bar navigasi bawah. Key disimpan aman hanya di perangkat Anda.',
                 },
                 {
                   icon: 'upload_file',
@@ -3227,13 +3207,13 @@ export default function App() {
                 },
                 {
                   icon: 'install_mobile',
-                  title: '8. Riwayat Evaluasi & Pasang di HP (PWA)',
-                  desc: 'Menyimpan hingga 10 hasil evaluasi terakhir di perangkat Anda. Di HP Android/iOS, Anda juga bisa memasang aplikasi ini ke layar utama lewat menu "Add to Home Screen" di browser.',
+                  title: '8. Menu Settings, Pengingat Minggu 21.00 & PWA',
+                  desc: 'Buka menu Settings di bar bawah untuk mengatur Notifikasi Pengingat Mingguan (tiap Minggu pukul 21.00 WIB sebelum panduan reset), mengganti API Key, melihat Changelog, atau menghapus cache lokal. Di HP, pasang aplikasi ke layar utama lewat "Add to Home Screen".',
                 },
                 {
                   icon: 'support_agent',
-                  title: '9. Q&A & Bantuan Teknis',
-                  desc: 'Jika ada pertanyaan, kendala penggunaan, atau butuh bantuan terkait aplikasi, hubungi 0895329689737 (Fatar Dhani Muhasibi) melalui WhatsApp. Jam aktif: Senin–Jumat pukul 16.00–21.00, Sabtu–Minggu pukul 06.00–22.00.',
+                  title: '9. Riwayat & Q&A Bantuan Teknis',
+                  desc: 'Riwayat menyimpan 10 evaluasi terakhir di perangkat. Jika ada kendala atau pertanyaan, hubungi 0895329689737 (Fatar Dhani Muhasibi) via WhatsApp (Sen–Jum 16.00–21.00, Sab–Min 06.00–22.00) atau lewat tombol di halaman Settings.',
                 },
               ].map((item) => (
                 <div
