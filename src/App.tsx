@@ -63,6 +63,16 @@ export default function App() {
   const [evalStatusText, setEvalStatusText] = useState('');
   const [evalError, setEvalError] = useState('');
 
+  // Tab / Screen Recorder state (getDisplayMedia + MediaRecorder)
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingAudioWarning, setRecordingAudioWarning] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordedChunksRef = useRef<BlobPart[]>([]);
+  const recordingTimerRef = useRef<number | null>(null);
+  const cancelRecordingRef = useRef(false);
+
   const [evaluationResult, setEvaluationResult] = useState<EvaluationRecord | null>(null);
   const [mainTab, setMainTab] = useState<'input' | 'result'>('input');
   const [resultTab, setResultTab] = useState<'summary' | 'transcript' | 'full'>('summary');
@@ -166,6 +176,16 @@ export default function App() {
     }
   }, [apiModalOpen]);
 
+  // Cleanup recording resources on unmount
+  useEffect(() => {
+    return () => {
+      if (recordingTimerRef.current !== null) window.clearInterval(recordingTimerRef.current);
+      if (mediaStreamRef.current) {
+        mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
   const persistGuides = (nextGuides: GuideItem[]) => {
     setGuides(nextGuides);
     const weekId = formatWeekId(getMondayOfCurrentWeek());
@@ -264,7 +284,7 @@ export default function App() {
     if (videoInputRef.current) videoInputRef.current.value = '';
   };
 
-  const handleStartEvaluation = async () => {
+  const runEvaluation = async (targetVideoFile: File) => {
     if (!apiKey.trim()) {
       setEvalError('Masukkan Gemini API Key terlebih dahulu.');
       openApiModal();
@@ -272,10 +292,6 @@ export default function App() {
     }
     if (guides.length === 0) {
       setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf / .docx).');
-      return;
-    }
-    if (!videoFile) {
-      setEvalError('Pilih file video roleplay (.mp4, .mov, .webm) terlebih dahulu.');
       return;
     }
 
@@ -286,7 +302,7 @@ export default function App() {
 
     try {
       const uploadedFile = await uploadVideoResumable(
-        videoFile,
+        targetVideoFile,
         apiKey.trim(),
         setUploadProgress,
         setEvalStatusText
@@ -317,7 +333,7 @@ export default function App() {
                 parts: [
                   {
                     fileData: {
-                      mimeType: uploadedFile.mimeType || videoFile.type || 'video/mp4',
+                      mimeType: uploadedFile.mimeType || targetVideoFile.type || 'video/mp4',
                       fileUri: uploadedFile.uri,
                     },
                   },
@@ -339,7 +355,7 @@ export default function App() {
         data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('\n') || '';
       if (!rawText) throw new Error('Gemini tidak mengembalikan teks evaluasi.');
 
-      const newRecord = parseEvaluationMarkdown(rawText, displayParticipant, videoFile.name, guides);
+      const newRecord = parseEvaluationMarkdown(rawText, displayParticipant, targetVideoFile.name, guides);
 
       setEvaluationResult(newRecord);
       setResultTab('summary');
@@ -351,6 +367,143 @@ export default function App() {
     } finally {
       setIsEvaluating(false);
     }
+  };
+
+  const handleStartEvaluation = async () => {
+    if (!videoFile) {
+      setEvalError('Pilih file video roleplay (.mp4, .mov, .webm) atau rekam tab terlebih dahulu.');
+      return;
+    }
+    await runEvaluation(videoFile);
+  };
+
+  const stopRecordingTracks = () => {
+    if (recordingTimerRef.current !== null) {
+      window.clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  };
+
+  const handleStartTabRecording = async () => {
+    if (isEvaluating || isRecording) return;
+    setEvalError('');
+    setRecordingAudioWarning(false);
+
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== 'function') {
+      setEvalError('Browser/perangkat ini tidak mendukung rekam layar tab (gunakan Chrome/Edge di laptop).');
+      return;
+    }
+
+    if (guides.length === 0) {
+      setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf / .docx) sebelum merekam.');
+      return;
+    }
+
+    try {
+      const displayConstraints = {
+        video: true,
+        audio: true,
+        preferCurrentTab: false,
+      } as DisplayMediaStreamOptions;
+
+      const stream = await navigator.mediaDevices.getDisplayMedia(displayConstraints);
+      mediaStreamRef.current = stream;
+
+      if (stream.getAudioTracks().length === 0) {
+        setRecordingAudioWarning(true);
+      }
+
+      const preferredMimeTypes = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
+      const chosenMimeType = preferredMimeTypes.find((m) => MediaRecorder.isTypeSupported(m)) || 'video/webm';
+
+      const recorder = new MediaRecorder(stream, {
+        mimeType: chosenMimeType,
+        videoBitsPerSecond: 1_000_000,
+      });
+
+      recordedChunksRef.current = [];
+      cancelRecordingRef.current = false;
+      mediaRecorderRef.current = recorder;
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          recordedChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        stopRecordingTracks();
+        setIsRecording(false);
+        setRecordingAudioWarning(false);
+
+        if (cancelRecordingRef.current) {
+          recordedChunksRef.current = [];
+          return;
+        }
+
+        const blob = new Blob(recordedChunksRef.current, { type: chosenMimeType });
+        recordedChunksRef.current = [];
+        if (blob.size === 0) {
+          setEvalError('Rekaman kosong. Silakan coba rekam ulang.');
+          return;
+        }
+
+        const recordedFile = new File([blob], 'rekaman-roleplay.webm', { type: chosenMimeType });
+        setVideoFile(recordedFile);
+        void runEvaluation(recordedFile);
+      };
+
+      const videoTrack = stream.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.onended = () => {
+          if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+            mediaRecorderRef.current.stop();
+          }
+        };
+      }
+
+      setRecordingSeconds(0);
+      setIsRecording(true);
+      recorder.start(1000);
+      recordingTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds((prev) => prev + 1);
+      }, 1000);
+    } catch (err) {
+      stopRecordingTracks();
+      setIsRecording(false);
+      if (err instanceof DOMException && err.name === 'NotAllowedError') {
+        setEvalError('Izin berbagi layar/tab dibatalkan.');
+      } else {
+        setEvalError(err instanceof Error ? err.message : 'Gagal memulai perekaman layar/tab.');
+      }
+    }
+  };
+
+  const handleStopAndEvaluateRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      cancelRecordingRef.current = false;
+      mediaRecorderRef.current.stop();
+    }
+  };
+
+  const handleCancelRecording = () => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      cancelRecordingRef.current = true;
+      mediaRecorderRef.current.stop();
+    } else {
+      stopRecordingTracks();
+      setIsRecording(false);
+    }
+  };
+
+  const formatTimer = (totalSec: number) => {
+    const mins = String(Math.floor(totalSec / 60)).padStart(2, '0');
+    const secs = String(totalSec % 60).padStart(2, '0');
+    return `${mins}:${secs}`;
   };
 
   const handleCopyWhatsApp = async (lines: string[]) => {
@@ -890,72 +1043,152 @@ export default function App() {
                 className="hidden"
               />
 
-              {/* Drag & Drop / File Picker Box */}
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => !isEvaluating && videoInputRef.current?.click()}
-                onKeyDown={(e) => {
-                  if ((e.key === 'Enter' || e.key === ' ') && !isEvaluating) {
+              {/* Drag & Drop / File Picker Box & Tombol Rekam Tab */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => !isEvaluating && !isRecording && videoInputRef.current?.click()}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && !isEvaluating && !isRecording) {
+                      e.preventDefault();
+                      videoInputRef.current?.click();
+                    }
+                  }}
+                  onDragOver={(e) => {
                     e.preventDefault();
-                    videoInputRef.current?.click();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                    if (!isEvaluating && !isRecording && e.dataTransfer.files?.[0]) {
+                      handleVideoSelect(e.dataTransfer.files[0]);
+                    }
+                  }}
+                  className={
+                    isDragging
+                      ? 'relative w-full min-h-[120px] p-gutter-md rounded-md border-2 border-dashed border-primary bg-primary-container/50 flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer'
+                      : 'relative w-full min-h-[120px] p-gutter-md rounded-md border-2 border-dashed border-outline-variant bg-surface-container-low hover:bg-surface-container flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer transition-colors duration-state-change'
                   }
-                }}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragging(true);
-                }}
-                onDragLeave={() => setIsDragging(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setIsDragging(false);
-                  if (!isEvaluating && e.dataTransfer.files?.[0]) {
-                    handleVideoSelect(e.dataTransfer.files[0]);
-                  }
-                }}
-                className={
-                  isDragging
-                    ? 'relative w-full min-h-[120px] p-gutter-lg rounded-md border-2 border-dashed border-primary bg-primary-container/50 flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer'
-                    : 'relative w-full min-h-[120px] p-gutter-lg rounded-md border-2 border-dashed border-outline-variant bg-surface-container-low hover:bg-surface-container flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer transition-colors duration-state-change'
-                }
-              >
-                {videoFile && !isEvaluating && (
-                  <button
-                    type="button"
-                    onClick={handleClearVideo}
-                    aria-label="Hapus video terpilih"
-                    title="Hapus video"
-                    className="absolute top-2 right-2 w-8 h-8 rounded bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/50"
-                  >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      close
-                    </span>
-                  </button>
-                )}
+                >
+                  {videoFile && !isEvaluating && !isRecording && (
+                    <button
+                      type="button"
+                      onClick={handleClearVideo}
+                      aria-label="Hapus video terpilih"
+                      title="Hapus video"
+                      className="absolute top-2 right-2 w-8 h-8 rounded bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/50"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        close
+                      </span>
+                    </button>
+                  )}
 
-                <span className="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">
-                  {videoFile ? 'video_file' : 'cloud_upload'}
-                </span>
-                {videoFile ? (
-                  <>
-                    <span className="font-label text-label-lg text-on-surface break-all px-4">
-                      {videoFile.name}
-                    </span>
-                    <span className="text-body-sm text-on-surface-variant">
-                      {formatFileSize(videoFile.size)} • Siap Dianalisis
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <span className="font-label text-label-lg text-on-surface">
-                      Tarik &amp; Lepas atau Pilih Video (.mp4, .mov)
-                    </span>
-                    <span className="text-body-sm text-on-surface-variant">
-                      Pemrosesan hemat token aktif otomatis
-                    </span>
-                  </>
-                )}
+                  <span className="material-symbols-outlined text-[30px] text-primary" aria-hidden="true">
+                    {videoFile ? 'video_file' : 'cloud_upload'}
+                  </span>
+                  {videoFile ? (
+                    <>
+                      <span className="font-label text-label-md text-on-surface break-all px-4">
+                        {videoFile.name}
+                      </span>
+                      <span className="text-body-sm text-on-surface-variant">
+                        {formatFileSize(videoFile.size)} • Siap Dianalisis
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-label text-label-md text-on-surface">
+                        Upload Video (.mp4, .mov)
+                      </span>
+                      <span className="text-body-sm text-on-surface-variant">
+                        Tarik &amp; lepas atau klik pilih file
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                {/* Tombol Tambahan: Rekam Layar / Tab Browser */}
+                <button
+                  type="button"
+                  disabled={isEvaluating || isRecording}
+                  onClick={handleStartTabRecording}
+                  className="w-full min-h-[120px] p-gutter-md rounded-md border-2 border-dashed border-primary/40 bg-primary-container/40 hover:bg-primary-container/70 flex flex-col items-center justify-center gap-gutter-xs text-center transition-colors duration-state-change disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[30px] text-primary" aria-hidden="true">
+                    screen_record
+                  </span>
+                  <span className="font-label text-label-md text-on-primary-container">
+                    Rekam Layar / Tab Browser
+                  </span>
+                  <span className="text-body-sm text-on-surface-variant">
+                    Untuk pengguna laptop: rekam langsung dari tab dashboard tanpa download
+                  </span>
+                </button>
               </div>
+
+              {/* Petunjuk Singkat Audio Tab */}
+              {!isRecording && (
+                <p className="text-body-sm text-on-surface-variant flex items-start gap-1.5">
+                  <span className="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5" aria-hidden="true">
+                    info
+                  </span>
+                  <span>
+                    Tips rekam tab: pilih tab Dashboard BRI pada pop-up browser dan centang{' '}
+                    <strong className="font-semibold text-on-surface">&ldquo;Bagikan audio tab&rdquo; (Share tab audio)</strong>{' '}
+                    agar suara percakapan ikut terekam.
+                  </span>
+                </p>
+              )}
+
+              {/* Indikator Sedang Merekam */}
+              {isRecording && (
+                <div
+                  role="status"
+                  className="bg-error-container/70 border border-error/40 rounded-md p-gutter-md flex flex-col gap-gutter-sm"
+                >
+                  <div className="flex items-center justify-between gap-gutter-sm">
+                    <div className="flex items-center gap-gutter-sm">
+                      <span className="w-3 h-3 rounded-full bg-error animate-pulse shrink-0" aria-hidden="true" />
+                      <span className="font-label text-label-lg text-on-error-container">
+                        Sedang Merekam...
+                      </span>
+                    </div>
+                    <span className="font-mono text-mono-md font-semibold text-on-error-container tabular-nums">
+                      {formatTimer(recordingSeconds)}
+                    </span>
+                  </div>
+
+                  {recordingAudioWarning && (
+                    <p className="text-body-sm text-on-warning-container bg-warning-container rounded p-gutter-xs">
+                      Audio tab tidak terdeteksi. Jika butuh suara percakapan, batalkan lalu centang &ldquo;Bagikan audio tab&rdquo;.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={handleStopAndEvaluateRecording}
+                      className="flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-error text-on-error font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:opacity-95"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        stop_circle
+                      </span>
+                      <span>Selesai &amp; Evaluasi</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCancelRecording}
+                      className="min-h-[44px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-md hover:bg-surface-container"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {isEvaluating && (
                 <div className="bg-primary-container rounded p-gutter-md flex flex-col gap-gutter-sm">
@@ -985,7 +1218,7 @@ export default function App() {
               <div className="mt-auto pt-gutter-sm flex flex-wrap items-center gap-gutter-sm">
                 <button
                   type="button"
-                  disabled={isEvaluating}
+                  disabled={isEvaluating || isRecording}
                   onClick={handleStartEvaluation}
                   className="flex-1 min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
                 >
@@ -997,7 +1230,7 @@ export default function App() {
 
                 <button
                   type="button"
-                  disabled={isEvaluating}
+                  disabled={isEvaluating || isRecording}
                   onClick={() => {
                     setEvaluationResult(SAMPLE_RESULT);
                     setResultTab('summary');
