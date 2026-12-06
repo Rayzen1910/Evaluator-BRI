@@ -1,8 +1,1037 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_SAMPLE_GUIDES,
+  EvaluationRecord,
+  formatFileSize,
+  formatIndonesianPeriod,
+  formatWeekId,
+  getMondayOfCurrentWeek,
+  GuideItem,
+  parseEvaluationMarkdown,
+  parseExcelFile,
+  parsePdfFile,
+  safeGetItem,
+  safeRemoveItem,
+  safeSetItem,
+  SAMPLE_RESULT,
+  STORAGE_KEYS,
+  SYSTEM_INSTRUCTION_V6,
+  uploadVideoResumable,
+} from './lib/evaluator';
 
 export default function App() {
-  return <div></div>;
+  const currentMonday = useMemo(() => getMondayOfCurrentWeek(), []);
+  const currentPeriodLabel = useMemo(() => formatIndonesianPeriod(currentMonday), [currentMonday]);
+
+  const [apiKey, setApiKey] = useState<string>(() => safeGetItem(STORAGE_KEYS.API_KEY) || '');
+  const [apiModalOpen, setApiModalOpen] = useState(false);
+  const [draftApiKey, setDraftApiKey] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
+
+  const [guides, setGuides] = useState<GuideItem[]>(DEFAULT_SAMPLE_GUIDES);
+  const [weeklyResetBanner, setWeeklyResetBanner] = useState(false);
+  const [guideParsing, setGuideParsing] = useState(false);
+  const [guideError, setGuideError] = useState('');
+
+  const [participantName, setParticipantName] = useState('');
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [isEvaluating, setIsEvaluating] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [evalStatusText, setEvalStatusText] = useState('');
+  const [evalError, setEvalError] = useState('');
+
+  const [evaluationResult, setEvaluationResult] = useState<EvaluationRecord | null>(null);
+  const [copiedToast, setCopiedToast] = useState(false);
+  const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
+  const [history, setHistory] = useState<EvaluationRecord[]>(() => {
+    try {
+      const raw = safeGetItem(STORAGE_KEYS.HISTORY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed;
+      }
+      return [SAMPLE_RESULT];
+    } catch {
+      return [SAMPLE_RESULT];
+    }
+  });
+
+  const guideInputRef = useRef<HTMLInputElement | null>(null);
+  const videoInputRef = useRef<HTMLInputElement | null>(null);
+  const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Weekly cycle auto-reset every Monday
+  useEffect(() => {
+    const checkWeeklyCycle = () => {
+      const nowWeekId = formatWeekId(getMondayOfCurrentWeek());
+      const storedWeekId = safeGetItem(STORAGE_KEYS.WEEK_ID);
+      const rawGuides = safeGetItem(STORAGE_KEYS.GUIDES);
+      if (storedWeekId && storedWeekId !== nowWeekId) {
+        safeRemoveItem(STORAGE_KEYS.GUIDES);
+        safeSetItem(STORAGE_KEYS.WEEK_ID, nowWeekId);
+        setGuides([]);
+        setWeeklyResetBanner(true);
+      } else {
+        if (!storedWeekId) safeSetItem(STORAGE_KEYS.WEEK_ID, nowWeekId);
+        if (rawGuides) {
+          try {
+            const parsed = JSON.parse(rawGuides);
+            if (Array.isArray(parsed)) setGuides(parsed);
+          } catch {
+            // ignore corrupted storage
+          }
+        }
+      }
+    };
+    checkWeeklyCycle();
+    window.addEventListener('focus', checkWeeklyCycle);
+    return () => window.removeEventListener('focus', checkWeeklyCycle);
+  }, []);
+
+  // Close modals on Escape key
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (apiModalOpen) setApiModalOpen(false);
+        if (historyDrawerOpen) setHistoryDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [apiModalOpen, historyDrawerOpen]);
+
+  // Auto-focus API key input when modal opens
+  useEffect(() => {
+    if (apiModalOpen) {
+      setTimeout(() => apiKeyInputRef.current?.focus(), 30);
+    }
+  }, [apiModalOpen]);
+
+  const persistGuides = (nextGuides: GuideItem[]) => {
+    setGuides(nextGuides);
+    safeSetItem(STORAGE_KEYS.WEEK_ID, formatWeekId(getMondayOfCurrentWeek()));
+    safeSetItem(STORAGE_KEYS.GUIDES, JSON.stringify(nextGuides));
+  };
+
+  const persistHistory = (nextHistory: EvaluationRecord[]) => {
+    setHistory(nextHistory);
+    safeSetItem(STORAGE_KEYS.HISTORY, JSON.stringify(nextHistory));
+  };
+
+  const openApiModal = () => {
+    setDraftApiKey(apiKey);
+    setShowApiKey(false);
+    setApiModalOpen(true);
+  };
+
+  const handleSaveApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = draftApiKey.trim();
+    setApiKey(trimmed);
+    if (trimmed) {
+      safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
+      setEvalError('');
+    } else {
+      safeRemoveItem(STORAGE_KEYS.API_KEY);
+    }
+    setApiModalOpen(false);
+  };
+
+  const handleGuideFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    setGuideError('');
+    setGuideParsing(true);
+    setWeeklyResetBanner(false);
+    try {
+      const parsedItems: GuideItem[] = [];
+      for (const f of files) {
+        const lower = f.name.toLowerCase();
+        if (lower.endsWith('.xlsx') || lower.endsWith('.xls')) {
+          parsedItems.push(await parseExcelFile(f));
+        } else if (lower.endsWith('.pdf')) {
+          parsedItems.push(await parsePdfFile(f));
+        } else {
+          throw new Error(`Format tidak didukung: ${f.name} (gunakan .xlsx, .xls, atau .pdf)`);
+        }
+      }
+      persistGuides([...guides, ...parsedItems]);
+    } catch (err) {
+      setGuideError(err instanceof Error ? err.message : 'Gagal membaca file panduan.');
+    } finally {
+      setGuideParsing(false);
+      if (guideInputRef.current) guideInputRef.current.value = '';
+    }
+  };
+
+  const handleVideoSelect = (file: File | null | undefined) => {
+    if (!file) return;
+    setEvalError('');
+    setVideoFile(file);
+  };
+
+  const handleClearVideo = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setVideoFile(null);
+    setEvalError('');
+    if (videoInputRef.current) videoInputRef.current.value = '';
+  };
+
+  const handleResetNextVideo = () => {
+    setParticipantName('');
+    setVideoFile(null);
+    setEvaluationResult(null);
+    setEvalError('');
+    setUploadProgress(0);
+    setEvalStatusText('');
+    if (videoInputRef.current) videoInputRef.current.value = '';
+  };
+
+  const handleStartEvaluation = async () => {
+    if (!apiKey.trim()) {
+      setEvalError('Masukkan Gemini API Key terlebih dahulu.');
+      openApiModal();
+      return;
+    }
+    if (guides.length === 0) {
+      setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf).');
+      return;
+    }
+    if (!videoFile) {
+      setEvalError('Pilih file video roleplay (.mp4, .mov, .webm) terlebih dahulu.');
+      return;
+    }
+
+    setIsEvaluating(true);
+    setEvalError('');
+    setUploadProgress(0);
+    setEvalStatusText('Mengunggah...');
+
+    try {
+      const uploadedFile = await uploadVideoResumable(
+        videoFile,
+        apiKey.trim(),
+        setUploadProgress,
+        setEvalStatusText
+      );
+      const combinedGuidesText = guides.map((g) => g.text).join('\n\n====================\n\n');
+      const displayParticipant = participantName.trim() || 'Peserta Tanpa Nama';
+      const userPrompt = [
+        participantName.trim()
+          ? `Nama Peserta / Unit Kerja: ${participantName.trim()}`
+          : 'Nama Peserta / Unit Kerja: (Tidak diisi)',
+        '',
+        'KUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:',
+        combinedGuidesText,
+      ].join('\n');
+
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+          apiKey.trim()
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_V6 }] },
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    fileData: {
+                      mimeType: uploadedFile.mimeType || videoFile.type || 'video/mp4',
+                      fileUri: uploadedFile.uri,
+                    },
+                  },
+                  { text: userPrompt },
+                ],
+              },
+            ],
+            generationConfig: { mediaResolution: 'MEDIA_RESOLUTION_LOW' },
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        throw new Error(`Gemini API Error (${response.status})${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
+      }
+      const data = await response.json();
+      const rawText =
+        data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('\n') || '';
+      if (!rawText) throw new Error('Gemini tidak mengembalikan teks evaluasi.');
+
+      const newRecord = parseEvaluationMarkdown(rawText, displayParticipant, videoFile.name, guides);
+
+      setEvaluationResult(newRecord);
+      const nextHistory = [newRecord, ...history].slice(0, 10);
+      persistHistory(nextHistory);
+    } catch (err) {
+      setEvalError(err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.');
+    } finally {
+      setIsEvaluating(false);
+    }
+  };
+
+  const handleCopyWhatsApp = async (lines: string[]) => {
+    const textToCopy = (lines || []).join('\n');
+    let copied = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = textToCopy;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        // ignore
+      }
+    }
+    setCopiedToast(true);
+    setTimeout(() => setCopiedToast(false), 2200);
+  };
+
+  return (
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-surface flex flex-col">
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant w-full">
+        <div className="max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+          {/* Left: Logo & Title */}
+          <div className="flex items-center gap-gutter-sm min-w-0">
+            <div className="w-10 h-10 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                fact_check
+              </span>
+            </div>
+            <div className="min-w-0">
+              <h1 className="font-headline text-headline-sm md:text-headline-md text-on-surface truncate">
+                Evaluator Roleplay BRI
+              </h1>
+              <p className="text-body-sm text-on-surface-variant hidden sm:block">
+                Quality Assurance &amp; Service Excellence
+              </p>
+            </div>
+          </div>
+
+          {/* Center: Active Period Badge */}
+          <div className="order-3 md:order-2 w-full md:w-auto flex items-center">
+            <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
+              <span className="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">
+                calendar_month
+              </span>
+              <span>Periode Aktif: Senin – Minggu (Reset Otomatis Tiap Senin)</span>
+            </span>
+          </div>
+
+          {/* Right: API Key Settings & History */}
+          <div className="order-2 md:order-3 flex items-center gap-gutter-xs shrink-0">
+            <button
+              type="button"
+              onClick={openApiModal}
+              aria-label="Pengaturan API Key"
+              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
+            >
+              <span
+                className={
+                  apiKey
+                    ? 'w-2.5 h-2.5 rounded-full bg-success shrink-0'
+                    : 'w-2.5 h-2.5 rounded-full bg-error shrink-0'
+                }
+                aria-hidden="true"
+              />
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                settings
+              </span>
+              <span className="hidden sm:inline">API Key</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setHistoryDrawerOpen(true)}
+              aria-label="Riwayat Evaluasi"
+              className="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                history
+              </span>
+              <span className="hidden sm:inline">Riwayat ({history.length})</span>
+              <span className="sm:hidden font-mono text-mono-md">{history.length}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Adaptive Grid */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-lg md:py-gutter-xl">
+        {weeklyResetBanner && (
+          <div
+            role="status"
+            className="mb-gutter-lg bg-tertiary-container border border-tertiary/30 rounded-md p-gutter-md flex items-start justify-between gap-gutter-sm"
+          >
+            <div className="flex items-start gap-gutter-sm">
+              <span
+                className="material-symbols-outlined text-[20px] text-on-tertiary-container shrink-0 mt-[2px]"
+                aria-hidden="true"
+              >
+                event_repeat
+              </span>
+              <p className="text-body-sm text-on-tertiary-container">
+                Memasuki minggu baru (Senin) — Panduan roleplay minggu lalu telah dibersihkan otomatis. Silakan unggah
+                panduan minggu ini.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWeeklyResetBanner(false)}
+              aria-label="Tutup pemberitahuan"
+              className="w-7 h-7 rounded flex items-center justify-center text-on-tertiary-container hover:bg-tertiary/15 shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-start">
+          {/* PANEL KIRI (~38% -> 5 cols) */}
+          <div className="md:col-span-5 flex flex-col gap-gutter-lg">
+            {/* Kartu 1: Panduan Roleplay Minggu Ini */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex items-start justify-between gap-gutter-sm">
+                <div className="min-w-0">
+                  <h2 className="font-headline text-headline-sm text-on-surface">
+                    Panduan Roleplay Minggu Ini
+                  </h2>
+                  <p className="text-body-sm text-on-surface-variant mt-gutter-xs">{currentPeriodLabel}</p>
+                </div>
+                <span className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-mono text-mono-md shrink-0">
+                  {guides.length} file
+                </span>
+              </header>
+
+              {guideError && (
+                <div role="alert" className="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">
+                  {guideError}
+                </div>
+              )}
+
+              {guides.length > 0 ? (
+                <ul className="flex flex-col gap-gutter-sm">
+                  {guides.map((g) => (
+                    <li
+                      key={g.id}
+                      className="flex items-center justify-between gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm"
+                    >
+                      <div className="flex items-center gap-gutter-sm min-w-0">
+                        <span
+                          className={
+                            g.type === 'pdf'
+                              ? 'material-symbols-outlined text-[20px] text-error shrink-0'
+                              : 'material-symbols-outlined text-[20px] text-success shrink-0'
+                          }
+                          aria-hidden="true"
+                        >
+                          {g.type === 'pdf' ? 'picture_as_pdf' : 'table_view'}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-label text-label-md text-on-surface truncate">{g.name}</p>
+                          <p className="text-body-sm text-on-surface-variant">{g.meta}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => persistGuides(guides.filter((item) => item.id !== g.id))}
+                        aria-label={`Hapus ${g.name}`}
+                        className="inline-flex items-center justify-center w-9 h-9 rounded text-on-surface-variant hover:bg-surface-container hover:text-error active:scale-95 transition-all shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="bg-surface-container-low border border-dashed border-outline-variant rounded p-gutter-md text-center">
+                  <p className="text-body-sm text-on-surface-variant">
+                    Belum ada file panduan. Unggah skrip (.xlsx, .xls, .pdf).
+                  </p>
+                </div>
+              )}
+
+              <input
+                ref={guideInputRef}
+                type="file"
+                multiple
+                accept=".xlsx,.xls,.pdf"
+                onChange={handleGuideFilesChange}
+                className="hidden"
+              />
+
+              <div className="flex flex-wrap gap-gutter-sm">
+                <button
+                  type="button"
+                  disabled={guideParsing}
+                  onClick={() => guideInputRef.current?.click()}
+                  className="flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-primary-container text-on-primary-container border border-outline-variant font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    add
+                  </span>
+                  <span>{guideParsing ? 'Memproses...' : '+ Tambah File (.xlsx/.pdf)'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={guides.length === 0}
+                  onClick={() => persistGuides([])}
+                  className="min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md inline-flex items-center justify-center hover:bg-error-container hover:text-on-error-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
+                >
+                  <span>Reset Panduan</span>
+                </button>
+              </div>
+            </section>
+
+            {/* Kartu 2: Evaluasi Video Peserta */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+              <h2 className="font-headline text-headline-sm text-on-surface">Evaluasi Video Peserta</h2>
+
+              <label className="flex flex-col gap-gutter-xs">
+                <span className="font-label text-label-md text-on-surface">
+                  Nama Peserta / Cabang / Unit Kerja
+                </span>
+                <input
+                  type="text"
+                  value={participantName}
+                  onChange={(e) => setParticipantName(e.target.value)}
+                  placeholder="Opsional: Siti Rahmawati — KC Jakarta Selatan"
+                  className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+              </label>
+
+              <input
+                ref={videoInputRef}
+                type="file"
+                accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
+                onChange={(e) => handleVideoSelect(e.target.files?.[0])}
+                className="hidden"
+              />
+
+              {/* Drag & Drop / File Picker Box */}
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => !isEvaluating && videoInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if ((e.key === 'Enter' || e.key === ' ') && !isEvaluating) {
+                    e.preventDefault();
+                    videoInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDragging(false);
+                  if (!isEvaluating && e.dataTransfer.files?.[0]) {
+                    handleVideoSelect(e.dataTransfer.files[0]);
+                  }
+                }}
+                className={
+                  isDragging
+                    ? 'relative w-full min-h-[120px] p-gutter-lg rounded-md border-2 border-dashed border-primary bg-primary-container/50 flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer'
+                    : 'relative w-full min-h-[120px] p-gutter-lg rounded-md border-2 border-dashed border-outline-variant bg-surface-container-low hover:bg-surface-container flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer transition-colors duration-state-change'
+                }
+              >
+                {videoFile && !isEvaluating && (
+                  <button
+                    type="button"
+                    onClick={handleClearVideo}
+                    aria-label="Hapus video terpilih"
+                    title="Hapus video"
+                    className="absolute top-2 right-2 w-8 h-8 rounded bg-surface-container-lowest border border-outline-variant flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/50"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      close
+                    </span>
+                  </button>
+                )}
+
+                <span className="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">
+                  {videoFile ? 'video_file' : 'cloud_upload'}
+                </span>
+                {videoFile ? (
+                  <>
+                    <span className="font-label text-label-lg text-on-surface break-all px-4">
+                      {videoFile.name}
+                    </span>
+                    <span className="text-body-sm text-on-surface-variant">
+                      {formatFileSize(videoFile.size)} • Siap Dianalisis
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-label text-label-lg text-on-surface">
+                      Tarik &amp; Lepas atau Pilih Video (.mp4, .mov)
+                    </span>
+                    <span className="text-body-sm text-on-surface-variant">
+                      Pemrosesan hemat token aktif otomatis
+                    </span>
+                  </>
+                )}
+              </div>
+
+              {isEvaluating && (
+                <div className="bg-primary-container rounded p-gutter-md flex flex-col gap-gutter-sm">
+                  <div className="flex items-center justify-between">
+                    <span className="font-label text-label-md text-on-primary-container">
+                      {evalStatusText || 'Mengunggah...'}
+                    </span>
+                    <span className="font-mono text-mono-md text-on-primary-container tabular-nums">
+                      {uploadProgress}%
+                    </span>
+                  </div>
+                  <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
+                    <div
+                      className="h-2 bg-primary rounded-full transition-all duration-200"
+                      style={{ width: `${Math.max(10, uploadProgress)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {evalError && (
+                <div role="alert" className="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">
+                  {evalError}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isEvaluating}
+                onClick={handleStartEvaluation}
+                className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  play_circle
+                </span>
+                <span>{isEvaluating ? 'Sedang Mengevaluasi...' : 'Mulai Evaluasi Video'}</span>
+              </button>
+            </section>
+          </div>
+
+          {/* PANEL KANAN (~62% -> 7 cols): Area Laporan Hasil Evaluasi */}
+          <div className="md:col-span-7 flex flex-col gap-gutter-lg">
+            {!evaluationResult ? (
+              <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-lg">
+                <div className="w-16 h-16 rounded-full bg-primary-container text-primary flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[32px]" aria-hidden="true">
+                    analytics
+                  </span>
+                </div>
+                <div className="max-w-md flex flex-col gap-gutter-xs">
+                  <h2 className="font-headline text-headline-md text-on-surface">
+                    Siap Mengevaluasi Video Roleplay
+                  </h2>
+                  <p className="text-body-md text-on-surface-variant">
+                    Ikuti 3 langkah singkat berikut untuk mendapatkan laporan lengkap dan ringkasan WhatsApp:
+                  </p>
+                </div>
+
+                <div className="w-full max-w-md grid grid-cols-1 gap-gutter-sm text-left">
+                  <div className="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+                    <span className="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <p className="text-body-md text-on-surface">
+                      Pastikan API Key Gemini terpasang di tombol pengaturan atas
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+                    <span className="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">
+                      2
+                    </span>
+                    <p className="text-body-md text-on-surface">
+                      Unggah file panduan roleplay minggu ini (.xlsx / .pdf)
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+                    <span className="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">
+                      3
+                    </span>
+                    <p className="text-body-md text-on-surface">
+                      Unggah video roleplay peserta dan klik Mulai Evaluasi Video
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setEvaluationResult(SAMPLE_RESULT)}
+                  className="min-h-[44px] px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-lg hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change"
+                >
+                  Lihat Contoh Hasil Evaluasi
+                </button>
+              </section>
+            ) : (
+              <section className="flex flex-col gap-gutter-lg" aria-label="Hasil Evaluasi">
+                {/* Header Ringkas Peserta & Reset Video Berikutnya */}
+                <div className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+                  <div className="min-w-0">
+                    <p className="text-body-sm text-on-surface-variant">Hasil Evaluasi Peserta</p>
+                    <h2 className="font-headline text-headline-md text-on-surface truncate">
+                      {evaluationResult.participantName}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleResetNextVideo}
+                    className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.98] transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      refresh
+                    </span>
+                    <span>Evaluasi Video Berikutnya</span>
+                  </button>
+                </div>
+
+                {/* Kartu Highlight: Ringkasan Evaluasi Siap Kirim (WhatsApp) */}
+                <article className="bg-success-container/50 border-2 border-success rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                  <header className="flex items-center justify-between gap-gutter-sm">
+                    <div>
+                      <h3 className="font-headline text-headline-sm text-on-success-container">
+                        Ringkasan Evaluasi Siap Kirim (WhatsApp)
+                      </h3>
+                      <p className="text-body-sm text-on-surface-variant">
+                        Siap salin dan kirim ke grup unit kerja
+                      </p>
+                    </div>
+                    <span className="material-symbols-outlined text-[24px] text-success shrink-0" aria-hidden="true">
+                      chat
+                    </span>
+                  </header>
+
+                  <pre className="bg-surface-container-lowest border border-outline-variant rounded p-gutter-md font-mono text-mono-md text-on-surface whitespace-pre-wrap break-words">
+                    {(evaluationResult.whatsappLines || []).join('\n')}
+                  </pre>
+
+                  <button
+                    type="button"
+                    onClick={() => handleCopyWhatsApp(evaluationResult.whatsappLines)}
+                    className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-success text-on-success font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change"
+                  >
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      {copiedToast ? 'check' : 'content_copy'}
+                    </span>
+                    <span>{copiedToast ? 'Tersalin ✓' : 'Copy Ringkasan WhatsApp'}</span>
+                  </button>
+                </article>
+
+                {/* Bagian 1: Identifikasi Skenario & Status SLA */}
+                <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                  <header className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
+                    <h3 className="font-headline text-headline-sm text-primary">
+                      1. Identifikasi Skenario &amp; Status SLA
+                    </h3>
+                    <span className="px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
+                      {evaluationResult.roleBadge}
+                    </span>
+                  </header>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                    <div className="bg-surface-container-low rounded p-gutter-md">
+                      <p className="text-body-sm text-on-surface-variant">File Panduan Acuan</p>
+                      <p className="font-label text-label-lg text-on-surface mt-gutter-xs">
+                        {evaluationResult.guideFile}
+                      </p>
+                    </div>
+                    <div className="bg-success-container/60 rounded p-gutter-md">
+                      <p className="text-body-sm text-on-success-container">Status SLA &amp; Kepatuhan Teknis</p>
+                      <p className="font-label text-label-lg text-on-success-container mt-gutter-xs">
+                        {evaluationResult.slaStatus}
+                      </p>
+                      <p className="text-body-sm text-on-success-container">
+                        {evaluationResult.technicalStatus}
+                      </p>
+                    </div>
+                  </div>
+                </article>
+
+                {/* Bagian 2: Transkrip Lengkap & Gestur */}
+                {evaluationResult.transcript && evaluationResult.transcript.length > 0 && (
+                  <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                    <header className="border-b border-outline-variant pb-gutter-sm">
+                      <h3 className="font-headline text-headline-sm text-primary">
+                        2. Transkrip Lengkap &amp; Gestur
+                      </h3>
+                    </header>
+                    <div className="flex flex-col gap-gutter-sm">
+                      {evaluationResult.transcript.map((row, idx) => (
+                        <div key={idx} className="flex items-start gap-gutter-sm">
+                          <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
+                            [{row.time}]
+                          </span>
+                          <p className="text-body-md text-on-surface-variant">
+                            <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                )}
+
+                {/* Bagian 3: Catatan Evaluasi Ketidaksesuaian */}
+                {evaluationResult.findings && evaluationResult.findings.length > 0 && (
+                  <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                    <header className="border-b border-outline-variant pb-gutter-sm">
+                      <h3 className="font-headline text-headline-sm text-primary">
+                        3. Catatan Evaluasi Ketidaksesuaian
+                      </h3>
+                    </header>
+                    <div className="flex flex-col gap-gutter-md">
+                      {evaluationResult.findings.map((f, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
+                        >
+                          <div className="flex items-center gap-gutter-sm">
+                            <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
+                              Timestamp {f.time}
+                            </span>
+                          </div>
+                          <div>
+                            <p className="font-label text-label-md text-error">Salah karena apa?</p>
+                            <p className="text-body-md text-on-surface mt-gutter-xs">{f.wrong}</p>
+                          </div>
+                          <div>
+                            <p className="font-label text-label-md text-success">Seharusnya apa?</p>
+                            <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </article>
+                )}
+
+                {/* Fallback: Raw Markdown jika AI mengembalikan format di luar parser terstruktur */}
+                {evaluationResult.rawMarkdown &&
+                  (!evaluationResult.transcript?.length || !evaluationResult.findings?.length) && (
+                    <article className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                      <header className="border-b border-outline-variant pb-gutter-sm">
+                        <h3 className="font-headline text-headline-sm text-primary">
+                          Laporan Lengkap Evaluator AI
+                        </h3>
+                      </header>
+                      <pre className="text-body-md text-on-surface whitespace-pre-wrap break-words font-body">
+                        {evaluationResult.rawMarkdown}
+                      </pre>
+                    </article>
+                  )}
+              </section>
+            )}
+          </div>
+        </div>
+      </main>
+
+      {/* Modal Pengaturan API Key */}
+      {apiModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="api-modal-title"
+          onClick={() => setApiModalOpen(false)}
+          className="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg"
+        >
+          <form
+            onSubmit={handleSaveApiKey}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-xl"
+          >
+            <header className="flex items-start justify-between gap-gutter-sm">
+              <div>
+                <h2 id="api-modal-title" className="font-headline text-headline-md text-on-surface">
+                  Pengaturan Gemini API Key
+                </h2>
+                <p className="text-body-sm text-on-surface-variant mt-gutter-xs">
+                  Disimpan lokal di perangkat Anda (localStorage).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApiModalOpen(false)}
+                aria-label="Tutup"
+                className="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            <label className="flex flex-col gap-gutter-xs">
+              <span className="font-label text-label-md text-on-surface">Google Gemini API Key</span>
+              <div className="relative flex items-center">
+                <input
+                  ref={apiKeyInputRef}
+                  type={showApiKey ? 'text' : 'password'}
+                  value={draftApiKey}
+                  onChange={(e) => setDraftApiKey(e.target.value)}
+                  placeholder="AIzaSy..."
+                  className="w-full min-h-[44px] pl-gutter-md pr-12 py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowApiKey(!showApiKey)}
+                  aria-label="Tampilkan atau sembunyikan API Key"
+                  className="absolute right-1 w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                >
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    {showApiKey ? 'visibility_off' : 'visibility'}
+                  </span>
+                </button>
+              </div>
+            </label>
+
+            <footer className="flex items-center justify-between gap-gutter-sm">
+              {apiKey ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setApiKey('');
+                    setDraftApiKey('');
+                    safeRemoveItem(STORAGE_KEYS.API_KEY);
+                    setApiModalOpen(false);
+                  }}
+                  className="min-h-[44px] px-gutter-md rounded text-error font-label text-label-md hover:bg-error-container/50"
+                >
+                  Hapus Key
+                </button>
+              ) : (
+                <span />
+              )}
+              <div className="flex items-center gap-gutter-sm">
+                <button
+                  type="button"
+                  onClick={() => setApiModalOpen(false)}
+                  className="min-h-[44px] px-gutter-lg rounded border border-outline-variant text-on-surface font-label text-label-lg hover:bg-surface-container"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="min-h-[44px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
+                >
+                  Simpan
+                </button>
+              </div>
+            </footer>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Riwayat Evaluasi */}
+      {historyDrawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="history-modal-title"
+          onClick={() => setHistoryDrawerOpen(false)}
+          className="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-xl"
+          >
+            <header className="flex items-center justify-between">
+              <h2 id="history-modal-title" className="font-headline text-headline-md text-on-surface">
+                Riwayat Evaluasi ({history.length})
+              </h2>
+              <button
+                type="button"
+                onClick={() => setHistoryDrawerOpen(false)}
+                aria-label="Tutup riwayat"
+                className="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            {history.length === 0 ? (
+              <div className="bg-surface-container-low border border-dashed border-outline-variant rounded p-gutter-lg text-center">
+                <p className="text-body-md text-on-surface-variant">Belum ada riwayat evaluasi.</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-gutter-sm overflow-y-auto pr-1">
+                {history.map((item) => (
+                  <div
+                    key={item.id}
+                    className="w-full bg-surface-container-low border border-outline-variant rounded flex items-center justify-between gap-gutter-xs hover:bg-surface-container transition-colors"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEvaluationResult(item);
+                        setHistoryDrawerOpen(false);
+                      }}
+                      className="flex-1 min-w-0 text-left p-gutter-md flex items-center justify-between gap-gutter-sm"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-label text-label-lg text-on-surface truncate">{item.participantName}</p>
+                        <p className="text-body-sm text-on-surface-variant truncate">
+                          {item.videoName} • {item.createdAt}
+                        </p>
+                      </div>
+                      <span className="material-symbols-outlined text-[20px] text-on-surface-variant shrink-0" aria-hidden="true">
+                        chevron_right
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => persistHistory(history.filter((h) => h.id !== item.id))}
+                      aria-label={`Hapus riwayat ${item.participantName}`}
+                      className="w-9 h-9 mr-2 rounded flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/50 shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        delete
+                      </span>
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {history.length > 0 && (
+              <footer className="flex justify-end pt-gutter-xs border-t border-outline-variant">
+                <button
+                  type="button"
+                  onClick={() => persistHistory([])}
+                  className="min-h-[40px] px-gutter-md rounded text-error font-label text-label-md hover:bg-error-container/50"
+                >
+                  Hapus Semua Riwayat
+                </button>
+              </footer>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
