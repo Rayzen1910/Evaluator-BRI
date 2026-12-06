@@ -248,16 +248,16 @@ export function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+export const MAX_GUIDE_CHARS = 30_000;
+
 export const SYSTEM_INSTRUCTION_V6 = `Anda adalah "evaluator-roleplay-bri-v6", Evaluator Senior Quality Assurance & Service Excellence Bank Rakyat Indonesia (BRI).
 Tugas Anda adalah menilai video roleplay pegawai BRI berdasarkan kumpulan file panduan/skrip resmi yang dilampirkan pada prompt.
 
 ATURAN WAJIB EVALUASI:
 0. Validasi Kesesuaian Video & Skrip (WAJIB CEK PERTAMA):
    - Periksa apakah isi video benar-benar merupakan roleplay layanan pegawai BRI DAN skenario/perannya ADA di dalam kumpulan file panduan/skrip yang dilampirkan.
-   - Jika video SAMA SEKALI TIDAK NYAMBUNG (misal video hiburan/pribadi/bukan roleplay BRI) ATAU skenario/peran pada video TIDAK ADA dalam daftar panduan yang diunggah (misal video tentang CS/pembukaan rekening, padahal panduan yang diunggah hanya skrip Satpam/Teller):
-     HENTIKAN evaluasi dan balas HANYA dengan format persis berikut:
-     [TIDAK_SESUAI_SKRIP]
-     Alasan: <Jelaskan singkat & jelas apa isi video sebenarnya dan mengapa tidak cocok dengan skrip/panduan yang diunggah>
+   - Jika video SAMA SEKALI TIDAK NYAMBUNG (misal video hiburan/pribadi/bukan roleplay BRI) ATAU skenario/peran pada video TIDAK ADA dalam daftar panduan yang diunggah:
+     Set "isMismatch": true dan isi "mismatchReason" dengan penjelasan singkat & jelas apa isi video sebenarnya dan mengapa tidak cocok dengan skrip/panduan yang diunggah.
 
 1. Auto-Match Skenario & Visual Pemeran:
    - Cocokkan otomatis isi video (seragam, setting ruangan/counter, alur transaksi, dan dialog) dengan peran serta skenario yang paling sesuai dari kumpulan file panduan yang dikirim (Satpam/GM, Teller, Customer Service, atau Universal Banker).
@@ -270,29 +270,33 @@ ATURAN WAJIB EVALUASI:
    - Substansi Dokumen: Penyebutan "KTP" atau "KTP asli" dianggap benar untuk "KTP Fisik/IKD".
    - Fokus Evaluasi: Fokus pada kelengkapan alur transaksi pokok, ketepatan nominal/produk, gestur wajib (berdiri, namaste, mengarahkan tangan, eye contact, full body), larangan cut/membaca skrip, dan perhitungan durasi SLA yang akurat berdasarkan timestamp.
 
-3. Format Output Wajib 4 Bagian (Bahasa Indonesia):
-### 1. Identifikasi Skenario & Ringkasan Penilaian
-- Peran: [Satpam/GM, Teller, Customer Service, atau Universal Banker]
-- File Panduan Acuan: [Nama file & sheet/halaman yang paling cocok]
-- Status SLA: [LULUS SLA / MELEBIHI SLA (durasi / batas maksimal)]
-- Kepatuhan Teknis: [Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip]
+3. Format Output WAJIB JSON VALID (tanpa teks di luar JSON):
+Kembalikan SATU objek JSON dengan struktur persis berikut:
+{
+  "isMismatch": false,
+  "mismatchReason": "",
+  "role": "Satpam/GM | Teller | Customer Service | Universal Banker",
+  "guideFile": "Nama file & sheet/halaman acuan",
+  "slaStatus": "LULUS SLA / MELEBIHI SLA (durasi / batas maksimal)",
+  "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
+  "transcript": [
+    { "time": "MM:SS", "role": "Peran", "text": "(Catatan gestur jika ada) \"Dialog\"" }
+  ],
+  "findings": [
+    { "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah" }
+  ],
+  "whatsappLines": [
+    "Nama Peserta / Cabang / Unit Kerja",
+    "MM:SS - Inti kesalahan/perbaikan (to the point tanpa basa-basi)"
+  ],
+  "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia"
+}
 
-### 2. Transkrip Video
-Format tiap baris wajib menggunakan timestamp dan catatan gestur:
-\`[MM:SS] Peran: (Catatan gestur jika ada) "Dialog"\`
-
-### 3. Catatan Evaluasi Ketidaksesuaian Script
-Untuk setiap ketidaksesuaian (sesuaikan panggilan nasabah dengan sosok visual di video):
-- Timestamp: \`MM:SS\`
-- Salah karena apa: [Penjelasan singkat dan objektif]
-- Seharusnya apa: [Saran perbaikan konkret sesuai skrip dan panggilan Bapak/Ibu/Mas/Mbak]
-
-### 4. Ringkasan Evaluasi Siap Kirim (WhatsApp)
-Berikan dalam SATU blok kode \`\`\`text ... \`\`\` dengan aturan ketat:
-- Baris pertama: Nama Peserta / Cabang / Unit Kerja (sesuai input atau dari video).
-- Baris berikutnya: Poin temuan singkat, to the point tanpa basa-basi, dengan format: \`MM:SS - Inti kesalahan/perbaikan\`.
-- Jika tidak ada kesalahan sama sekali, tulis: \`Tidak ada revisi, sudah sesuai semua kriteria.\`
-- **DILARANG KERAS** memasukkan masalah artikulasi, pelafalan, atau suara kurang jelas ke dalam Ringkasan Evaluasi Siap Kirim (WhatsApp).`;
+ATURAN KHUSUS "whatsappLines":
+- Baris pertama adalah Nama Peserta / Cabang / Unit Kerja.
+- Baris berikutnya berisi poin temuan singkat format "MM:SS - Inti kesalahan/perbaikan".
+- Jika tidak ada kesalahan sama sekali, isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria."
+- DILARANG KERAS memasukkan masalah artikulasi, pelafalan, atau suara kurang jelas ke dalam "whatsappLines".`;
 
 export const SAMPLE_RESULT: EvaluationRecord = {
   id: 'sample-1',
@@ -542,7 +546,7 @@ export async function uploadVideoResumable(
     if (currentFile.state === 'FAILED') throw new Error('Pemrosesan video di Gemini gagal.');
     if (++attempts > 60) throw new Error('Waktu tunggu pemrosesan video habis.');
     onStatus('Memproses Video di Gemini...');
-    await abortableDelay(2500, signal);
+    await abortableDelay(3000, signal);
     const pollRes = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/${currentFile.name}?key=${encodeURIComponent(apiKey)}`,
       { signal }
@@ -550,8 +554,116 @@ export async function uploadVideoResumable(
     if (!pollRes.ok) throw new Error('Gagal memeriksa status video.');
     currentFile = await pollRes.json();
   }
-  onStatus('Menganalisis Video (Mode Hemat Token)...');
+  onStatus('Menganalisis Video...');
   return currentFile;
+}
+
+export async function deleteGeminiFile(fileName: string, apiKey: string): Promise<void> {
+  if (!fileName || !apiKey) return;
+  try {
+    await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/${fileName}?key=${encodeURIComponent(apiKey)}`,
+      { method: 'DELETE' }
+    );
+  } catch {
+    // Abaikan error hapus file sementara di latar belakang
+  }
+}
+
+export function getModelFallbackChain(selectedModel: string): string[] {
+  const ordered = FREE_GEMINI_MODELS.map((m) => m.id);
+  const startIdx = ordered.indexOf(selectedModel);
+  if (startIdx === -1) return ordered;
+  return ordered.slice(startIdx);
+}
+
+export function buildBoundedGuidesText(guides: GuideItem[]): string {
+  const combined = guides.map((g) => g.text).join('\n\n====================\n\n');
+  if (combined.length <= MAX_GUIDE_CHARS) return combined;
+  return `${combined.slice(0, MAX_GUIDE_CHARS)}\n\n[...sebagian teks panduan dipotong otomatis pada batas 30.000 karakter untuk menghemat token]`;
+}
+
+export async function generateEvaluationWithFallback(params: {
+  selectedModel: string;
+  apiKey: string;
+  uploadedFile: UploadedGeminiFile;
+  fallbackMimeType: string;
+  userPrompt: string;
+  onStatus: (status: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ rawText: string; usedModel: string }> {
+  const { selectedModel, apiKey, uploadedFile, fallbackMimeType, userPrompt, onStatus, signal } = params;
+  const chain = getModelFallbackChain(selectedModel);
+  let lastErrorMessage = '';
+
+  for (let i = 0; i < chain.length; i++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const modelId = chain[i];
+    const modelLabel = FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
+    onStatus(i === 0 ? `Menganalisis dengan ${modelLabel}...` : `Model sibuk, beralih ke ${modelLabel}...`);
+
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        modelId
+      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_V6 }] },
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  fileData: {
+                    mimeType: uploadedFile.mimeType || fallbackMimeType || 'video/mp4',
+                    fileUri: uploadedFile.uri,
+                  },
+                },
+                { text: userPrompt },
+              ],
+            },
+          ],
+          generationConfig: {
+            mediaResolution: 'MEDIA_RESOLUTION_LOW',
+            responseMimeType: 'application/json',
+          },
+        }),
+      }
+    );
+
+    if (response.ok) {
+      const data = await response.json();
+      const rawText =
+        data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('\n') || '';
+      if (!rawText) throw new Error('Gemini tidak mengembalikan teks evaluasi.');
+      return { rawText, usedModel: modelId };
+    }
+
+    const status = response.status;
+    if (status === 400 || status === 401 || status === 403) {
+      throw new Error(
+        `API Key tidak valid atau akses ditolak (Error ${status}). Periksa Gemini API Key Anda di Pengaturan.`
+      );
+    }
+
+    if (status === 429 || status === 503) {
+      lastErrorMessage = `Model ${modelLabel} sedang sibuk / kuota penuh (${status}).`;
+      if (i < chain.length - 1) {
+        continue;
+      }
+      throw new Error(
+        'Semua model AI sedang sibuk / batas kuota tercapai (429). Silakan tunggu sekitar 60 detik lalu coba lagi.'
+      );
+    }
+
+    const errBody = await response.text().catch(() => '');
+    throw new Error(`Gemini API Error (${status})${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
+  }
+
+  throw new Error(lastErrorMessage || 'Gagal mengevaluasi video.');
 }
 
 export function cleanWhatsAppText(lines: string[]): string {
@@ -562,7 +674,46 @@ export function cleanWhatsAppText(lines: string[]): string {
     .trim();
 }
 
+interface GeminiEvalJson {
+  isMismatch?: boolean;
+  mismatchReason?: string;
+  role?: string;
+  guideFile?: string;
+  slaStatus?: string;
+  technicalStatus?: string;
+  transcript?: Array<{ time?: string; role?: string; text?: string }>;
+  findings?: Array<{ time?: string; wrong?: string; shouldBe?: string }>;
+  whatsappLines?: string[];
+  fullReport?: string;
+}
+
+function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
+  const cleaned = (rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === 'object' ? (parsed as GeminiEvalJson) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function detectScriptMismatch(rawText: string): string | null {
+  const json = tryParseEvalJson(rawText);
+  if (json) {
+    if (json.isMismatch) {
+      return (
+        (json.mismatchReason || '').trim() ||
+        'Video tidak sesuai atau skenario tidak ditemukan di dalam file panduan yang diunggah.'
+      );
+    }
+    return null;
+  }
+
   const trimmed = (rawText || '').trim();
   if (!trimmed) return null;
 
@@ -579,8 +730,67 @@ export function parseEvaluationMarkdown(
   rawText: string,
   fallbackParticipant: string,
   videoName: string,
-  guides: GuideItem[]
+  guides: GuideItem[],
+  usedModel?: string
 ): EvaluationRecord {
+  const createdAt = new Date().toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
+  const json = tryParseEvalJson(rawText);
+  if (json) {
+    const transcript: TranscriptRow[] = Array.isArray(json.transcript)
+      ? json.transcript
+          .filter((r) => r && (r.text || r.role))
+          .map((r) => ({
+            time: String(r.time || '00:00').trim(),
+            role: String(r.role || 'Pembicara').replace(/[*`]/g, '').trim(),
+            text: String(r.text || '').replace(/^\*+\s*/, '').replace(/\s*\*+$/, '').trim(),
+          }))
+      : [];
+
+    const findings: FindingItem[] = Array.isArray(json.findings)
+      ? json.findings
+          .filter((f) => f && (f.wrong || f.shouldBe))
+          .map((f) => ({
+            time: String(f.time || '00:00').trim(),
+            wrong: String(f.wrong || '').trim(),
+            shouldBe: String(f.shouldBe || '').trim(),
+          }))
+      : [];
+
+    const rawWa = Array.isArray(json.whatsappLines) && json.whatsappLines.length > 0
+      ? json.whatsappLines.map((l) => String(l))
+      : [fallbackParticipant, 'Tidak ada revisi, sudah sesuai semua kriteria.'];
+    const waLines = cleanWhatsAppText(rawWa)
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .filter(Boolean);
+
+    const modelLabel = usedModel
+      ? FREE_GEMINI_MODELS.find((m) => m.id === usedModel)?.label || usedModel
+      : '';
+    const techBase = (json.technicalStatus || '').trim() || 'MEDIA_RESOLUTION_LOW';
+
+    return {
+      id: Date.now().toString(),
+      participantName: fallbackParticipant,
+      videoName,
+      createdAt,
+      roleBadge: (json.role || '').trim() || 'Hasil Evaluasi AI',
+      guideFile: (json.guideFile || '').trim() || guides.map((g) => g.name).join(', '),
+      slaStatus: (json.slaStatus || '').trim() || 'Evaluasi Selesai',
+      technicalStatus: modelLabel ? `${techBase} • ${modelLabel}` : techBase,
+      whatsappLines: waLines,
+      transcript: transcript.length > 0 ? transcript : undefined,
+      findings: findings.length > 0 ? findings : undefined,
+      rawMarkdown: (json.fullReport || '').trim() || rawText,
+    };
+  }
   const waMatch = rawText.match(/###\s*4\.[\s\S]*?```(?:[a-zA-Z0-9_-]+)?\n?([\s\S]*?)```/i);
   let waRaw = waMatch ? waMatch[1] : '';
   if (!waRaw) {

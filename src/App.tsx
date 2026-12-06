@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  buildBoundedGuidesText,
   cleanWhatsAppText,
   clearGuidesFromStorage,
   DEFAULT_GEMINI_MODEL,
+  deleteGeminiFile,
   detectScriptMismatch,
   EvaluationRecord,
   formatFileSize,
   formatIndonesianPeriod,
   formatWeekId,
   FREE_GEMINI_MODELS,
+  generateEvaluationWithFallback,
   getInitialApiKey,
   getMondayOfCurrentWeek,
   GuideItem,
@@ -23,7 +26,7 @@ import {
   SAMPLE_RESULT,
   saveGuidesToStorage,
   STORAGE_KEYS,
-  SYSTEM_INSTRUCTION_V6,
+  UploadedGeminiFile,
   uploadVideoResumable,
 } from './lib/evaluator';
 
@@ -342,15 +345,16 @@ export default function App() {
     setUploadProgress(0);
     setEvalStatusText('Mengunggah Video...');
 
+    let uploadedFile: UploadedGeminiFile | null = null;
     try {
-      const uploadedFile = await uploadVideoResumable(
+      uploadedFile = await uploadVideoResumable(
         targetVideoFile,
         apiKey.trim(),
         setUploadProgress,
         setEvalStatusText,
         controller.signal
       );
-      const combinedGuidesText = guides.map((g) => g.text).join('\n\n====================\n\n');
+      const combinedGuidesText = buildBoundedGuidesText(guides);
       const displayParticipant = participantName.trim() || 'Peserta Tanpa Nama';
       const userPrompt = [
         participantName.trim()
@@ -361,43 +365,15 @@ export default function App() {
         combinedGuidesText,
       ].join('\n');
 
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          selectedModel
-        )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_V6 }] },
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    fileData: {
-                      mimeType: uploadedFile.mimeType || targetVideoFile.type || 'video/mp4',
-                      fileUri: uploadedFile.uri,
-                    },
-                  },
-                  { text: userPrompt },
-                ],
-              },
-            ],
-            generationConfig: { mediaResolution: 'MEDIA_RESOLUTION_LOW' },
-          }),
-        }
-      );
-
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        throw new Error(`Gemini API Error (${response.status})${errBody ? `: ${errBody.slice(0, 140)}` : ''}`);
-      }
-      const data = await response.json();
-      const rawText =
-        data?.candidates?.[0]?.content?.parts?.map((p: { text?: string }) => p.text || '').join('\n') || '';
-      if (!rawText) throw new Error('Gemini tidak mengembalikan teks evaluasi.');
+      const { rawText, usedModel } = await generateEvaluationWithFallback({
+        selectedModel,
+        apiKey: apiKey.trim(),
+        uploadedFile,
+        fallbackMimeType: targetVideoFile.type || 'video/mp4',
+        userPrompt,
+        onStatus: setEvalStatusText,
+        signal: controller.signal,
+      });
 
       const mismatch = detectScriptMismatch(rawText);
       if (mismatch) {
@@ -405,7 +381,13 @@ export default function App() {
         return;
       }
 
-      const newRecord = parseEvaluationMarkdown(rawText, displayParticipant, targetVideoFile.name, guides);
+      const newRecord = parseEvaluationMarkdown(
+        rawText,
+        displayParticipant,
+        targetVideoFile.name,
+        guides,
+        usedModel
+      );
 
       setEvaluationResult(newRecord);
       setResultTab('summary');
@@ -419,6 +401,9 @@ export default function App() {
         setEvalError(err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.');
       }
     } finally {
+      if (uploadedFile?.name) {
+        void deleteGeminiFile(uploadedFile.name, apiKey.trim());
+      }
       if (evalAbortControllerRef.current === controller) {
         evalAbortControllerRef.current = null;
       }
