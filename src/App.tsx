@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
+import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
 import {
   BrowserNotifPermission,
   getBrowserNotifPermission,
@@ -98,6 +99,7 @@ export default function App() {
   const [sundayBannerVisible, setSundayBannerVisible] = useState(false);
   const [sundayBannerDismissed, setSundayBannerDismissed] = useState(false);
   const [testNotifFeedback, setTestNotifFeedback] = useState('');
+  const [whatsNewModalOpen, setWhatsNewModalOpen] = useState(false);
 
   const [inlineApiKey, setInlineApiKey] = useState('');
   const [showInlineApiKey, setShowInlineApiKey] = useState(false);
@@ -172,6 +174,14 @@ export default function App() {
   const guideInputRef = useRef<HTMLInputElement | null>(null);
   const videoInputRef = useRef<HTMLInputElement | null>(null);
   const apiKeyInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Check one-time "What's New" modal per version
+  useEffect(() => {
+    const lastSeen = safeGetItem(LAST_SEEN_VERSION_KEY);
+    if (lastSeen !== CURRENT_APP_VERSION) {
+      setWhatsNewModalOpen(true);
+    }
+  }, []);
 
   // Opening launch animation with progress bar (~2.6s total)
   useEffect(() => {
@@ -289,12 +299,13 @@ export default function App() {
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
         if (guideModalOpen) setGuideModalOpen(false);
         if (confirmCacheResetOpen) setConfirmCacheResetOpen(false);
+        if (whatsNewModalOpen) handleDismissWhatsNew();
         if (mismatchReason) setMismatchReason(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, mismatchReason]);
+  }, [apiModalOpen, historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, whatsNewModalOpen, mismatchReason]);
 
   // Auto-focus API key input when modal opens
   useEffect(() => {
@@ -435,6 +446,11 @@ export default function App() {
       setWeeklyReminderEnabled(false);
       setSundayBannerVisible(false);
     }
+  };
+
+  const handleDismissWhatsNew = () => {
+    safeSetItem(LAST_SEEN_VERSION_KEY, CURRENT_APP_VERSION);
+    setWhatsNewModalOpen(false);
   };
 
   const handleTestNotification = async () => {
@@ -2354,7 +2370,7 @@ export default function App() {
                 </p>
               </div>
               <span className="px-gutter-sm py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
-                v1.2.0
+                v{CURRENT_APP_VERSION}
               </span>
             </div>
 
@@ -2655,40 +2671,32 @@ export default function App() {
               </header>
 
               <div className="flex flex-col gap-gutter-sm">
-                <article className="bg-primary-container/40 border border-primary/25 rounded-md p-gutter-md flex flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-label text-label-md text-primary">
-                      v1.2.0 (Terbaru) — Navigasi, Pengingat &amp; Pengaturan
-                    </h4>
-                    <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-label text-[10px]">
-                      Aktif
-                    </span>
-                  </div>
-                  <p className="text-body-sm text-on-surface-variant leading-relaxed">
-                    Penambahan Bottom Navigation Bar (Evaluasi &amp; Settings), notifikasi pengingat otomatis setiap
-                    Minggu pukul 21.00 (H-3 jam masa berlaku file panduan), konfigurasi Gemini API Key mandiri,
-                    changelog, dan pusat bantuan QA.
-                  </p>
-                </article>
-
-                <article className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
-                  <h4 className="font-label text-label-md text-on-surface">
-                    v1.1.0 — Pembaruan Kriteria &amp; Stabilitas
-                  </h4>
-                  <p className="text-body-sm text-on-surface-variant leading-relaxed">
-                    Penyesuaian sapaan nasabah sesuai gender (Bapak/Ibu/Mas/Mbak), fleksibilitas penyebutan KTP dan
-                    info antrean, pemisahan tab hasil analisis, penyaringan suara latar (adzan), serta sistem
-                    auto-fallback multi-model AI.
-                  </p>
-                </article>
-
-                <article className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1">
-                  <h4 className="font-label text-label-md text-on-surface">v1.0.0 — Rilis Perdana</h4>
-                  <p className="text-body-sm text-on-surface-variant leading-relaxed">
-                    Peluncuran fitur evaluasi video roleplay berbasis skrip Excel/PDF, transkrip otomatis, pengecekan
-                    dialog/gestur/SLA, dan generator ringkasan siap kirim WhatsApp.
-                  </p>
-                </article>
+                {CHANGELOG_DATA.map((entry) => (
+                  <article
+                    key={entry.version}
+                    className={
+                      entry.isLatest
+                        ? 'bg-primary-container/40 border border-primary/25 rounded-md p-gutter-md flex flex-col gap-1'
+                        : 'bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1'
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h4
+                        className={`font-label text-label-md ${
+                          entry.isLatest ? 'text-primary' : 'text-on-surface'
+                        }`}
+                      >
+                        {entry.title}
+                      </h4>
+                      {entry.isLatest && (
+                        <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-label text-[10px] shrink-0">
+                          Aktif
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-body-sm text-on-surface-variant leading-relaxed">{entry.summary}</p>
+                  </article>
+                ))}
               </div>
             </section>
 
@@ -2711,7 +2719,7 @@ export default function App() {
                   </div>
                 </div>
                 <span className="px-gutter-sm py-1 rounded-full bg-surface-container-low border border-outline-variant font-mono text-[12px] text-on-surface">
-                  Version 1.2.0 (Stable)
+                  Version {CURRENT_APP_VERSION} (Stable)
                 </span>
               </header>
 
@@ -2756,7 +2764,7 @@ export default function App() {
       {/* Bottom Navigation Bar (Fixed Bottom Mobile-First) */}
       <nav
         aria-label="Navigasi bawah aplikasi"
-        className="fixed bottom-0 left-0 right-0 z-50 bg-surface-container-lowest/95 backdrop-blur border-t border-outline-variant shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
+        className="fixed bottom-0 left-0 right-0 z-40 bg-surface-container-lowest/95 backdrop-blur border-t border-outline-variant shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
       >
         <div className="max-w-md mx-auto grid grid-cols-2 px-4 py-1.5">
           <button
@@ -2837,7 +2845,7 @@ export default function App() {
                   Hapus Cache &amp; Reset Lokal?
                 </h3>
                 <p className="text-body-sm text-on-surface-variant mt-1">
-                  Semua file panduan tersimpan, antrean video, dan riwayat evaluasi di perangkat ini akan dihapus. API Key Anda tetap aman.
+                  Semua file panduan tersimpan, antrean video, dan riwayat evaluasi di perangkat ini akan dihapus. API Key dan status versi aplikasi tetap aman.
                 </p>
               </div>
             </header>
@@ -2855,6 +2863,81 @@ export default function App() {
                 className="min-h-[40px] px-gutter-md rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
               >
                 Ya, Hapus Cache
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {/* Pop-up Modal "What's New" (Muncul 1x Per Versi Baru) */}
+      {whatsNewModalOpen && CHANGELOG_DATA[0] && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="whats-new-title"
+          onClick={handleDismissWhatsNew}
+          className="fixed inset-0 z-[70] bg-on-surface/60 flex items-center justify-center p-3 sm:p-gutter-lg"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[88vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-gutter-sm">
+              <div className="flex flex-col gap-1.5">
+                <span className="self-start inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary text-on-primary font-mono text-[11px] font-semibold">
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    auto_awesome
+                  </span>
+                  <span>UPDATE BARU • v{CURRENT_APP_VERSION}</span>
+                </span>
+                <h2 id="whats-new-title" className="font-headline text-headline-md text-on-surface">
+                  Apa yang Baru di Aplikasi?
+                </h2>
+                <p className="text-body-sm text-on-surface-variant">
+                  {CHANGELOG_DATA[0].title}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleDismissWhatsNew}
+                aria-label="Tutup info update"
+                className="w-9 h-9 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            <div className="flex flex-col gap-gutter-sm overflow-y-auto pr-1">
+              <p className="text-body-sm text-on-surface-variant leading-relaxed">
+                {CHANGELOG_DATA[0].summary}
+              </p>
+              <ul className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
+                {CHANGELOG_DATA[0].highlights.map((point, idx) => (
+                  <li key={idx} className="flex items-start gap-2 text-body-sm text-on-surface">
+                    <span
+                      className="material-symbols-outlined text-[17px] text-success shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    >
+                      check_circle
+                    </span>
+                    <span>{point}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <footer className="pt-gutter-xs">
+              <button
+                type="button"
+                onClick={handleDismissWhatsNew}
+                className="w-full min-h-[46px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.99] transition-all"
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  thumb_up
+                </span>
+                <span>Siap, Mengerti!</span>
               </button>
             </footer>
           </div>
