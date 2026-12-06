@@ -1,6 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
 import {
+  BrowserNotifPermission,
+  getBrowserNotifPermission,
+  getLocalDateKey,
+  isSundayReminderWindow,
+  loadReminderEnabled,
+  registerReminderServiceWorker,
+  REMINDER_NOTIFICATION,
+  REMINDER_STORAGE_KEYS,
+  saveReminderEnabled,
+  triggerWeeklyNotification,
+} from './lib/notifications';
+import {
   abortableDelay,
   ALL_MODEL_OPTIONS,
   buildBoundedGuidesText,
@@ -77,6 +89,15 @@ export default function App() {
   const [confirmCacheResetOpen, setConfirmCacheResetOpen] = useState(false);
   const [cacheClearedMsg, setCacheClearedMsg] = useState('');
   const [phoneCopiedToast, setPhoneCopiedToast] = useState(false);
+
+  // Weekly Reminder Notification states (Minggu, 21.00 WIB)
+  const [weeklyReminderEnabled, setWeeklyReminderEnabled] = useState<boolean>(() => loadReminderEnabled());
+  const [notifPermission, setNotifPermission] = useState<BrowserNotifPermission>(() =>
+    getBrowserNotifPermission()
+  );
+  const [sundayBannerVisible, setSundayBannerVisible] = useState(false);
+  const [sundayBannerDismissed, setSundayBannerDismissed] = useState(false);
+  const [testNotifFeedback, setTestNotifFeedback] = useState('');
 
   const [inlineApiKey, setInlineApiKey] = useState('');
   const [showInlineApiKey, setShowInlineApiKey] = useState(false);
@@ -213,6 +234,53 @@ export default function App() {
     };
   }, []);
 
+  // Register Service Worker & check Sunday 21:00-23:59 weekly reminder
+  useEffect(() => {
+    void registerReminderServiceWorker();
+
+    const evaluateReminderSchedule = async () => {
+      setNotifPermission(getBrowserNotifPermission());
+      if (!weeklyReminderEnabled) {
+        setSundayBannerVisible(false);
+        return;
+      }
+
+      const now = new Date();
+      if (isSundayReminderWindow(now)) {
+        setSundayBannerVisible(true);
+        const todayKey = getLocalDateKey(now);
+        const lastNotified = safeGetItem(REMINDER_STORAGE_KEYS.LAST_NOTIFIED_SUNDAY);
+        if (lastNotified !== todayKey && getBrowserNotifPermission() === 'granted') {
+          const sent = await triggerWeeklyNotification();
+          if (sent) {
+            safeSetItem(REMINDER_STORAGE_KEYS.LAST_NOTIFIED_SUNDAY, todayKey);
+          }
+        }
+      } else {
+        setSundayBannerVisible(false);
+      }
+    };
+
+    void evaluateReminderSchedule();
+    const intervalId = window.setInterval(() => {
+      void evaluateReminderSchedule();
+    }, 30_000);
+
+    const onWake = () => {
+      if (document.visibilityState === 'visible') {
+        void evaluateReminderSchedule();
+      }
+    };
+    window.addEventListener('focus', onWake);
+    document.addEventListener('visibilitychange', onWake);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onWake);
+      document.removeEventListener('visibilitychange', onWake);
+    };
+  }, [weeklyReminderEnabled]);
+
   // Close modals on Escape key
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -342,6 +410,62 @@ export default function App() {
     await copyTextToClipboard('0895329689737');
     setPhoneCopiedToast(true);
     setTimeout(() => setPhoneCopiedToast(false), 2200);
+  };
+
+  const handleToggleWeeklyReminder = async () => {
+    const nextEnabled = !weeklyReminderEnabled;
+    if (nextEnabled) {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'default') {
+          try {
+            const perm = await Notification.requestPermission();
+            setNotifPermission(perm);
+          } catch {
+            setNotifPermission(getBrowserNotifPermission());
+          }
+        } else {
+          setNotifPermission(Notification.permission);
+        }
+      }
+      saveReminderEnabled(true);
+      setWeeklyReminderEnabled(true);
+      setSundayBannerDismissed(false);
+    } else {
+      saveReminderEnabled(false);
+      setWeeklyReminderEnabled(false);
+      setSundayBannerVisible(false);
+    }
+  };
+
+  const handleTestNotification = async () => {
+    setTestNotifFeedback('');
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setTestNotifFeedback('Browser ini tidak mendukung Web Notification API.');
+      return;
+    }
+
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      try {
+        perm = await Notification.requestPermission();
+        setNotifPermission(perm);
+      } catch {
+        setNotifPermission(getBrowserNotifPermission());
+      }
+    }
+
+    if (perm !== 'granted') {
+      setTestNotifFeedback('Izin notifikasi ditolak/diblokir. Aktifkan izin notifikasi di pengaturan browser HP Anda.');
+      return;
+    }
+
+    const ok = await triggerWeeklyNotification();
+    setTestNotifFeedback(
+      ok
+        ? 'Notifikasi tes berhasil dikirim!'
+        : 'Gagal memunculkan notifikasi sistem. Pastikan notifikasi browser aktif.'
+    );
+    setTimeout(() => setTestNotifFeedback(''), 3500);
   };
 
   const processGuideFiles = async (files: File[]) => {
@@ -1076,6 +1200,41 @@ export default function App() {
       <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl pt-3 sm:pt-gutter-xl pb-24">
         {/* VIEW 1: EVALUASI (State selalu terjaga dengan hidden/block saat pindah ke Settings) */}
         <div className={activeBottomTab === 'evaluasi' ? 'block' : 'hidden'}>
+        {/* In-App Banner Reminder (Hari Minggu pukul 21.00 - 23.59 saat pengingat aktif) */}
+        {weeklyReminderEnabled && sundayBannerVisible && !sundayBannerDismissed && (
+          <div
+            role="alert"
+            className="mb-gutter-md bg-warning-container border border-warning/40 rounded-md p-gutter-md flex items-start justify-between gap-gutter-sm"
+          >
+            <div className="flex items-start gap-gutter-sm">
+              <span
+                className="material-symbols-outlined text-[22px] text-warning shrink-0 mt-0.5"
+                aria-hidden="true"
+              >
+                notifications_active
+              </span>
+              <div className="flex flex-col gap-0.5">
+                <p className="font-label text-label-md text-on-warning-container">
+                  {REMINDER_NOTIFICATION.title}
+                </p>
+                <p className="text-body-sm text-on-warning-container/90">
+                  {REMINDER_NOTIFICATION.body}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSundayBannerDismissed(true)}
+              aria-label="Tutup pengingat"
+              className="w-7 h-7 rounded flex items-center justify-center text-on-warning-container hover:bg-warning/15 shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+        )}
+
         {weeklyResetBanner && (
           <div
             role="status"
@@ -2191,7 +2350,7 @@ export default function App() {
               <div>
                 <h2 className="font-headline text-headline-md text-on-surface">Pengaturan &amp; Bantuan</h2>
                 <p className="text-body-sm text-on-surface-variant">
-                  Kelola API Key, cache lokal, riwayat pembaruan, dan pusat bantuan QA
+                  Kelola notifikasi pengingat, API Key, cache lokal, riwayat update, dan bantuan QA
                 </p>
               </div>
               <span className="px-gutter-sm py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
@@ -2199,7 +2358,97 @@ export default function App() {
               </span>
             </div>
 
-            {/* Kartu 1: Konfigurasi Gemini API Key */}
+            {/* Kartu 1: Pengaturan Notifikasi Pengingat */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
+                <div className="flex items-center gap-gutter-sm">
+                  <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      notifications_active
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="font-headline text-headline-sm text-on-surface">
+                      Pengaturan Notifikasi Pengingat
+                    </h3>
+                    <p className="text-body-sm text-on-surface-variant">
+                      Pengingat Mingguan (Setiap Minggu, 21.00 WIB)
+                    </p>
+                  </div>
+                </div>
+
+                {notifPermission === 'granted' ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                    Aktif
+                  </span>
+                ) : notifPermission === 'denied' ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-error" aria-hidden="true" />
+                    Diblokir Browser
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-outline" aria-hidden="true" />
+                    Nonaktif
+                  </span>
+                )}
+              </header>
+
+              <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex items-center justify-between gap-gutter-md">
+                <div className="flex flex-col gap-0.5 min-w-0">
+                  <span className="font-label text-label-md text-on-surface">
+                    Ingatkan Setiap Minggu Pukul 21.00
+                  </span>
+                  <span className="text-body-sm text-on-surface-variant">
+                    Mengingatkan 3 jam sebelum file panduan kedaluwarsa.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={weeklyReminderEnabled}
+                  aria-label="Aktifkan pengingat mingguan setiap Minggu pukul 21.00"
+                  onClick={handleToggleWeeklyReminder}
+                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 ${
+                    weeklyReminderEnabled ? 'bg-primary' : 'bg-outline/40'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
+                      weeklyReminderEnabled ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {notifPermission === 'denied' && (
+                <div role="alert" className="bg-error-container/60 border border-error/25 rounded p-gutter-sm text-body-sm text-on-error-container">
+                  Izin notifikasi diblokir oleh browser. Untuk mengaktifkannya di HP: ketuk ikon gembok / pengaturan situs di sebelah alamat URL browser → pilih <strong>Izin / Permissions</strong> → ubah <strong>Notifikasi</strong> menjadi <strong>Izinkan (Allow)</strong>.
+                </div>
+              )}
+
+              {testNotifFeedback && (
+                <div role="status" className="bg-primary-container/60 text-on-primary-container rounded p-gutter-sm text-body-sm">
+                  {testNotifFeedback}
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={handleTestNotification}
+                  className="w-full sm:w-auto min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-primary-container active:scale-[0.98] transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    send
+                  </span>
+                  <span>Tes Notifikasi Sekarang</span>
+                </button>
+              </div>
+            </section>
+
+            {/* Kartu 2: Konfigurasi Gemini API Key */}
             <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
               <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
                 <div className="flex items-center gap-gutter-sm">
@@ -2409,15 +2658,16 @@ export default function App() {
                 <article className="bg-primary-container/40 border border-primary/25 rounded-md p-gutter-md flex flex-col gap-1">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="font-label text-label-md text-primary">
-                      v1.2.0 (Terbaru) — Navigasi &amp; Pengaturan
+                      v1.2.0 (Terbaru) — Navigasi, Pengingat &amp; Pengaturan
                     </h4>
                     <span className="px-2 py-0.5 rounded-full bg-primary text-on-primary font-label text-[10px]">
                       Aktif
                     </span>
                   </div>
                   <p className="text-body-sm text-on-surface-variant leading-relaxed">
-                    Penambahan Bottom Navigation Bar (Evaluasi &amp; Settings), konfigurasi Gemini API Key mandiri,
-                    riwayat pembaruan aplikasi, panduan singkat, dan kontak bantuan QA.
+                    Penambahan Bottom Navigation Bar (Evaluasi &amp; Settings), notifikasi pengingat otomatis setiap
+                    Minggu pukul 21.00 (H-3 jam masa berlaku file panduan), konfigurasi Gemini API Key mandiri,
+                    changelog, dan pusat bantuan QA.
                   </p>
                 </article>
 
