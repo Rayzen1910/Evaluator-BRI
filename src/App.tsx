@@ -1120,7 +1120,7 @@ export default function App() {
               <div className="flex flex-col gap-gutter-xs">
                 <div className="flex items-center justify-between gap-gutter-xs">
                   <label htmlFor="gemini-model-select" className="font-label text-label-md text-on-surface">
-                    Model AI Evaluator (Free Tier)
+                    Pilih Model AI Penilai
                   </label>
                   <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
                     {activeModelInfo.badge}
@@ -1145,10 +1145,10 @@ export default function App() {
                 </select>
                 <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-sm text-body-sm flex flex-col gap-1">
                   <p className="text-on-success-container">
-                    <strong className="font-semibold">Keuntungan:</strong> {activeModelInfo.pros}
+                    <strong className="font-semibold">Kelebihan:</strong> {activeModelInfo.pros}
                   </p>
                   <p className="text-on-warning-container">
-                    <strong className="font-semibold">Risiko:</strong> {activeModelInfo.cons}
+                    <strong className="font-semibold">Kekurangan:</strong> {activeModelInfo.cons}
                   </p>
                 </div>
               </div>
@@ -1944,8 +1944,8 @@ export default function App() {
                 },
                 {
                   icon: 'smart_toy',
-                  title: '3. Pilihan Model AI Evaluator (Free Tier)',
-                  desc: 'Pilih otak AI yang menilai video (semua gratis): Gemini 4 Hydrogen paling teliti membaca gestur & skrip; 3.8 Flash lebih cepat & kuota lebih lega; 3.5 Flash Lite paling ringan untuk video singkat.',
+                  title: '3. Pilih Model AI Penilai',
+                  desc: 'Semua pilihan AI di sini gratis: Gemini 4 Hydrogen paling teliti membaca ucapan & gerakan; 3.8 Flash lebih cepat dan cocok untuk banyak video; 3.5 Flash Lite paling cepat untuk video singkat.',
                 },
                 {
                   icon: 'video_file',

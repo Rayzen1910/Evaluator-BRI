@@ -62,22 +62,22 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
     id: 'gemini-4-hydrogen',
     label: 'Gemini 4 Hydrogen',
     badge: 'Rekomendasi',
-    pros: 'Paling cerdas & akurat membaca detail gestur, alur skrip, serta ketepatan SLA (1M konteks, tetap Free Tier).',
-    cons: 'Limit request gratis (RPM/RPD) lebih ketat & waktu proses sedikit lebih lama dibanding seri Flash.',
+    pros: 'Paling pintar & teliti membaca ucapan, gerakan tubuh, dan kecocokan skrip.',
+    cons: 'Prosesnya sedikit lebih lama dan batas pemakaian gratis hariannya lebih cepat habis.',
   },
   {
     id: 'gemini-3.8-flash',
     label: 'Gemini 3.8 Flash',
     badge: 'Seimbang',
-    pros: 'Respon cepat dan kuota gratis harian lebih lega untuk mengevaluasi banyak video berturut-turut.',
-    cons: 'Ketelitian terhadap gestur halus atau dialog panjang sedikit di bawah Gemini 4 Hydrogen.',
+    pros: 'Prosesnya cepat dan kuota gratis hariannya lebih banyak untuk menilai banyak video.',
+    cons: 'Ketelitiannya sedikit di bawah Hydrogen, terutama untuk gerakan kecil atau video panjang.',
   },
   {
     id: 'gemini-3.5-flash-lite',
     label: 'Gemini 3.5 Flash Lite',
     badge: 'Tercepat',
-    pros: 'Paling cepat dan paling irit kuota gratis saat menilai video singkat atau saat traffic tinggi.',
-    cons: 'Analisis lebih ringkas; berisiko melewatkan detail kecil pada skrip atau gestur yang kompleks.',
+    pros: 'Paling cepat selesai dan paling hemat kuota gratis, cocok untuk video singkat.',
+    cons: 'Penilaiannya lebih ringkas, jadi bisa melewatkan kesalahan kecil pada video yang panjang.',
   },
 ];
 
