@@ -1657,7 +1657,7 @@ export default function App() {
       <footer className="mt-auto border-t border-outline-variant bg-surface-container-lowest">
         <div className="max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm text-body-sm text-on-surface-variant">
           <span>Evaluator Roleplay BRI • Quality Assurance &amp; Service Excellence</span>
-          <div className="flex items-center gap-gutter-xs">
+          <div className="flex flex-wrap items-center gap-gutter-xs">
             <span className="material-symbols-outlined text-[16px] text-success" aria-hidden="true">
               support_agent
             </span>
@@ -1670,6 +1670,9 @@ export default function App() {
             >
               0895329689737 (Fatar Dhani Muhasibi)
             </a>
+            <span className="text-on-surface-variant/80">
+              • Sen–Jum 16.00–21.00 | Sab–Min 06.00–22.00
+            </span>
           </div>
         </div>
       </footer>
@@ -1959,7 +1962,7 @@ export default function App() {
                 {
                   icon: 'support_agent',
                   title: '8. Q&A & Bantuan Teknis',
-                  desc: 'Jika ada pertanyaan, kendala penggunaan, atau butuh bantuan terkait aplikasi, silakan hubungi 0895329689737 (Fatar Dhani Muhasibi) melalui WhatsApp.',
+                  desc: 'Jika ada pertanyaan, kendala penggunaan, atau butuh bantuan terkait aplikasi, hubungi 0895329689737 (Fatar Dhani Muhasibi) melalui WhatsApp. Jam aktif: Senin–Jumat pukul 16.00–21.00, Sabtu–Minggu pukul 06.00–22.00.',
                 },
               ].map((item) => (
                 <div
