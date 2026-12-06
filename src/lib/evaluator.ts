@@ -60,7 +60,7 @@ export interface GeminiModelOption {
 export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
   {
     id: 'gemini-4-hydrogen',
-    label: 'Gemini 4 Hydrogen (Maks. Gratis)',
+    label: 'Gemini 4 Hydrogen',
     badge: 'Rekomendasi',
     pros: 'Paling cerdas & akurat membaca detail gestur, alur skrip, serta ketepatan SLA (1M konteks, tetap Free Tier).',
     cons: 'Limit request gratis (RPM/RPD) lebih ketat & waktu proses sedikit lebih lama dibanding seri Flash.',
