@@ -2422,31 +2422,36 @@ export default function App() {
                 {
                   icon: 'smart_toy',
                   title: '3. Pilih Model AI Penilai (Default: Auto)',
-                  desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai panjang video + otomatis pindah ke model cadangan jika kuota penuh. Pilihan manual juga tersedia: Gemini 4 Hydrogen (paling teliti), 3.8 Flash (cepat & seimbang), 3.5 Flash Lite (tercepat).',
+                  desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai durasi video (<2 mnt: Flash Lite, 2–6 mnt: 3.8 Flash, >6 mnt: 4 Hydrogen) dan otomatis pindah ke cadangan (atau tunggu 60 detik) jika kuota penuh. Pilihan manual juga tersedia.',
                 },
                 {
                   icon: 'video_file',
                   title: '4. Antrean Multi-Video (Maks. 5) & Rekam Tab',
-                  desc: 'Bisa pilih hingga 5 video sekaligus (upload manual atau rekam tab Dashboard BRI di laptop). Video diproses satu per satu dengan jeda aman agar stabil, dan suara latar/adzan disaring otomatis saat opsi Fokus Suara Peserta aktif.',
+                  desc: 'Bisa pilih/tarik hingga 5 video sekaligus. Khusus di laptop, tombol "Rekam Layar / Tab Browser" memungkinkan rekam langsung tab Dashboard BRI tanpa download (ingat centang "Bagikan audio tab"). Video diproses satu per satu dengan jeda 8 detik agar stabil.',
+                },
+                {
+                  icon: 'graphic_eq',
+                  title: '5. Fokus Suara Peserta (Saring Adzan & Kebisingan)',
+                  desc: 'Aktif otomatis untuk menjernihkan suara percakapan petugas & nasabah, mengabaikan suara adzan/speaker masjid/kebisingan luar, serta mengonfirmasi ucapan lewat gerak bibir peserta.',
                 },
                 {
                   icon: 'stop_circle',
-                  title: '5. Hentikan Analisis & Cek Video Tidak Sesuai',
-                  desc: 'Jika salah memasukkan video saat proses upload/analisis berjalan, klik "Hentikan Analisis" untuk membatalkan. Jika isi video tidak nyambung atau tidak ada dalam skrip yang diunggah, aplikasi otomatis memberi peringatan.',
+                  title: '6. Hentikan Analisis & Cek Video Tidak Sesuai',
+                  desc: 'Jika salah memasukkan video saat proses upload/analisis berjalan, klik "Hentikan" untuk membatalkan. Jika isi video tidak nyambung atau tidak ada dalam skrip yang diunggah, aplikasi otomatis memberi peringatan.',
                 },
                 {
                   icon: 'chat',
-                  title: '6. Wadah Hasil per Video & Salin Semua WA',
+                  title: '7. Wadah Hasil per Video & Salin Semua WA',
                   desc: 'Tiap video punya tab hasilnya sendiri (Video 1–Video 5) agar tidak tertukar. Jika minimal 2 video selesai, muncul tombol "Salin Semua Ringkasan WA" untuk menyalin semua ringkasan sekaligus ke grup.',
                 },
                 {
-                  icon: 'history',
-                  title: '7. Riwayat Evaluasi',
-                  desc: 'Menyimpan hingga 10 hasil evaluasi terakhir di perangkat Anda agar bisa dibuka kembali atau di-copy ulang kapan saja.',
+                  icon: 'install_mobile',
+                  title: '8. Riwayat Evaluasi & Pasang di HP (PWA)',
+                  desc: 'Menyimpan hingga 10 hasil evaluasi terakhir di perangkat Anda. Di HP Android/iOS, Anda juga bisa memasang aplikasi ini ke layar utama lewat menu "Add to Home Screen" di browser.',
                 },
                 {
                   icon: 'support_agent',
-                  title: '8. Q&A & Bantuan Teknis',
+                  title: '9. Q&A & Bantuan Teknis',
                   desc: 'Jika ada pertanyaan, kendala penggunaan, atau butuh bantuan terkait aplikasi, hubungi 0895329689737 (Fatar Dhani Muhasibi) melalui WhatsApp. Jam aktif: Senin–Jumat pukul 16.00–21.00, Sabtu–Minggu pukul 06.00–22.00.',
                 },
               ].map((item) => (
