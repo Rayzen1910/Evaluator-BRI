@@ -1,0 +1,407 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Evaluator Roleplay BRI — Desktop &amp; Tablet</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="43b38bd0e70fed36===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00529C',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#EBF4FF',
+        'on-primary-container': '#002B54',
+        'secondary': '#475569',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F1F5F9',
+        'on-secondary-container': '#1E293B',
+        'tertiary': '#F37021',
+        'on-tertiary': '#111827',
+        'tertiary-container': '#FFF3EB',
+        'on-tertiary-container': '#7C2D12',
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'background': '#F8FAFC',
+        'on-background': '#0F172A',
+        'surface': '#F8FAFC',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F5F9',
+        'surface-container': '#E2E8F0',
+        'surface-container-high': '#CBD5E1',
+        'on-surface': '#0F172A',
+        'on-surface-variant': '#475569',
+        'outline': '#64748B',
+        'outline-variant': '#E2E8F0',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+    }
+  </style>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased overflow-x-hidden max-w-full">
+  <div id="root" class="min-h-screen w-full max-w-full overflow-x-hidden"></div>
+
+  <script>
+    (function () {
+      const { useState, useMemo } = React;
+      const html = htm.bind(React.createElement);
+
+      function formatIndonesianPeriod() {
+        const d = new Date();
+        const day = d.getDay();
+        const monday = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (day === 0 ? -6 : 1 - day));
+        const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+        const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+        return "Senin, " + monday.getDate() + " " + months[monday.getMonth()] +
+          " – Minggu, " + sunday.getDate() + " " + months[sunday.getMonth()] + " " + sunday.getFullYear();
+      }
+
+      const SAMPLE_GUIDES = [
+        { id: "g1", name: "Skrip_Teller.xlsx", type: "excel", meta: "4 sheet" },
+        { id: "g2", name: "Skrip_CS.xlsx", type: "excel", meta: "3 sheet" },
+        { id: "g3", name: "Aturan_SLA.pdf", type: "pdf", meta: "2 halaman" }
+      ];
+
+      const SAMPLE_RESULT = {
+        participantName: "Siti Rahmawati — KC Jakarta Selatan",
+        roleBadge: "Teller",
+        guideFile: "Skrip_Teller.xlsx (Sheet: Setor Tunai)",
+        slaStatus: "LULUS SLA (02:18 / Maks 03:00)",
+        technicalStatus: "Gestur & Full-Body Sesuai • Tanpa Cut",
+        whatsappLines: [
+          "Siti Rahmawati — KC Jakarta Selatan",
+          "02:05 - Belum menawarkan aktivasi/transaksi BRImo sebelum salam penutup kepada Ibu"
+        ],
+        transcript: [
+          { time: "00:02", role: "Teller", text: "(Berdiri, salam namaste) \"Selamat pagi, BRI siap melayani sepenuh hati, ada yang bisa saya bantu?\"" },
+          { time: "00:07", role: "Nasabah (Ibu)", text: "\"Pagi Mbak, saya mau setor tunai ke tabungan.\"" },
+          { time: "00:11", role: "Teller", text: "\"Baik Ibu, boleh saya terima uangnya dan buku tabungan beserta KTP aslinya?\"" },
+          { time: "00:45", role: "Teller", text: "(Menghitung uang di depan nasabah) \"Total uangnya lima juta rupiah ya Bu, sudah pas. Sebentar saya proses.\"" },
+          { time: "01:38", role: "Teller", text: "\"Ibu Rina, transaksi setor tunai lima juta rupiah sudah berhasil. Ini bukti setor dan buku tabungannya.\"" },
+          { time: "02:05", role: "Teller", text: "(Langsung menutup layanan tanpa edukasi BRImo) \"Terima kasih Ibu Rina, selamat beraktivitas.\"" }
+        ],
+        findings: [
+          {
+            time: "02:05",
+            wrong: "Teller langsung menutup layanan tanpa menyampaikan edukasi atau penawaran transaksi digital BRImo sesuai alur penutup skrip Setor Tunai.",
+            shouldBe: "Sebelum salam penutup, tawarkan singkat kepada Ibu: \"Ibu Rina, untuk kemudahan cek mutasi dan transaksi lainnya, apakah sudah menggunakan aplikasi BRImo?\""
+          }
+        ]
+      };
+
+      function DesktopApp() {
+        const periodLabel = useMemo(() => formatIndonesianPeriod(), []);
+        const [guides, setGuides] = useState(SAMPLE_GUIDES);
+        const [participantName, setParticipantName] = useState("Siti Rahmawati — KC Jakarta Selatan");
+        const [copied, setCopied] = useState(false);
+        const [showResult, setShowResult] = useState(true);
+
+        const handleCopy = () => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
+        };
+
+        return html`
+          <div class="min-h-screen w-full max-w-full overflow-x-hidden bg-surface flex flex-col">
+            <!-- Top Navigation Bar -->
+            <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant w-full">
+              <div class="max-w-7xl mx-auto px-gutter-xl py-gutter-md flex items-center justify-between gap-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <div class="w-10 h-10 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-[22px]" aria-hidden="true">fact_check</span>
+                  </div>
+                  <div>
+                    <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+                      Evaluator Roleplay BRI
+                    </h1>
+                    <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                      Quality Assurance & Service Excellence
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <span class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">calendar_month</span>
+                    <span data-design-text-token="label-md">Periode Aktif: Senin – Minggu (Reset Otomatis Tiap Senin)</span>
+                  </span>
+                </div>
+
+                <div class="flex items-center gap-gutter-sm shrink-0">
+                  <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md">
+                    <span class="w-2.5 h-2.5 rounded-full bg-success shrink-0" aria-hidden="true"></span>
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
+                    <span data-design-text-token="label-md">API Key</span>
+                  </button>
+                  <button type="button" class="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+                    <span data-design-text-token="label-md">Riwayat (1)</span>
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            <!-- Split-Screen 2-Column Layout (~38% Left / ~62% Right) -->
+            <main class="flex-1 w-full max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-lg md:py-gutter-xl grid grid-cols-1 md:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-start">
+              <!-- Panel Kiri (~38% -> 5 cols) -->
+              <div class="md:col-span-5 flex flex-col gap-gutter-lg">
+                <!-- Kartu 1: Panduan Roleplay Minggu Ini -->
+                <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                  <header class="flex items-start justify-between gap-gutter-sm">
+                    <div>
+                      <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Panduan Roleplay Minggu Ini</h2>
+                      <p class="text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">${periodLabel}</p>
+                    </div>
+                    <span class="px-gutter-sm py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-mono text-mono-md shrink-0">
+                      ${guides.length} file
+                    </span>
+                  </header>
+
+                  <ul class="flex flex-col gap-gutter-sm">
+                    ${guides.map(
+                      (g) => html`
+                        <li key=${g.id} class="flex items-center justify-between gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm">
+                          <div class="flex items-center gap-gutter-sm min-w-0">
+                            <span class=${g.type === "pdf" ? "material-symbols-outlined text-[20px] text-error shrink-0" : "material-symbols-outlined text-[20px] text-success shrink-0"} aria-hidden="true">
+                              ${g.type === "pdf" ? "picture_as_pdf" : "table_view"}
+                            </span>
+                            <div class="min-w-0">
+                              <p class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">${g.name}</p>
+                              <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">${g.meta}</p>
+                            </div>
+                          </div>
+                          <button type="button" onClick=${() => setGuides(guides.filter((x) => x.id !== g.id))} aria-label=${"Hapus " + g.name} class="w-9 h-9 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container">
+                            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
+                          </button>
+                        </li>
+                      `
+                    )}
+                  </ul>
+
+                  <div class="flex gap-gutter-sm">
+                    <button type="button" class="flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-primary-container text-on-primary-container border border-outline-variant font-label text-label-md inline-flex items-center justify-center gap-gutter-xs">
+                      <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+                      <span data-design-text-token="label-md">+ Tambah File (.xlsx/.pdf)</span>
+                    </button>
+                    <button type="button" onClick=${() => setGuides([])} class="min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md">
+                      Reset Panduan
+                    </button>
+                  </div>
+                </section>
+
+                <!-- Kartu 2: Evaluasi Video Peserta -->
+                <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                  <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">Evaluasi Video Peserta</h2>
+
+                  <label class="flex flex-col gap-gutter-xs">
+                    <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Nama Peserta / Cabang / Unit Kerja</span>
+                    <input
+                      type="text"
+                      value=${participantName}
+                      onInput=${(e) => setParticipantName(e.target.value)}
+                      class="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface"
+                    />
+                  </label>
+
+                  <div class="w-full min-h-[120px] p-gutter-lg rounded-md border-2 border-dashed border-outline-variant bg-surface-container-low flex flex-col items-center justify-center gap-gutter-xs text-center">
+                    <span class="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">video_file</span>
+                    <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">roleplay_teller_setor_tunai.mp4</span>
+                    <span class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">42.8 MB • Siap Dianalisis</span>
+                  </div>
+
+                  <button type="button" onClick=${() => setShowResult(true)} class="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm">
+                    <span class="material-symbols-outlined text-[20px]" aria-hidden="true">play_circle</span>
+                    <span data-design-text-token="label-lg">Mulai Evaluasi Video</span>
+                  </button>
+                </section>
+              </div>
+
+              <!-- Panel Kanan (~62% -> 7 cols) -->
+              <div class="md:col-span-7 flex flex-col gap-gutter-lg">
+                ${showResult
+                  ? html`
+                      <div class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex items-center justify-between gap-gutter-md">
+                        <div>
+                          <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Hasil Evaluasi Peserta</p>
+                          <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">${SAMPLE_RESULT.participantName}</h2>
+                        </div>
+                        <button type="button" onClick=${() => setShowResult(false)} class="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs">
+                          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
+                          <span data-design-text-token="label-lg">Evaluasi Video Berikutnya</span>
+                        </button>
+                      </div>
+
+                      <!-- Kartu Highlight WhatsApp -->
+                      <article class="bg-success-container/50 border-2 border-success rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                        <header class="flex items-center justify-between">
+                          <div>
+                            <h3 class="font-headline text-headline-sm text-on-success-container" data-design-text-token="headline-sm">Ringkasan Evaluasi Siap Kirim (WhatsApp)</h3>
+                            <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Siap salin dan kirim ke grup unit kerja</p>
+                          </div>
+                          <span class="material-symbols-outlined text-[24px] text-success" aria-hidden="true">chat</span>
+                        </header>
+                        <pre class="bg-surface-container-lowest border border-outline-variant rounded p-gutter-md font-mono text-mono-md text-on-surface whitespace-pre-wrap">${SAMPLE_RESULT.whatsappLines.join("\n")}</pre>
+                        <button type="button" onClick=${handleCopy} class="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-success text-on-success font-label text-label-lg flex items-center justify-center gap-gutter-sm">
+                          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">${copied ? "check" : "content_copy"}</span>
+                          <span data-design-text-token="label-lg">${copied ? "Tersalin ✓" : "Copy Ringkasan WhatsApp"}</span>
+                        </button>
+                      </article>
+
+                      <!-- Bagian 1 -->
+                      <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                        <header class="flex items-center justify-between border-b border-outline-variant pb-gutter-sm">
+                          <h3 class="font-headline text-headline-sm text-primary" data-design-text-token="headline-sm">1. Identifikasi Skenario & Status SLA</h3>
+                          <span class="px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">${SAMPLE_RESULT.roleBadge}</span>
+                        </header>
+                        <div class="grid grid-cols-2 gap-gutter-md">
+                          <div class="bg-surface-container-low rounded p-gutter-md">
+                            <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">File Panduan Acuan</p>
+                            <p class="font-label text-label-lg text-on-surface mt-gutter-xs" data-design-text-token="label-lg">${SAMPLE_RESULT.guideFile}</p>
+                          </div>
+                          <div class="bg-success-container/60 rounded p-gutter-md">
+                            <p class="text-body-sm text-on-success-container" data-design-text-token="body-sm">Status SLA & Kepatuhan Teknis</p>
+                            <p class="font-label text-label-lg text-on-success-container mt-gutter-xs" data-design-text-token="label-lg">${SAMPLE_RESULT.slaStatus}</p>
+                            <p class="text-body-sm text-on-success-container" data-design-text-token="body-sm">${SAMPLE_RESULT.technicalStatus}</p>
+                          </div>
+                        </div>
+                      </article>
+
+                      <!-- Bagian 2 -->
+                      <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                        <header class="border-b border-outline-variant pb-gutter-sm">
+                          <h3 class="font-headline text-headline-sm text-primary" data-design-text-token="headline-sm">2. Transkrip Lengkap & Gestur</h3>
+                        </header>
+                        <div class="flex flex-col gap-gutter-sm">
+                          ${SAMPLE_RESULT.transcript.map(
+                            (row, idx) => html`
+                              <div key=${idx} class="flex items-start gap-gutter-sm">
+                                <span class="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">[${row.time}]</span>
+                                <p class="text-body-md text-on-surface-variant" data-design-text-token="body-md"><strong class="font-semibold text-on-surface">${row.role}:</strong> ${row.text}</p>
+                              </div>
+                            `
+                          )}
+                        </div>
+                      </article>
+
+                      <!-- Bagian 3 -->
+                      <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                        <header class="border-b border-outline-variant pb-gutter-sm">
+                          <h3 class="font-headline text-headline-sm text-primary" data-design-text-token="headline-sm">3. Catatan Evaluasi Ketidaksesuaian</h3>
+                        </header>
+                        ${SAMPLE_RESULT.findings.map(
+                          (f, idx) => html`
+                            <div key=${idx} class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+                              <span class="self-start font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">Timestamp ${f.time}</span>
+                              <div>
+                                <p class="font-label text-label-md text-error" data-design-text-token="label-md">Salah karena apa?</p>
+                                <p class="text-body-md text-on-surface mt-gutter-xs" data-design-text-token="body-md">${f.wrong}</p>
+                              </div>
+                              <div>
+                                <p class="font-label text-label-md text-success" data-design-text-token="label-md">Seharusnya apa?</p>
+                                <p class="text-body-md text-on-surface mt-gutter-xs" data-design-text-token="body-md">${f.shouldBe}</p>
+                              </div>
+                            </div>
+                          `
+                        )}
+                      </article>
+                    `
+                  : html`
+                      <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-lg">
+                        <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Siap Mengevaluasi Video Roleplay</h2>
+                        <button type="button" onClick=${() => setShowResult(true)} class="min-h-[44px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-lg">Lihat Hasil Evaluasi</button>
+                      </section>
+                    `}
+              </div>
+            </main>
+          </div>
+        `;
+      }
+
+      ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(DesktopApp));
+    })();
+  </script>
+
+
+</body></html>

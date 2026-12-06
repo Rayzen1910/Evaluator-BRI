@@ -1,0 +1,1081 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>Evaluator Roleplay BRI</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="43b38bd0e70fed36===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#00529C',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#EBF4FF',
+        'on-primary-container': '#002B54',
+        'secondary': '#475569',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#F1F5F9',
+        'on-secondary-container': '#1E293B',
+        'tertiary': '#F37021',
+        'on-tertiary': '#111827',
+        'tertiary-container': '#FFF3EB',
+        'on-tertiary-container': '#7C2D12',
+        'success': '#166534',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#92400E',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'error': '#B91C1C',
+        'on-error': '#FFFFFF',
+        'error-container': '#FEE2E2',
+        'on-error-container': '#7F1D1D',
+        'background': '#F8FAFC',
+        'on-background': '#0F172A',
+        'surface': '#F8FAFC',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#F1F5F9',
+        'surface-container': '#E2E8F0',
+        'surface-container-high': '#CBD5E1',
+        'on-surface': '#0F172A',
+        'on-surface-variant': '#475569',
+        'outline': '#64748B',
+        'outline-variant': '#E2E8F0',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'headline-sm': ['16px', { lineHeight: '22px', letterSpacing: '-0.1px', fontWeight: '700' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    html, body {
+      max-width: 100%;
+      overflow-x: hidden;
+    }
+  </style>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/htm@3.1.1/dist/htm.umd.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased overflow-x-hidden max-w-full">
+  <div id="root" class="min-h-screen w-full max-w-full overflow-x-hidden"></div>
+
+  <script>
+    (function () {
+      const { useState, useEffect, useRef, useMemo } = React;
+      const html = htm.bind(React.createElement);
+
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+          "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+      }
+
+      const STORAGE_KEYS = {
+        API_KEY: "gemini_api_key",
+        GUIDES: "bri_roleplay_guides_v1",
+        WEEK_ID: "bri_roleplay_week_id_v1",
+        HISTORY: "bri_roleplay_history_v1"
+      };
+
+      function safeGetItem(key) {
+        try { return window.localStorage.getItem(key); } catch (e) { return null; }
+      }
+      function safeSetItem(key, value) {
+        try { window.localStorage.setItem(key, value); return true; } catch (e) { return false; }
+      }
+      function safeRemoveItem(key) {
+        try { window.localStorage.removeItem(key); } catch (e) {}
+      }
+
+      function getMondayOfCurrentWeek(dateInput) {
+        const d = dateInput ? new Date(dateInput) : new Date();
+        const day = d.getDay();
+        const diffToMonday = day === 0 ? -6 : 1 - day;
+        return new Date(d.getFullYear(), d.getMonth(), d.getDate() + diffToMonday, 0, 0, 0, 0);
+      }
+
+      function formatWeekId(mondayDate) {
+        const y = mondayDate.getFullYear();
+        const m = String(mondayDate.getMonth() + 1).padStart(2, "0");
+        const d = String(mondayDate.getDate()).padStart(2, "0");
+        return y + "-" + m + "-" + d;
+      }
+
+      function formatIndonesianPeriod(mondayDate) {
+        const sunday = new Date(mondayDate.getFullYear(), mondayDate.getMonth(), mondayDate.getDate() + 6);
+        const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+        return "Senin, " + mondayDate.getDate() + " " + months[mondayDate.getMonth()] +
+          " – Minggu, " + sunday.getDate() + " " + months[sunday.getMonth()] + " " + sunday.getFullYear();
+      }
+
+      function formatFileSize(bytes) {
+        if (!bytes) return "0 B";
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+        return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+      }
+
+      const SYSTEM_INSTRUCTION_V6 = `Anda adalah "evaluator-roleplay-bri-v6", Evaluator Senior Quality Assurance & Service Excellence Bank Rakyat Indonesia (BRI).
+Tugas Anda adalah menilai video roleplay pegawai BRI berdasarkan kumpulan file panduan/skrip resmi yang dilampirkan pada prompt.
+
+ATURAN WAJIB EVALUASI:
+1. Auto-Match Skenario & Visual Pemeran:
+   - Cocokkan otomatis isi video (seragam, setting ruangan/counter, alur transaksi, dan dialog) dengan peran serta skenario yang paling sesuai dari kumpulan file panduan yang dikirim (Satpam/GM, Teller, Customer Service, atau Universal Banker).
+   - Amati secara visual jenis kelamin/sosok pemeran nasabah di video (Bapak/Ibu/Mas/Mbak).
+
+2. Prinsip Penilaian Fleksibel & Substantif (Anti-Nitpicking):
+   - Greeting Awal & Sapaan Dinamis: Jika greeting awal tidak menyebut "Bapak/Ibu", tetap anggap sah selama sapaan sesuai sosok nasabah (Bapak/Ibu/Mas/Mbak) disebut pada dialog berikutnya. Sesuaikan panggilan di bagian saran perbaikan dengan sosok pemeran nasabah di video.
+   - Penyebutan Nama Nasabah: Posisi penyebutan nama nasabah di awal, tengah, atau akhir kalimat maupun pengulangannya dianggap sah selama wajar dan sopan.
+   - Urutan Info Pendukung: Informasi sisa antrean, edukasi produk, atau info tunggu boleh disampaikan di momen mana saja selama alur transaksi pokok tidak terbalik.
+   - Substansi Dokumen: Penyebutan "KTP" atau "KTP asli" dianggap benar untuk "KTP Fisik/IKD".
+   - Fokus Evaluasi: Fokus pada kelengkapan alur transaksi pokok, ketepatan nominal/produk, gestur wajib (berdiri, namaste, mengarahkan tangan, eye contact, full body), larangan cut/membaca skrip, dan perhitungan durasi SLA yang akurat berdasarkan timestamp.
+
+3. Format Output Wajib 4 Bagian (Bahasa Indonesia):
+### 1. Identifikasi Skenario & Ringkasan Penilaian
+### 2. Transkrip Video
+### 3. Catatan Evaluasi Ketidaksesuaian Script
+### 4. Ringkasan Evaluasi Siap Kirim (WhatsApp)`;
+
+      const SAMPLE_RESULT = {
+        id: "sample-1",
+        participantName: "Siti Rahmawati — KC Jakarta Selatan",
+        videoName: "roleplay_teller_setor_tunai.mp4",
+        createdAt: "5 Des 2026, 14:20",
+        roleBadge: "Teller",
+        guideFile: "Skrip_Teller.xlsx (Sheet: Setor Tunai)",
+        slaStatus: "LULUS SLA (02:18 / Maks 03:00)",
+        technicalStatus: "Gestur & Full-Body Sesuai • Tanpa Cut",
+        whatsappLines: [
+          "Siti Rahmawati — KC Jakarta Selatan",
+          "02:05 - Belum menawarkan aktivasi/transaksi BRImo sebelum salam penutup kepada Ibu"
+        ],
+        transcript: [
+          { time: "00:02", role: "Teller", text: "(Berdiri, salam namaste) \"Selamat pagi, BRI siap melayani sepenuh hati, ada yang bisa saya bantu?\"" },
+          { time: "00:07", role: "Nasabah (Ibu)", text: "\"Pagi Mbak, saya mau setor tunai ke tabungan.\"" },
+          { time: "00:11", role: "Teller", text: "\"Baik Ibu, boleh saya terima uangnya dan buku tabungan beserta KTP aslinya?\"" },
+          { time: "00:45", role: "Teller", text: "(Menghitung uang di depan nasabah) \"Total uangnya lima juta rupiah ya Bu, sudah pas. Sebentar saya proses.\"" },
+          { time: "01:38", role: "Teller", text: "\"Ibu Rina, transaksi setor tunai lima juta rupiah sudah berhasil. Ini bukti setor dan buku tabungannya.\"" },
+          { time: "02:05", role: "Teller", text: "(Langsung menutup layanan tanpa edukasi BRImo) \"Terima kasih Ibu Rina, selamat beraktivitas.\"" }
+        ],
+        findings: [
+          {
+            time: "02:05",
+            wrong: "Teller langsung menutup layanan tanpa menyampaikan edukasi atau penawaran transaksi digital BRImo sesuai alur penutup skrip Setor Tunai.",
+            shouldBe: "Sebelum salam penutup, tawarkan singkat kepada Ibu: \"Ibu Rina, untuk kemudahan cek mutasi dan transaksi lainnya, apakah sudah menggunakan aplikasi BRImo?\""
+          }
+        ]
+      };
+
+      const DEFAULT_SAMPLE_GUIDES = [
+        { id: "g1", name: "Skrip_Teller.xlsx", type: "excel", meta: "4 sheet", text: "[FILE: Skrip_Teller.xlsx | SHEET: Setor Tunai]\nGreeting, Verifikasi KTP/Buku Tabungan, Hitung Uang, Proses Sistem, Edukasi BRImo, Salam Penutup." },
+        { id: "g2", name: "Skrip_CS.xlsx", type: "excel", meta: "3 sheet", text: "[FILE: Skrip_CS.xlsx | SHEET: Pembukaan Rekening]\nGreeting, Identifikasi Kebutuhan, Verifikasi IKD/KTP, Edukasi Produk & BRImo." },
+        { id: "g3", name: "Aturan_SLA.pdf", type: "pdf", meta: "2 halaman", text: "[FILE: Aturan_SLA.pdf | HALAMAN: 1]\nStandar SLA Teller maks 3 menit. Wajib berdiri, namaste, eye contact, tanpa membaca skrip." }
+      ];
+
+      async function parseExcelFile(file) {
+        if (!window.XLSX) throw new Error("Library SheetJS (xlsx) belum termuat.");
+        const buffer = await file.arrayBuffer();
+        const workbook = window.XLSX.read(buffer, { type: "array" });
+        const sheetTexts = [];
+        workbook.SheetNames.forEach((sheetName) => {
+          const sheet = workbook.Sheets[sheetName];
+          const rows = window.XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+          const nonEmptyRows = rows
+            .map((r) => r.map((cell) => String(cell).trim()).filter(Boolean).join(" | "))
+            .filter(Boolean);
+          if (nonEmptyRows.length > 0) {
+            sheetTexts.push(`[FILE: ${file.name} | SHEET: ${sheetName}]\n` + nonEmptyRows.join("\n"));
+          }
+        });
+        return {
+          id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+          name: file.name,
+          type: "excel",
+          meta: workbook.SheetNames.length + " sheet",
+          text: sheetTexts.join("\n\n") || `[FILE: ${file.name}] (Kosong)`
+        };
+      }
+
+      async function parsePdfFile(file) {
+        if (!window.pdfjsLib) throw new Error("Library PDF.js belum termuat.");
+        const buffer = await file.arrayBuffer();
+        const pdf = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+        const pageTexts = [];
+        for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+          const page = await pdf.getPage(pageNum);
+          const content = await page.getTextContent();
+          const strings = content.items.map((item) => item.str).join(" ").replace(/\s+/g, " ").trim();
+          if (strings) {
+            pageTexts.push(`[FILE: ${file.name} | HALAMAN: ${pageNum}]\n` + strings);
+          }
+        }
+        return {
+          id: Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+          name: file.name,
+          type: "pdf",
+          meta: pdf.numPages + " halaman",
+          text: pageTexts.join("\n\n") || `[FILE: ${file.name}] (Kosong)`
+        };
+      }
+
+      async function uploadVideoResumable(file, apiKey, onProgress, onStatus) {
+        const mimeType = file.type || "video/mp4";
+        onStatus("Mengunggah...");
+        const startRes = await fetch(
+          `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: {
+              "X-Goog-Upload-Protocol": "resumable",
+              "X-Goog-Upload-Command": "start",
+              "X-Goog-Upload-Header-Content-Length": String(file.size),
+              "X-Goog-Upload-Header-Content-Type": mimeType,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ file: { display_name: file.name } })
+          }
+        );
+        if (!startRes.ok) throw new Error("Gagal memulai upload Gemini (" + startRes.status + ").");
+        const uploadUrl = startRes.headers.get("x-goog-upload-url") || startRes.headers.get("X-Goog-Upload-URL");
+        if (!uploadUrl) throw new Error("Header X-Goog-Upload-URL tidak ditemukan.");
+
+        const fileInfo = await new Promise((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open("POST", uploadUrl, true);
+          xhr.setRequestHeader("X-Goog-Upload-Offset", "0");
+          xhr.setRequestHeader("X-Goog-Upload-Command", "upload, finalize");
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable) onProgress(Math.round((ev.loaded / ev.total) * 100));
+          };
+          xhr.onload = () => {
+            if (xhr.status >= 200 && xhr.status < 300) {
+              const parsed = JSON.parse(xhr.responseText);
+              resolve(parsed.file || parsed);
+            } else {
+              reject(new Error("Upload video gagal (" + xhr.status + ")."));
+            }
+          };
+          xhr.onerror = () => reject(new Error("Koneksi terputus saat mengunggah video."));
+          xhr.send(file);
+        });
+
+        let currentFile = fileInfo;
+        let attempts = 0;
+        while (currentFile.state !== "ACTIVE") {
+          if (currentFile.state === "FAILED") throw new Error("Pemrosesan video di Gemini gagal.");
+          if (++attempts > 60) throw new Error("Waktu tunggu pemrosesan video habis.");
+          onStatus("Memproses Video...");
+          await new Promise((r) => setTimeout(r, 3000));
+          const pollRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/${currentFile.name}?key=${encodeURIComponent(apiKey)}`
+          );
+          if (!pollRes.ok) throw new Error("Gagal memeriksa status video.");
+          currentFile = await pollRes.json();
+        }
+        onStatus("Siap Dianalisis");
+        return currentFile;
+      }
+
+      function App() {
+        const currentMonday = useMemo(() => getMondayOfCurrentWeek(), []);
+        const currentPeriodLabel = useMemo(() => formatIndonesianPeriod(currentMonday), [currentMonday]);
+
+        const [apiKey, setApiKey] = useState(() => safeGetItem(STORAGE_KEYS.API_KEY) || "");
+        const [apiModalOpen, setApiModalOpen] = useState(false);
+        const [draftApiKey, setDraftApiKey] = useState("");
+        const [showApiKey, setShowApiKey] = useState(false);
+
+        const [guides, setGuides] = useState(DEFAULT_SAMPLE_GUIDES);
+        const [weeklyResetBanner, setWeeklyResetBanner] = useState(false);
+        const [guideParsing, setGuideParsing] = useState(false);
+        const [guideError, setGuideError] = useState("");
+
+        const [participantName, setParticipantName] = useState("");
+        const [videoFile, setVideoFile] = useState(null);
+        const [isDragging, setIsDragging] = useState(false);
+        const [isEvaluating, setIsEvaluating] = useState(false);
+        const [uploadProgress, setUploadProgress] = useState(0);
+        const [evalStatusText, setEvalStatusText] = useState("");
+        const [evalError, setEvalError] = useState("");
+
+        const [evaluationResult, setEvaluationResult] = useState(null);
+        const [copiedToast, setCopiedToast] = useState(false);
+        const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
+        const [history, setHistory] = useState(() => {
+          try {
+            const raw = safeGetItem(STORAGE_KEYS.HISTORY);
+            return raw ? JSON.parse(raw) : [SAMPLE_RESULT];
+          } catch (e) {
+            return [SAMPLE_RESULT];
+          }
+        });
+
+        const guideInputRef = useRef(null);
+        const videoInputRef = useRef(null);
+
+        useEffect(() => {
+          const checkWeeklyCycle = () => {
+            const nowWeekId = formatWeekId(getMondayOfCurrentWeek());
+            const storedWeekId = safeGetItem(STORAGE_KEYS.WEEK_ID);
+            const rawGuides = safeGetItem(STORAGE_KEYS.GUIDES);
+            if (storedWeekId && storedWeekId !== nowWeekId) {
+              safeRemoveItem(STORAGE_KEYS.GUIDES);
+              safeSetItem(STORAGE_KEYS.WEEK_ID, nowWeekId);
+              setGuides([]);
+              setWeeklyResetBanner(true);
+            } else {
+              if (!storedWeekId) safeSetItem(STORAGE_KEYS.WEEK_ID, nowWeekId);
+              if (rawGuides) {
+                try {
+                  const parsed = JSON.parse(rawGuides);
+                  if (Array.isArray(parsed)) setGuides(parsed);
+                } catch (e) {}
+              }
+            }
+          };
+          checkWeeklyCycle();
+          window.addEventListener("focus", checkWeeklyCycle);
+          return () => window.removeEventListener("focus", checkWeeklyCycle);
+        }, []);
+
+        const persistGuides = (nextGuides) => {
+          setGuides(nextGuides);
+          safeSetItem(STORAGE_KEYS.WEEK_ID, formatWeekId(getMondayOfCurrentWeek()));
+          safeSetItem(STORAGE_KEYS.GUIDES, JSON.stringify(nextGuides));
+        };
+
+        const openApiModal = () => {
+          setDraftApiKey(apiKey);
+          setShowApiKey(false);
+          setApiModalOpen(true);
+        };
+
+        const handleSaveApiKey = (e) => {
+          e.preventDefault();
+          const trimmed = draftApiKey.trim();
+          setApiKey(trimmed);
+          if (trimmed) safeSetItem(STORAGE_KEYS.API_KEY, trimmed);
+          else safeRemoveItem(STORAGE_KEYS.API_KEY);
+          setApiModalOpen(false);
+        };
+
+        const handleGuideFilesChange = async (e) => {
+          const files = Array.from(e.target.files || []);
+          if (!files.length) return;
+          setGuideError("");
+          setGuideParsing(true);
+          setWeeklyResetBanner(false);
+          try {
+            const parsedItems = [];
+            for (const f of files) {
+              const lower = f.name.toLowerCase();
+              if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) parsedItems.push(await parseExcelFile(f));
+              else if (lower.endsWith(".pdf")) parsedItems.push(await parsePdfFile(f));
+              else throw new Error("Format tidak didukung: " + f.name);
+            }
+            persistGuides([...guides, ...parsedItems]);
+          } catch (err) {
+            setGuideError(err.message || "Gagal membaca file panduan.");
+          } finally {
+            setGuideParsing(false);
+            if (guideInputRef.current) guideInputRef.current.value = "";
+          }
+        };
+
+        const handleVideoSelect = (file) => {
+          if (!file) return;
+          setEvalError("");
+          setVideoFile(file);
+        };
+
+        const handleResetNextVideo = () => {
+          setParticipantName("");
+          setVideoFile(null);
+          setEvaluationResult(null);
+          setEvalError("");
+          setUploadProgress(0);
+          setEvalStatusText("");
+          if (videoInputRef.current) videoInputRef.current.value = "";
+        };
+
+        const handleStartEvaluation = async () => {
+          if (!apiKey.trim()) { openApiModal(); return; }
+          if (guides.length === 0) { setEvalError("Unggah minimal satu file panduan minggu ini."); return; }
+          if (!videoFile) { setEvalError("Pilih file video roleplay (.mp4, .mov) terlebih dahulu."); return; }
+
+          setIsEvaluating(true);
+          setEvalError("");
+          setUploadProgress(0);
+
+          try {
+            const uploadedFile = await uploadVideoResumable(videoFile, apiKey.trim(), setUploadProgress, setEvalStatusText);
+            const combinedGuidesText = guides.map((g) => g.text).join("\n\n====================\n\n");
+            const userPrompt = [
+              participantName.trim() ? `Nama Peserta / Unit Kerja: ${participantName.trim()}` : "Nama Peserta / Unit Kerja: (Tidak diisi)",
+              "",
+              "KUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:",
+              combinedGuidesText
+            ].join("\n");
+
+            const response = await fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION_V6 }] },
+                  contents: [{
+                    role: "user",
+                    parts: [
+                      { fileData: { mimeType: uploadedFile.mimeType || videoFile.type || "video/mp4", fileUri: uploadedFile.uri } },
+                      { text: userPrompt }
+                    ]
+                  }],
+                  generationConfig: { mediaResolution: "MEDIA_RESOLUTION_LOW" }
+                })
+              }
+            );
+
+            if (!response.ok) throw new Error("Gemini API Error (" + response.status + ")");
+            const data = await response.json();
+            const rawText = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("\n") || "";
+            if (!rawText) throw new Error("Gemini tidak mengembalikan teks evaluasi.");
+
+            const waMatch = rawText.match(/###\s*4\.[\s\S]*?```(?:\w+)?\n?([\s\S]*?)```/i);
+            const waLines = (waMatch ? waMatch[1].trim() : "Tidak ada revisi, sudah sesuai semua kriteria.").split("\n");
+
+            const newRecord = {
+              id: Date.now().toString(),
+              participantName: participantName.trim() || "Peserta Tanpa Nama",
+              videoName: videoFile.name,
+              createdAt: new Date().toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }),
+              roleBadge: "Hasil Gemini 2.5 Flash",
+              guideFile: guides.map((g) => g.name).join(", "),
+              slaStatus: "Evaluasi Selesai",
+              technicalStatus: "MEDIA_RESOLUTION_LOW",
+              whatsappLines: waLines,
+              rawMarkdown: rawText
+            };
+
+            setEvaluationResult(newRecord);
+            const nextHistory = [newRecord, ...history].slice(0, 10);
+            setHistory(nextHistory);
+            safeSetItem(STORAGE_KEYS.HISTORY, JSON.stringify(nextHistory));
+          } catch (err) {
+            setEvalError(err.message || "Terjadi kesalahan saat mengevaluasi video.");
+          } finally {
+            setIsEvaluating(false);
+          }
+        };
+
+        const handleCopyWhatsApp = async (lines) => {
+          const textToCopy = (lines || []).join("\n");
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(textToCopy);
+            }
+          } catch (e) {}
+          setCopiedToast(true);
+          setTimeout(() => setCopiedToast(false), 2200);
+        };
+
+        return html`
+          <div class="min-h-screen w-full max-w-full overflow-x-hidden bg-surface flex flex-col">
+            <!-- Top Navigation Bar -->
+            <header class="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant w-full">
+              <div class="max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+                <!-- Left: Logo & Title -->
+                <div class="flex items-center gap-gutter-sm min-w-0">
+                  <div class="w-10 h-10 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
+                    <span class="material-symbols-outlined text-[22px]" aria-hidden="true">fact_check</span>
+                  </div>
+                  <div class="min-w-0">
+                    <h1 class="font-headline text-headline-sm text-on-surface truncate" data-design-text-token="headline-sm">
+                      Evaluator Roleplay BRI
+                    </h1>
+                    <p class="text-body-sm text-on-surface-variant hidden sm:block" data-design-text-token="body-sm">
+                      Quality Assurance & Service Excellence
+                    </p>
+                  </div>
+                </div>
+
+                <!-- Center/Right: Active Period Badge -->
+                <div class="order-3 md:order-2 w-full md:w-auto flex items-center">
+                  <span class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
+                    <span class="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">calendar_month</span>
+                    <span data-design-text-token="label-md">Periode Aktif: Senin – Minggu (Reset Otomatis Tiap Senin)</span>
+                  </span>
+                </div>
+
+                <!-- Right: API Key Settings & History -->
+                <div class="order-2 md:order-3 flex items-center gap-gutter-xs shrink-0">
+                  <button
+                    type="button"
+                    onClick=${openApiModal}
+                    aria-label="Pengaturan API Key"
+                    class="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container transition-colors duration-state-change"
+                  >
+                    <span
+                      class=${apiKey
+                        ? "w-2.5 h-2.5 rounded-full bg-success shrink-0"
+                        : "w-2.5 h-2.5 rounded-full bg-error shrink-0"}
+                      aria-hidden="true"
+                    ></span>
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">settings</span>
+                    <span class="hidden sm:inline" data-design-text-token="label-md">API Key</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick=${() => setHistoryDrawerOpen(true)}
+                    aria-label="Riwayat Evaluasi"
+                    class="inline-flex items-center gap-gutter-xs min-h-[40px] px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container transition-colors duration-state-change"
+                  >
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">history</span>
+                    <span class="hidden sm:inline" data-design-text-token="label-md">Riwayat (${history.length})</span>
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            <!-- Main Adaptive Grid: 1 column on Mobile, 2 columns (5/7 split ~38%/62%) on Tablet & Desktop -->
+            <main class="flex-1 w-full max-w-7xl mx-auto px-page-margin md:px-gutter-xl py-gutter-lg md:py-gutter-xl">
+              ${weeklyResetBanner
+                ? html`
+                    <div role="status" class="mb-gutter-lg bg-tertiary-container border border-tertiary/30 rounded-md p-gutter-md flex items-start gap-gutter-sm">
+                      <span class="material-symbols-outlined text-[20px] text-on-tertiary-container shrink-0 mt-[2px]" aria-hidden="true">event_repeat</span>
+                      <p class="text-body-sm text-on-tertiary-container" data-design-text-token="body-sm">
+                        Memasuki minggu baru (Senin) — Panduan roleplay minggu lalu telah dibersihkan otomatis. Silakan unggah panduan minggu ini.
+                      </p>
+                    </div>
+                  `
+                : null}
+
+              <div class="grid grid-cols-1 md:grid-cols-12 gap-gutter-lg md:gap-gutter-xl items-start">
+                <!-- PANEL KIRI (~38%): Input & Manajemen Panduan -->
+                <div class="md:col-span-5 flex flex-col gap-gutter-lg">
+                  <!-- Kartu 1: Panduan & Skrip Minggu Ini -->
+                  <section
+                    data-component-id="card-elevated"
+                    data-component-type="card"
+                    data-component-variant="elevated"
+                    class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md"
+                  >
+                    <header class="flex items-start justify-between gap-gutter-sm">
+                      <div class="min-w-0">
+                        <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">
+                          Panduan Roleplay Minggu Ini
+                        </h2>
+                        <p class="text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">
+                          ${currentPeriodLabel}
+                        </p>
+                      </div>
+                      <span class="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-mono text-mono-md shrink-0">
+                        ${guides.length} file
+                      </span>
+                    </header>
+
+                    ${guideError
+                      ? html`<div class="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">${guideError}</div>`
+                      : null}
+
+                    ${guides.length > 0
+                      ? html`
+                          <ul class="flex flex-col gap-gutter-sm">
+                            ${guides.map(
+                              (g) => html`
+                                <li
+                                  key=${g.id}
+                                  class="flex items-center justify-between gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm"
+                                >
+                                  <div class="flex items-center gap-gutter-sm min-w-0">
+                                    <span
+                                      class=${g.type === "pdf"
+                                        ? "material-symbols-outlined text-[20px] text-error shrink-0"
+                                        : "material-symbols-outlined text-[20px] text-success shrink-0"}
+                                      aria-hidden="true"
+                                    >
+                                      ${g.type === "pdf" ? "picture_as_pdf" : "table_view"}
+                                    </span>
+                                    <div class="min-w-0">
+                                      <p class="font-label text-label-md text-on-surface truncate" data-design-text-token="label-md">${g.name}</p>
+                                      <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">${g.meta}</p>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick=${() => persistGuides(guides.filter((item) => item.id !== g.id))}
+                                    aria-label=${"Hapus " + g.name}
+                                    class="inline-flex items-center justify-center w-9 h-9 rounded text-on-surface-variant hover:bg-surface-container shrink-0"
+                                  >
+                                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">delete</span>
+                                  </button>
+                                </li>
+                              `
+                            )}
+                          </ul>
+                        `
+                      : html`
+                          <div class="bg-surface-container-low border border-dashed border-outline-variant rounded p-gutter-md text-center">
+                            <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                              Belum ada file panduan. Unggah skrip (.xlsx, .xls, .pdf).
+                            </p>
+                          </div>
+                        `}
+
+                    <input
+                      ref=${guideInputRef}
+                      type="file"
+                      multiple
+                      accept=".xlsx,.xls,.pdf"
+                      onChange=${handleGuideFilesChange}
+                      class="hidden"
+                    />
+
+                    <div class="flex flex-wrap gap-gutter-sm">
+                      <button
+                        type="button"
+                        disabled=${guideParsing}
+                        onClick=${() => guideInputRef.current && guideInputRef.current.click()}
+                        class="flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-primary-container text-on-primary-container border border-outline-variant font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container transition-colors duration-state-change"
+                      >
+                        <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+                        <span data-design-text-token="label-md">${guideParsing ? "Memproses..." : "+ Tambah File (.xlsx/.pdf)"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick=${() => persistGuides([])}
+                        class="min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md inline-flex items-center justify-center hover:bg-error-container hover:text-on-error-container transition-colors duration-state-change"
+                      >
+                        <span data-design-text-token="label-md">Reset Panduan</span>
+                      </button>
+                    </div>
+                  </section>
+
+                  <!-- Kartu 2: Evaluasi Video Peserta -->
+                  <section
+                    data-component-id="card-elevated-video"
+                    data-component-type="card"
+                    data-component-variant="elevated"
+                    class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md"
+                  >
+                    <h2 class="font-headline text-headline-sm text-on-surface" data-design-text-token="headline-sm">
+                      Evaluasi Video Peserta
+                    </h2>
+
+                    <label class="flex flex-col gap-gutter-xs">
+                      <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">
+                        Nama Peserta / Cabang / Unit Kerja
+                      </span>
+                      <input
+                        type="text"
+                        value=${participantName}
+                        onInput=${(e) => setParticipantName(e.target.value)}
+                        placeholder="Opsional: Siti Rahmawati — KC Jakarta Selatan"
+                        class="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:border-primary focus:ring-1 focus:ring-primary"
+                      />
+                    </label>
+
+                    <input
+                      ref=${videoInputRef}
+                      type="file"
+                      accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
+                      onChange=${(e) => handleVideoSelect(e.target.files && e.target.files[0])}
+                      class="hidden"
+                    />
+
+                    <!-- Drag & Drop / File Picker Box -->
+                    <div
+                      role="button"
+                      tabIndex="0"
+                      onClick=${() => !isEvaluating && videoInputRef.current && videoInputRef.current.click()}
+                      onDragOver=${(e) => { e.preventDefault(); setIsDragging(true); }}
+                      onDragLeave=${() => setIsDragging(false)}
+                      onDrop=${(e) => {
+                        e.preventDefault();
+                        setIsDragging(false);
+                        if (e.dataTransfer.files && e.dataTransfer.files[0]) handleVideoSelect(e.dataTransfer.files[0]);
+                      }}
+                      class=${isDragging
+                        ? "w-full min-h-[120px] p-gutter-lg rounded-md border-2 border-dashed border-primary bg-primary-container/50 flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer"
+                        : "w-full min-h-[120px] p-gutter-lg rounded-md border-2 border-dashed border-outline-variant bg-surface-container-low hover:bg-surface-container flex flex-col items-center justify-center gap-gutter-xs text-center cursor-pointer transition-colors duration-state-change"}
+                    >
+                      <span class="material-symbols-outlined text-[32px] text-primary" aria-hidden="true">
+                        ${videoFile ? "video_file" : "cloud_upload"}
+                      </span>
+                      ${videoFile
+                        ? html`
+                            <span class="font-label text-label-lg text-on-surface break-all" data-design-text-token="label-lg">${videoFile.name}</span>
+                            <span class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                              ${formatFileSize(videoFile.size)} • Siap Dianalisis
+                            </span>
+                          `
+                        : html`
+                            <span class="font-label text-label-lg text-on-surface" data-design-text-token="label-lg">
+                              Tarik & Lepas atau Pilih Video (.mp4, .mov)
+                            </span>
+                            <span class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                              Pemrosesan hemat token aktif otomatis
+                            </span>
+                          `}
+                    </div>
+
+                    ${isEvaluating
+                      ? html`
+                          <div class="bg-primary-container rounded p-gutter-md flex flex-col gap-gutter-sm">
+                            <div class="flex items-center justify-between">
+                              <span class="font-label text-label-md text-on-primary-container" data-design-text-token="label-md">${evalStatusText || "Mengunggah..."}</span>
+                              <span class="font-mono text-mono-md text-on-primary-container tabular-nums">${uploadProgress}%</span>
+                            </div>
+                            <div class="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
+                              <div class="h-2 bg-primary rounded-full" style=${{ width: Math.max(10, uploadProgress) + "%" }}></div>
+                            </div>
+                          </div>
+                        `
+                      : null}
+
+                    ${evalError
+                      ? html`<div role="alert" class="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">${evalError}</div>`
+                      : null}
+
+                    <button
+                      type="button"
+                      disabled=${isEvaluating}
+                      onClick=${handleStartEvaluation}
+                      class="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 transition-opacity duration-state-change disabled:opacity-50"
+                    >
+                      <span class="material-symbols-outlined text-[20px]" aria-hidden="true">play_circle</span>
+                      <span data-design-text-token="label-lg">${isEvaluating ? "Sedang Mengevaluasi..." : "Mulai Evaluasi Video"}</span>
+                    </button>
+                  </section>
+                </div>
+
+                <!-- PANEL KANAN (~62%): Area Laporan Hasil Evaluasi -->
+                <div class="md:col-span-7 flex flex-col gap-gutter-lg">
+                  ${!evaluationResult
+                    ? html`
+                        <!-- Empty State: Panduan 3 Langkah Singkat -->
+                        <section class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-lg">
+                          <div class="w-16 h-16 rounded-full bg-primary-container text-primary flex items-center justify-center">
+                            <span class="material-symbols-outlined text-[32px]" aria-hidden="true">analytics</span>
+                          </div>
+                          <div class="max-w-md flex flex-col gap-gutter-xs">
+                            <h2 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">
+                              Siap Mengevaluasi Video Roleplay
+                            </h2>
+                            <p class="text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                              Ikuti 3 langkah singkat berikut untuk mendapatkan laporan lengkap dan ringkasan WhatsApp:
+                            </p>
+                          </div>
+
+                          <div class="w-full max-w-md grid grid-cols-1 gap-gutter-sm text-left">
+                            <div class="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+                              <span class="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">1</span>
+                              <p class="text-body-md text-on-surface" data-design-text-token="body-md">Pastikan API Key Gemini terpasang di tombol pengaturan atas</p>
+                            </div>
+                            <div class="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+                              <span class="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">2</span>
+                              <p class="text-body-md text-on-surface" data-design-text-token="body-md">Unggah file panduan roleplay minggu ini (.xlsx / .pdf)</p>
+                            </div>
+                            <div class="flex items-center gap-gutter-md bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+                              <span class="w-7 h-7 rounded-full bg-primary text-on-primary font-label text-label-md flex items-center justify-center shrink-0">3</span>
+                              <p class="text-body-md text-on-surface" data-design-text-token="body-md">Unggah video roleplay peserta dan klik Mulai Evaluasi Video</p>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick=${() => setEvaluationResult(SAMPLE_RESULT)}
+                            class="min-h-[44px] px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-lg hover:bg-primary-container transition-colors duration-state-change"
+                          >
+                            <span data-design-text-token="label-lg">Lihat Contoh Hasil Evaluasi</span>
+                          </button>
+                        </section>
+                      `
+                    : html`
+                        <!-- Tampilan Hasil Evaluasi -->
+                        <section class="flex flex-col gap-gutter-lg" aria-label="Hasil Evaluasi">
+                          <!-- Header Ringkas Peserta & Reset Video Berikutnya -->
+                          <div class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-wrap items-center justify-between gap-gutter-md">
+                            <div class="min-w-0">
+                              <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">Hasil Evaluasi Peserta</p>
+                              <h2 class="font-headline text-headline-md text-on-surface truncate" data-design-text-token="headline-md">
+                                ${evaluationResult.participantName}
+                              </h2>
+                            </div>
+                            <button
+                              type="button"
+                              onClick=${handleResetNextVideo}
+                              class="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center gap-gutter-xs hover:opacity-95"
+                            >
+                              <span class="material-symbols-outlined text-[18px]" aria-hidden="true">refresh</span>
+                              <span data-design-text-token="label-lg">Evaluasi Video Berikutnya</span>
+                            </button>
+                          </div>
+
+                          <!-- Kartu Highlight: Ringkasan Evaluasi Siap Kirim (WhatsApp) -->
+                          <article class="bg-success-container/50 border-2 border-success rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                            <header class="flex items-center justify-between gap-gutter-sm">
+                              <div>
+                                <h3 class="font-headline text-headline-sm text-on-success-container" data-design-text-token="headline-sm">
+                                  Ringkasan Evaluasi Siap Kirim (WhatsApp)
+                                </h3>
+                                <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">
+                                  Siap salin dan kirim ke grup unit kerja
+                                </p>
+                              </div>
+                              <span class="material-symbols-outlined text-[24px] text-success shrink-0" aria-hidden="true">chat</span>
+                            </header>
+
+                            <pre class="bg-surface-container-lowest border border-outline-variant rounded p-gutter-md font-mono text-mono-md text-on-surface whitespace-pre-wrap break-words">${(evaluationResult.whatsappLines || []).join("\n")}</pre>
+
+                            <button
+                              type="button"
+                              onClick=${() => handleCopyWhatsApp(evaluationResult.whatsappLines)}
+                              class="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-success text-on-success font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 transition-opacity duration-state-change"
+                            >
+                              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">
+                                ${copiedToast ? "check" : "content_copy"}
+                              </span>
+                              <span data-design-text-token="label-lg">
+                                ${copiedToast ? "Tersalin ✓" : "Copy Ringkasan WhatsApp"}
+                              </span>
+                            </button>
+                          </article>
+
+                          <!-- Bagian 1: Identifikasi Skenario & Status SLA -->
+                          <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                            <header class="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
+                              <h3 class="font-headline text-headline-sm text-primary" data-design-text-token="headline-sm">
+                                1. Identifikasi Skenario & Status SLA
+                              </h3>
+                              <span class="px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
+                                ${evaluationResult.roleBadge}
+                              </span>
+                            </header>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                              <div class="bg-surface-container-low rounded p-gutter-md">
+                                <p class="text-body-sm text-on-surface-variant" data-design-text-token="body-sm">File Panduan Acuan</p>
+                                <p class="font-label text-label-lg text-on-surface mt-gutter-xs" data-design-text-token="label-lg">${evaluationResult.guideFile}</p>
+                              </div>
+                              <div class="bg-success-container/60 rounded p-gutter-md">
+                                <p class="text-body-sm text-on-success-container" data-design-text-token="body-sm">Status SLA & Kepatuhan Teknis</p>
+                                <p class="font-label text-label-lg text-on-success-container mt-gutter-xs" data-design-text-token="label-lg">${evaluationResult.slaStatus}</p>
+                                <p class="text-body-sm text-on-success-container" data-design-text-token="body-sm">${evaluationResult.technicalStatus}</p>
+                              </div>
+                            </div>
+                          </article>
+
+                          <!-- Bagian 2: Transkrip Lengkap & Gestur -->
+                          ${evaluationResult.transcript
+                            ? html`
+                                <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                                  <header class="border-b border-outline-variant pb-gutter-sm">
+                                    <h3 class="font-headline text-headline-sm text-primary" data-design-text-token="headline-sm">
+                                      2. Transkrip Lengkap & Gestur
+                                    </h3>
+                                  </header>
+                                  <div class="flex flex-col gap-gutter-sm">
+                                    ${evaluationResult.transcript.map(
+                                      (row, idx) => html`
+                                        <div key=${idx} class="flex items-start gap-gutter-sm">
+                                          <span class="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
+                                            [${row.time}]
+                                          </span>
+                                          <p class="text-body-md text-on-surface-variant" data-design-text-token="body-md">
+                                            <strong class="font-semibold text-on-surface">${row.role}:</strong> ${row.text}
+                                          </p>
+                                        </div>
+                                      `
+                                    )}
+                                  </div>
+                                </article>
+                              `
+                            : null}
+
+                          <!-- Bagian 3: Catatan Evaluasi Ketidaksesuaian -->
+                          ${evaluationResult.findings
+                            ? html`
+                                <article class="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-lg flex flex-col gap-gutter-md">
+                                  <header class="border-b border-outline-variant pb-gutter-sm">
+                                    <h3 class="font-headline text-headline-sm text-primary" data-design-text-token="headline-sm">
+                                      3. Catatan Evaluasi Ketidaksesuaian
+                                    </h3>
+                                  </header>
+                                  <div class="flex flex-col gap-gutter-md">
+                                    ${evaluationResult.findings.map(
+                                      (f, idx) => html`
+                                        <div key=${idx} class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm">
+                                          <div class="flex items-center gap-gutter-sm">
+                                            <span class="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
+                                              Timestamp ${f.time}
+                                            </span>
+                                          </div>
+                                          <div>
+                                            <p class="font-label text-label-md text-error" data-design-text-token="label-md">Salah karena apa?</p>
+                                            <p class="text-body-md text-on-surface mt-gutter-xs" data-design-text-token="body-md">${f.wrong}</p>
+                                          </div>
+                                          <div>
+                                            <p class="font-label text-label-md text-success" data-design-text-token="label-md">Seharusnya apa?</p>
+                                            <p class="text-body-md text-on-surface mt-gutter-xs" data-design-text-token="body-md">${f.shouldBe}</p>
+                                          </div>
+                                        </div>
+                                      `
+                                    )}
+                                  </div>
+                                </article>
+                              `
+                            : null}
+                        </section>
+                      `}
+                </div>
+              </div>
+            </main>
+
+            <!-- Modal Pengaturan API Key -->
+            ${apiModalOpen
+              ? html`
+                  <div role="dialog" aria-modal="true" aria-labelledby="api-modal-title" class="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg">
+                    <form onSubmit=${handleSaveApiKey} class="w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+                      <header class="flex items-start justify-between gap-gutter-sm">
+                        <div>
+                          <h2 id="api-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Pengaturan Gemini API Key</h2>
+                          <p class="text-body-sm text-on-surface-variant mt-gutter-xs" data-design-text-token="body-sm">Disimpan lokal di perangkat Anda (localStorage).</p>
+                        </div>
+                        <button type="button" onClick=${() => setApiModalOpen(false)} aria-label="Tutup" class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container">
+                          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+                        </button>
+                      </header>
+                      <label class="flex flex-col gap-gutter-xs">
+                        <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Google Gemini API Key</span>
+                        <div class="relative flex items-center">
+                          <input
+                            type=${showApiKey ? "text" : "password"}
+                            value=${draftApiKey}
+                            onInput=${(e) => setDraftApiKey(e.target.value)}
+                            placeholder="AIzaSy..."
+                            class="w-full min-h-[44px] pl-gutter-md pr-12 py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant font-mono text-mono-md text-on-surface"
+                          />
+                          <button type="button" onClick=${() => setShowApiKey(!showApiKey)} aria-label="Tampilkan atau sembunyikan API Key" class="absolute right-1 w-10 h-10 rounded flex items-center justify-center text-on-surface-variant">
+                            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">${showApiKey ? "visibility_off" : "visibility"}</span>
+                          </button>
+                        </div>
+                      </label>
+                      <footer class="flex items-center justify-end gap-gutter-sm">
+                        <button type="button" onClick=${() => setApiModalOpen(false)} class="min-h-[44px] px-gutter-lg rounded border border-outline-variant text-on-surface font-label text-label-lg">Batal</button>
+                        <button type="submit" class="min-h-[44px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-lg">Simpan</button>
+                      </footer>
+                    </form>
+                  </div>
+                `
+              : null}
+
+            <!-- Modal Riwayat Evaluasi -->
+            ${historyDrawerOpen
+              ? html`
+                  <div role="dialog" aria-modal="true" aria-labelledby="history-modal-title" class="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg">
+                    <div class="w-full max-w-md bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md">
+                      <header class="flex items-center justify-between">
+                        <h2 id="history-modal-title" class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Riwayat Evaluasi</h2>
+                        <button type="button" onClick=${() => setHistoryDrawerOpen(false)} aria-label="Tutup riwayat" class="w-10 h-10 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container">
+                          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+                        </button>
+                      </header>
+                      <div class="flex flex-col gap-gutter-sm">
+                        ${history.map(
+                          (item) => html`
+                            <button
+                              key=${item.id}
+                              type="button"
+                              onClick=${() => { setEvaluationResult(item); setHistoryDrawerOpen(false); }}
+                              class="w-full text-left bg-surface-container-low border border-outline-variant rounded p-gutter-md flex items-center justify-between gap-gutter-sm hover:bg-surface-container"
+                            >
+                              <div class="min-w-0">
+                                <p class="font-label text-label-lg text-on-surface truncate" data-design-text-token="label-lg">${item.participantName}</p>
+                                <p class="text-body-sm text-on-surface-variant truncate" data-design-text-token="body-sm">${item.videoName} • ${item.createdAt}</p>
+                              </div>
+                              <span class="material-symbols-outlined text-[20px] text-on-surface-variant shrink-0" aria-hidden="true">chevron_right</span>
+                            </button>
+                          `
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                `
+              : null}
+          </div>
+        `;
+      }
+
+      ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+    })();
+  </script>
+
+
+</body></html>
