@@ -43,10 +43,45 @@ export interface EvaluationRecord {
 export const STORAGE_KEYS = {
   API_KEY: 'bri_eval_gemini_key',
   LEGACY_API_KEY: 'gemini_api_key',
+  MODEL_ID: 'bri_eval_gemini_model',
   GUIDES: 'bri_roleplay_guides_v1',
   WEEK_ID: 'bri_roleplay_week_id_v1',
   HISTORY: 'bri_roleplay_history_v1',
 } as const;
+
+export interface GeminiModelOption {
+  id: string;
+  label: string;
+  badge: string;
+  pros: string;
+  cons: string;
+}
+
+export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
+  {
+    id: 'gemini-4-hydrogen',
+    label: 'Gemini 4 Hydrogen (Maks. Gratis)',
+    badge: 'Rekomendasi',
+    pros: 'Paling cerdas & akurat membaca detail gestur, alur skrip, serta ketepatan SLA (1M konteks, tetap Free Tier).',
+    cons: 'Limit request gratis (RPM/RPD) lebih ketat & waktu proses sedikit lebih lama dibanding seri Flash.',
+  },
+  {
+    id: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash',
+    badge: 'Seimbang',
+    pros: 'Respon cepat dan kuota gratis harian lebih lega untuk mengevaluasi banyak video berturut-turut.',
+    cons: 'Ketelitian terhadap gestur halus atau dialog panjang sedikit di bawah Gemini 4 Hydrogen.',
+  },
+  {
+    id: 'gemini-3.5-flash-lite',
+    label: 'Gemini 3.5 Flash Lite',
+    badge: 'Tercepat',
+    pros: 'Paling cepat dan paling irit kuota gratis saat menilai video singkat atau saat traffic tinggi.',
+    cons: 'Analisis lebih ringkas; berisiko melewatkan detail kecil pada skrip atau gestur yang kompleks.',
+  },
+];
+
+export const DEFAULT_GEMINI_MODEL = FREE_GEMINI_MODELS[0].id;
 
 const IDB_NAME = 'bri_roleplay_evaluator_db';
 const IDB_STORE = 'weekly_guides';

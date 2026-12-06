@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   cleanWhatsAppText,
   clearGuidesFromStorage,
+  DEFAULT_GEMINI_MODEL,
   EvaluationRecord,
   formatFileSize,
   formatIndonesianPeriod,
   formatWeekId,
+  FREE_GEMINI_MODELS,
   getInitialApiKey,
   getMondayOfCurrentWeek,
   GuideItem,
@@ -29,6 +31,14 @@ export default function App() {
   const currentPeriodLabel = useMemo(() => formatIndonesianPeriod(currentMonday), [currentMonday]);
 
   const [apiKey, setApiKey] = useState<string>(() => getInitialApiKey());
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    const saved = safeGetItem(STORAGE_KEYS.MODEL_ID);
+    return FREE_GEMINI_MODELS.some((m) => m.id === saved) ? (saved as string) : DEFAULT_GEMINI_MODEL;
+  });
+  const activeModelInfo = useMemo(
+    () => FREE_GEMINI_MODELS.find((m) => m.id === selectedModel) || FREE_GEMINI_MODELS[0],
+    [selectedModel]
+  );
   const [apiModalOpen, setApiModalOpen] = useState(false);
   const [draftApiKey, setDraftApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
@@ -243,9 +253,9 @@ export default function App() {
       ].join('\n');
 
       const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          apiKey.trim()
-        )}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+          selectedModel
+        )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -540,6 +550,43 @@ export default function App() {
                   className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                 />
               </label>
+
+              {/* Pilihan Model Gemini Free Tier (Maks. Hydrogen) */}
+              <div className="flex flex-col gap-gutter-xs">
+                <div className="flex items-center justify-between gap-gutter-xs">
+                  <label htmlFor="gemini-model-select" className="font-label text-label-md text-on-surface">
+                    Model AI Evaluator (Free Tier)
+                  </label>
+                  <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                    {activeModelInfo.badge}
+                  </span>
+                </div>
+                <select
+                  id="gemini-model-select"
+                  value={selectedModel}
+                  disabled={isEvaluating}
+                  onChange={(e) => {
+                    const nextModel = e.target.value;
+                    setSelectedModel(nextModel);
+                    safeSetItem(STORAGE_KEYS.MODEL_ID, nextModel);
+                  }}
+                  className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+                >
+                  {FREE_GEMINI_MODELS.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-sm text-body-sm flex flex-col gap-1">
+                  <p className="text-on-success-container">
+                    <strong className="font-semibold">Keuntungan:</strong> {activeModelInfo.pros}
+                  </p>
+                  <p className="text-on-warning-container">
+                    <strong className="font-semibold">Risiko:</strong> {activeModelInfo.cons}
+                  </p>
+                </div>
+              </div>
 
               <input
                 ref={videoInputRef}
