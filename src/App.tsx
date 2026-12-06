@@ -91,7 +91,6 @@ export default function App() {
   const [isGuideDragging, setIsGuideDragging] = useState(false);
   const [guideError, setGuideError] = useState('');
 
-  const [participantName, setParticipantName] = useState('');
   const [videoQueue, setVideoQueue] = useState<VideoQueueItem[]>([]);
   const [queueWarning, setQueueWarning] = useState('');
   const [isDragging, setIsDragging] = useState(false);
@@ -386,7 +385,6 @@ export default function App() {
 
   const handleResetNextVideo = () => {
     if (isEvaluating) return;
-    setParticipantName('');
     setVideoQueue([]);
     setQueueWarning('');
     setStandaloneResult(null);
@@ -484,14 +482,10 @@ export default function App() {
             progress: 100,
           });
 
-          const displayParticipant = participantName.trim()
-            ? snapshot.length > 1
-              ? `${participantName.trim()} (Video ${idx + 1})`
-              : participantName.trim()
-            : `Peserta Video ${idx + 1} — ${item.name.replace(/\.[^.]+$/, '')}`;
+          const displayParticipant = `Video ${idx + 1} — ${item.name.replace(/\.[^.]+$/, '')}`;
 
           const userPrompt = [
-            `Nama Peserta / Unit Kerja: ${displayParticipant}`,
+            `File Video: ${item.name}`,
             '',
             'KUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:',
             combinedGuidesText,
@@ -1333,20 +1327,6 @@ export default function App() {
                       {videoQueue.length}/{MAX_QUEUE_VIDEOS} video
                     </span>
                   </div>
-
-                  <label className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-md text-on-surface">
-                      Nama Peserta / Cabang / Unit Kerja
-                    </span>
-                    <input
-                      type="text"
-                      value={participantName}
-                      disabled={isEvaluating}
-                      onChange={(e) => setParticipantName(e.target.value)}
-                      placeholder="Opsional: Siti Rahmawati — KC Jakarta Selatan"
-                      className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
-                    />
-                  </label>
 
                   {/* Pilihan Model AI Penilai (Default: Auto) */}
                   <div className="flex flex-col gap-gutter-xs">
