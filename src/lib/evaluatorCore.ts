@@ -239,6 +239,7 @@ export function resolveInitialModel(selectedModel: string, durationSeconds: numb
   if (selectedModel !== 'auto') return selectedModel;
   if (durationSeconds === null) return 'gemini-4-hydrogen';
   if (durationSeconds < 120) return 'gemini-3.1-flash-lite';
+  if (durationSeconds >= 420) return 'gemini-4-hydrogen-fast';
   return 'gemini-4-hydrogen';
 }
 

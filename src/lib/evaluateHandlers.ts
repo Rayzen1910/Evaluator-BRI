@@ -365,8 +365,9 @@ export async function handleUploadInit(req: Request): Promise<Response> {
 
     const uploadToken = await signUploadToken(uploadUrl, apiKey);
     return jsonResponse({
+      uploadUrl,
       uploadToken,
-      chunkSize: STATELESS_CHUNK_BYTES,
+      chunkSize: 8 * 1024 * 1024, // 8 MiB: kelipatan persis 8388608 byte chunk granularity Google
       mimeType,
     });
   } catch (err) {
@@ -581,9 +582,11 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
     : SYSTEM_INSTRUCTION_V6;
 
   let effectivePrompt =
-    durationSeconds && durationSeconds >= 180
-      ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 25 baris momen utama secara merata agar seluruh JSON selesai utuh.]`
-      : userPrompt;
+    durationSeconds && durationSeconds >= 480
+      ? `${userPrompt}\n\n[CATATAN VIDEO SANGAT PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 20 baris momen paling penting secara merata dari awal sampai akhir agar seluruh JSON selesai cepat dan utuh tanpa terpotong.]`
+      : durationSeconds && durationSeconds >= 180
+        ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 25 baris momen utama secara merata agar seluruh JSON selesai utuh.]`
+        : userPrompt;
 
   if (compactRetry) {
     effectivePrompt = `${effectivePrompt}\n\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin saja dan "fullReport" ringkas maksimal 3 paragraf agar JSON tidak terpotong.]`;

@@ -336,17 +336,22 @@ async function uploadResumableToGemini(params: {
   });
 
   const initData = (await initRes.json().catch(() => ({}))) as {
+    uploadUrl?: string;
     uploadToken?: string;
     chunkSize?: number;
     mimeType?: string;
     error?: string;
   };
-  if (!initRes.ok || !initData.uploadToken) {
+  if (!initRes.ok || (!initData.uploadUrl && !initData.uploadToken)) {
     throw new Error(initData.error || `Gagal menyiapkan unggah bertahap (${initRes.status}).`);
   }
 
-  const uploadToken = initData.uploadToken;
-  const chunkSize = initData.chunkSize || 2 * 1024 * 1024;
+  const directUploadUrl = initData.uploadUrl;
+  const uploadToken = initData.uploadToken || '';
+  // Google Resumable Upload mewajibkan kelipatan persis 8 MiB (8.388.608 byte) untuk potongan non-final.
+  const chunkSize = directUploadUrl
+    ? 8 * 1024 * 1024
+    : initData.chunkSize || 2 * 1024 * 1024;
   const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
 
   let uploadedFile: UploadedGeminiFile | null = null;
@@ -370,49 +375,93 @@ async function uploadResumableToGemini(params: {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       try {
-        const chunkRes = await fetch('/api/evaluate/upload-chunk', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'X-Upload-Token': uploadToken,
-            'X-Upload-Offset': String(start),
-            'X-Upload-Final': isFinal ? '1' : '0',
-            ...getApiKeyHeaders(),
-          },
-          body: chunkBlob,
-          signal,
-        });
+        if (directUploadUrl) {
+          const uploadCommand = isFinal ? 'upload, finalize' : 'upload';
+          const directRes = await fetch(directUploadUrl, {
+            method: 'POST',
+            headers: {
+              'X-Goog-Upload-Command': uploadCommand,
+              'X-Goog-Upload-Offset': String(start),
+              'Content-Type': 'application/octet-stream',
+            },
+            body: chunkBlob,
+            signal,
+          });
 
-        const chunkData = (await chunkRes.json().catch(() => ({}))) as {
-          ok?: boolean;
-          file?: UploadedGeminiFile;
-          error?: string;
-        };
-
-        if (chunkRes.ok && chunkData.ok) {
-          if (isFinal) {
-            if (!chunkData.file?.name) {
-              throw new Error('Server tidak mengembalikan metadata file video Gemini.');
+          if (directRes.ok) {
+            if (isFinal) {
+              const payload = (await directRes.json().catch(() => ({}))) as {
+                file?: UploadedGeminiFile;
+              };
+              if (!payload.file?.name) {
+                throw new Error('Server Gemini tidak mengembalikan metadata file video.');
+              }
+              uploadedFile = {
+                ...payload.file,
+                mimeType: payload.file.mimeType || initData.mimeType || file.type || 'video/mp4',
+              };
             }
-            uploadedFile = {
-              ...chunkData.file,
-              mimeType: chunkData.file.mimeType || initData.mimeType || file.type || 'video/mp4',
-            };
+            chunkOk = true;
+            break;
           }
-          chunkOk = true;
-          break;
-        }
 
-        lastErr = new Error(
-          chunkData.error || `Gagal unggah bagian ${index + 1} (${chunkRes.status}).`
-        );
-        if (
-          chunkRes.status >= 400 &&
-          chunkRes.status < 500 &&
-          chunkRes.status !== 408 &&
-          chunkRes.status !== 429
-        ) {
-          break;
+          const errText = await directRes.text().catch(() => '');
+          lastErr = new Error(
+            `Gagal mengirim potongan video ke Gemini (${directRes.status}): ${errText.slice(0, 140)}`
+          );
+          if (
+            directRes.status >= 400 &&
+            directRes.status < 500 &&
+            directRes.status !== 408 &&
+            directRes.status !== 429
+          ) {
+            break;
+          }
+        } else {
+          const chunkRes = await fetch('/api/evaluate/upload-chunk', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              'X-Upload-Token': uploadToken,
+              'X-Upload-Offset': String(start),
+              'X-Upload-Final': isFinal ? '1' : '0',
+              ...getApiKeyHeaders(),
+            },
+            body: chunkBlob,
+            signal,
+          });
+
+          const chunkData = (await chunkRes.json().catch(() => ({}))) as {
+            ok?: boolean;
+            file?: UploadedGeminiFile;
+            error?: string;
+          };
+
+          if (chunkRes.ok && chunkData.ok) {
+            if (isFinal) {
+              if (!chunkData.file?.name) {
+                throw new Error('Server tidak mengembalikan metadata file video Gemini.');
+              }
+              uploadedFile = {
+                ...chunkData.file,
+                mimeType: chunkData.file.mimeType || initData.mimeType || file.type || 'video/mp4',
+              };
+            }
+            chunkOk = true;
+            break;
+          }
+
+          lastErr = new Error(
+            chunkData.error || `Gagal unggah bagian ${index + 1} (${chunkRes.status}).`
+          );
+          if (
+            chunkRes.status >= 400 &&
+            chunkRes.status < 500 &&
+            chunkRes.status !== 408 &&
+            chunkRes.status !== 429
+          ) {
+            break;
+          }
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
@@ -447,8 +496,8 @@ async function waitForGeminiFileReady(params: {
 
   while (current.state === 'PROCESSING' || !current.uri) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (++attempts > 160) {
-      throw new Error('Waktu tunggu pemrosesan video di Gemini habis (>8 menit).');
+    if (++attempts > 200) {
+      throw new Error('Waktu tunggu pemrosesan video di Gemini habis (>10 menit).');
     }
     onStatus('Memproses Video di Gemini...');
     onProgress(Math.min(85, 42 + Math.round(attempts * 0.5)));
