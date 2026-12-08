@@ -1,0 +1,19 @@
+{
+  "0": "pushService.ts",
+  "1": "App.tsx",
+  "2": "evaluateHandlers.ts",
+  "3": "App",
+  "4": "evaluatorCore.ts",
+  "5": "medianBridge.ts",
+  "6": "evaluator.ts",
+  "7": "package.json",
+  "8": "server.ts",
+  "9": "dependencies",
+  "10": "compilerOptions",
+  "11": "vite.config.ts",
+  "12": "sw.ts",
+  "13": "scripts",
+  "14": "mammoth",
+  "15": "vercel.json",
+  "16": "motion@^12.23.24"
+}
