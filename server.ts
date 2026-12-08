@@ -22,9 +22,100 @@ import {
   startWeeklyPushScheduler,
   upsertPushSubscription,
 } from "./src/lib/pushService";
+import {
+  handleAnalyzeStream,
+  handleFileDelete,
+  handleFileStatus,
+  handleUploadChunk,
+  handleUploadInit,
+} from "./src/lib/evaluateHandlers";
 
 const PORT = 3000;
 const app = express();
+
+function mountWebHandler(
+  method: "get" | "post",
+  routePath: string,
+  handler: (req: globalThis.Request) => Promise<globalThis.Response>
+): void {
+  app[method](routePath, async (req: Request, res: Response) => {
+    const abortController = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+
+    try {
+      const chunks: Buffer[] = [];
+      if (req.method !== "GET" && req.method !== "HEAD") {
+        for await (const chunk of req) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+      }
+
+      const headers = new Headers();
+      for (const [key, val] of Object.entries(req.headers)) {
+        if (val === undefined) continue;
+        if (Array.isArray(val)) {
+          val.forEach((v) => headers.append(key, v));
+        } else {
+          headers.set(key, val);
+        }
+      }
+
+      const fullUrl = `http://${req.headers.host || "localhost:3000"}${req.originalUrl}`;
+      const bodyBuffer = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+      const webReq = new globalThis.Request(fullUrl, {
+        method: req.method,
+        headers,
+        body: bodyBuffer ? new Uint8Array(bodyBuffer) : undefined,
+        signal: abortController.signal,
+      });
+
+      const webRes = await handler(webReq);
+      res.status(webRes.status);
+      webRes.headers.forEach((val, key) => {
+        const lower = key.toLowerCase();
+        if (lower === "transfer-encoding" || lower === "connection") return;
+        res.setHeader(key, val);
+      });
+      if (typeof (res as unknown as { flushHeaders?: () => void }).flushHeaders === "function") {
+        (res as unknown as { flushHeaders: () => void }).flushHeaders();
+      }
+
+      if (!webRes.body) {
+        res.end();
+        return;
+      }
+
+      const reader = webRes.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          res.write(Buffer.from(value));
+          const maybeFlush = (res as unknown as { flush?: () => void }).flush;
+          if (typeof maybeFlush === "function") maybeFlush.call(res);
+        }
+      }
+      res.end();
+    } catch (err) {
+      if (!res.headersSent) {
+        const msg = err instanceof Error ? err.message : "Kesalahan internal server.";
+        res.status(500).json({ error: msg });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+}
+
+mountWebHandler("post", "/api/evaluate/upload-init", handleUploadInit);
+mountWebHandler("post", "/api/evaluate/upload-chunk", handleUploadChunk);
+mountWebHandler("get", "/api/evaluate/file-status", handleFileStatus);
+mountWebHandler("post", "/api/evaluate/analyze", handleAnalyzeStream);
+mountWebHandler("post", "/api/evaluate/file-delete", handleFileDelete);
 
 app.use(express.json({ limit: "10mb" }));
 

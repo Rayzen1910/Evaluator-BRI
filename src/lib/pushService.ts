@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import * as webpush from "web-push";
@@ -24,7 +25,20 @@ interface VapidKeyPair {
   subject: string;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), ".data");
+function resolveWritableDataDir(): string {
+  if (process.env.VERCEL === "1" || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return path.join(os.tmpdir(), "bri-roleplay-push");
+  }
+  const preferred = path.resolve(process.cwd(), ".data");
+  try {
+    fs.accessSync(process.cwd(), fs.constants.W_OK);
+    return preferred;
+  } catch {
+    return path.join(os.tmpdir(), "bri-roleplay-push");
+  }
+}
+
+const DATA_DIR = resolveWritableDataDir();
 const VAPID_FILE = path.join(DATA_DIR, "vapid.json");
 const SUBSCRIPTIONS_FILE = path.join(DATA_DIR, "push-subscriptions.json");
 

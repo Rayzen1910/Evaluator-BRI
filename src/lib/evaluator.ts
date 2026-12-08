@@ -3,6 +3,8 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
 import {
+  FREE_GEMINI_MODELS,
+  getModelFallbackChain,
   GuideItem,
   safeRemoveItem,
   safeGetItem,
@@ -221,168 +223,342 @@ export function getVideoDurationSeconds(file: File): Promise<number | null> {
   });
 }
 
-const CHUNK_UPLOAD_THRESHOLD_BYTES = 3 * 1024 * 1024;
-const CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB aman di Cloud Run (32MB limit) maupun proxy HTTP
-
-async function uploadSingleShotVideo(params: {
-  file: File;
-  initialModel: string;
-  userPrompt: string;
-  isolateVoice?: boolean;
-  durationSeconds?: number | null;
-  onProgress: (pct: number) => void;
-  signal?: AbortSignal;
-}): Promise<string> {
-  const { file, initialModel, userPrompt, isolateVoice, durationSeconds, onProgress, signal } = params;
-
-  const formData = new FormData();
-  formData.append('video', file);
-  formData.append('initialModel', initialModel);
-  formData.append('userPrompt', userPrompt);
-  formData.append('isolateVoice', String(Boolean(isolateVoice)));
-  if (durationSeconds && Number.isFinite(durationSeconds)) {
-    formData.append('durationSeconds', String(Math.round(durationSeconds)));
-  }
-
-  return await new Promise<string>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-
-    const xhr = new XMLHttpRequest();
-    const onAbort = () => {
-      xhr.abort();
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    xhr.open('POST', '/api/evaluate/start', true);
-    xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable) {
-        onProgress(Math.min(30, Math.round((ev.loaded / ev.total) * 30)));
-      }
-    };
-    xhr.onload = () => {
-      signal?.removeEventListener('abort', onAbort);
-      try {
-        const parsed = JSON.parse(xhr.responseText || '{}');
-        if (xhr.status >= 200 && xhr.status < 300 && parsed.jobId) {
-          resolve(parsed.jobId as string);
-        } else {
-          reject(new Error(parsed.error || `Gagal memulai evaluasi (${xhr.status}).`));
-        }
-      } catch {
-        reject(new Error(`Respon server tidak valid (${xhr.status}).`));
-      }
-    };
-    xhr.onerror = () => {
-      signal?.removeEventListener('abort', onAbort);
-      reject(new Error('Koneksi terputus saat mengunggah video.'));
-    };
-    xhr.onabort = () => {
-      signal?.removeEventListener('abort', onAbort);
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    xhr.send(formData);
-  });
+interface UploadedGeminiFile {
+  name: string;
+  uri?: string;
+  mimeType?: string;
+  state?: string;
 }
 
-async function uploadChunkedVideo(params: {
+class AnalyzeHttpError extends Error {
+  status?: number;
+  code?: string;
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function isRetryableClientError(err: unknown): boolean {
+  const status = err instanceof AnalyzeHttpError ? err.status : undefined;
+  const code = err instanceof AnalyzeHttpError ? err.code : undefined;
+  if (
+    status === 408 ||
+    status === 429 ||
+    status === 500 ||
+    status === 502 ||
+    status === 503 ||
+    status === 504
+  ) {
+    return true;
+  }
+  if (code === 'truncated_json' || code === 'empty_response') {
+    return true;
+  }
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  return (
+    msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('deadline') ||
+    msg.includes('network') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('econnreset') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('unavailable') ||
+    msg.includes('truncated_json') ||
+    msg.includes('empty_response')
+  );
+}
+
+async function uploadResumableToGemini(params: {
   file: File;
-  initialModel: string;
-  userPrompt: string;
-  isolateVoice?: boolean;
-  durationSeconds?: number | null;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   signal?: AbortSignal;
-}): Promise<string> {
-  const { file, initialModel, userPrompt, isolateVoice, durationSeconds, onProgress, onStatus, signal } = params;
-  const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE_BYTES));
+}): Promise<UploadedGeminiFile> {
+  const { file, onProgress, onStatus, signal } = params;
 
-  const initRes = await fetch('/api/evaluate/chunk-init', {
+  const initRes = await fetch('/api/evaluate/upload-init', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       filename: file.name,
       mimeType: file.type || 'video/mp4',
       totalSize: file.size,
-      totalChunks,
     }),
     signal,
   });
-  const initData = (await initRes.json().catch(() => ({}))) as { uploadId?: string; error?: string };
-  if (!initRes.ok || !initData.uploadId) {
+
+  const initData = (await initRes.json().catch(() => ({}))) as {
+    uploadToken?: string;
+    chunkSize?: number;
+    mimeType?: string;
+    error?: string;
+  };
+  if (!initRes.ok || !initData.uploadToken) {
     throw new Error(initData.error || `Gagal menyiapkan unggah bertahap (${initRes.status}).`);
   }
 
-  const uploadId = initData.uploadId;
+  const uploadToken = initData.uploadToken;
+  const chunkSize = initData.chunkSize || 2 * 1024 * 1024;
+  const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+
+  let uploadedFile: UploadedGeminiFile | null = null;
 
   for (let index = 0; index < totalChunks; index++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const start = index * CHUNK_SIZE_BYTES;
-    const end = Math.min(file.size, start + CHUNK_SIZE_BYTES);
+    const start = index * chunkSize;
+    const end = Math.min(file.size, start + chunkSize);
     const chunkBlob = file.slice(start, end);
+    const isFinal = index === totalChunks - 1;
 
-    onStatus(`Mengunggah Video (${index + 1}/${totalChunks})...`);
+    onStatus(
+      totalChunks > 1
+        ? `Mengunggah Video (${index + 1}/${totalChunks})...`
+        : 'Mengunggah Video...'
+    );
 
-    let uploaded = false;
+    let chunkOk = false;
     let lastErr: Error | null = null;
 
     for (let attempt = 0; attempt < 3; attempt++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       try {
-        const fd = new FormData();
-        fd.append('chunkIndex', String(index));
-        fd.append('chunk', chunkBlob, `part-${index}.bin`);
-
-        const chunkRes = await fetch(`/api/evaluate/chunk/${encodeURIComponent(uploadId)}`, {
+        const chunkRes = await fetch('/api/evaluate/upload-chunk', {
           method: 'POST',
-          body: fd,
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'X-Upload-Token': uploadToken,
+            'X-Upload-Offset': String(start),
+            'X-Upload-Final': isFinal ? '1' : '0',
+          },
+          body: chunkBlob,
           signal,
         });
-        const chunkData = (await chunkRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+
+        const chunkData = (await chunkRes.json().catch(() => ({}))) as {
+          ok?: boolean;
+          file?: UploadedGeminiFile;
+          error?: string;
+        };
+
         if (chunkRes.ok && chunkData.ok) {
-          uploaded = true;
+          if (isFinal) {
+            if (!chunkData.file?.name) {
+              throw new Error('Server tidak mengembalikan metadata file video Gemini.');
+            }
+            uploadedFile = {
+              ...chunkData.file,
+              mimeType: chunkData.file.mimeType || initData.mimeType || file.type || 'video/mp4',
+            };
+          }
+          chunkOk = true;
           break;
         }
-        lastErr = new Error(chunkData.error || `Gagal unggah bagian ${index + 1} (${chunkRes.status}).`);
-        if (chunkRes.status >= 400 && chunkRes.status < 500 && chunkRes.status !== 408 && chunkRes.status !== 429) {
+
+        lastErr = new Error(
+          chunkData.error || `Gagal unggah bagian ${index + 1} (${chunkRes.status}).`
+        );
+        if (
+          chunkRes.status >= 400 &&
+          chunkRes.status < 500 &&
+          chunkRes.status !== 408 &&
+          chunkRes.status !== 429
+        ) {
           break;
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        lastErr = err instanceof Error ? err : new Error('Koneksi terputus saat mengunggah bagian video.');
+        lastErr = err instanceof Error ? err : new Error('Koneksi terputus saat mengunggah video.');
       }
       await abortableDelay(800 * (attempt + 1), signal);
     }
 
-    if (!uploaded) {
+    if (!chunkOk) {
       throw lastErr || new Error(`Gagal mengunggah video pada bagian ${index + 1}/${totalChunks}.`);
     }
 
-    onProgress(Math.min(35, Math.round(((index + 1) / totalChunks) * 35)));
+    onProgress(Math.min(38, Math.round(((index + 1) / totalChunks) * 38)));
   }
 
-  onStatus('Menyatukan file video di server...');
-  const completeRes = await fetch(`/api/evaluate/chunk-complete/${encodeURIComponent(uploadId)}`, {
+  if (!uploadedFile) {
+    throw new Error('Unggahan selesai tetapi metadata file Gemini tidak ditemukan.');
+  }
+
+  return uploadedFile;
+}
+
+async function waitForGeminiFileReady(params: {
+  initialFile: UploadedGeminiFile;
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  signal?: AbortSignal;
+}): Promise<UploadedGeminiFile> {
+  const { initialFile, onProgress, onStatus, signal } = params;
+  let current = initialFile;
+  let attempts = 0;
+
+  while (current.state === 'PROCESSING' || !current.uri) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (++attempts > 160) {
+      throw new Error('Waktu tunggu pemrosesan video di Gemini habis (>8 menit).');
+    }
+    onStatus('Memproses Video di Gemini...');
+    onProgress(Math.min(85, 42 + Math.round(attempts * 0.5)));
+
+    await abortableDelay(3000, signal);
+
+    const statusRes = await fetch(
+      `/api/evaluate/file-status?name=${encodeURIComponent(current.name)}`,
+      { signal }
+    );
+    const data = (await statusRes.json().catch(() => ({}))) as UploadedGeminiFile & {
+      error?: string;
+    };
+    if (!statusRes.ok) {
+      throw new Error(data.error || `Gagal memeriksa status video di Gemini (${statusRes.status}).`);
+    }
+    current = {
+      name: data.name || current.name,
+      uri: data.uri || current.uri,
+      mimeType: data.mimeType || current.mimeType,
+      state: data.state,
+    };
+    if (current.state === 'FAILED') {
+      throw new Error(
+        'Pemrosesan file video di server Gemini gagal. Coba kompres atau ekspor ulang ke .mp4.'
+      );
+    }
+  }
+
+  if (!current.uri) {
+    throw new Error('URI file video Gemini tidak ditemukan.');
+  }
+
+  return current;
+}
+
+async function streamModelAnalysis(params: {
+  fileUri: string;
+  mimeType: string;
+  modelPresetId: string;
+  userPrompt: string;
+  isolateVoice: boolean;
+  durationSeconds?: number | null;
+  compactRetry: boolean;
+  onProgress: (pct: number) => void;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const {
+    fileUri,
+    mimeType,
+    modelPresetId,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    compactRetry,
+    onProgress,
+    signal,
+  } = params;
+
+  const res = await fetch('/api/evaluate/analyze', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      initialModel,
+      fileUri,
+      mimeType,
+      modelPresetId,
       userPrompt,
-      isolateVoice: Boolean(isolateVoice),
-      durationSeconds: durationSeconds && Number.isFinite(durationSeconds) ? Math.round(durationSeconds) : undefined,
+      isolateVoice,
+      durationSeconds:
+        durationSeconds && Number.isFinite(durationSeconds)
+          ? Math.round(durationSeconds)
+          : undefined,
+      compactRetry,
     }),
     signal,
   });
-  const completeData = (await completeRes.json().catch(() => ({}))) as { jobId?: string; error?: string };
-  if (!completeRes.ok || !completeData.jobId) {
-    throw new Error(completeData.error || `Gagal memproses file video (${completeRes.status}).`);
+
+  if (!res.ok) {
+    const errData = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new AnalyzeHttpError(
+      errData.error || `Server analisis mengembalikan status ${res.status}.`,
+      res.status
+    );
   }
 
-  return completeData.jobId;
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('text/event-stream') || !res.body) {
+    const json = (await res.json().catch(() => ({}))) as { rawText?: string; error?: string };
+    if (json.rawText) return json.rawText;
+    throw new AnalyzeHttpError(json.error || 'Respons server tidak valid.', res.status);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let resultText: string | null = null;
+
+  while (true) {
+    if (signal?.aborted) {
+      await reader.cancel().catch(() => {});
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split(/\r?\n\r?\n/);
+    buffer = events.pop() || '';
+
+    for (const rawEvent of events) {
+      const dataLines = rawEvent
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trim());
+      if (dataLines.length === 0) continue;
+
+      let parsed: {
+        type?: string;
+        chars?: number;
+        rawText?: string;
+        error?: string;
+        status?: number;
+        code?: string;
+      };
+      try {
+        parsed = JSON.parse(dataLines.join('\n')) as typeof parsed;
+      } catch {
+        continue;
+      }
+
+      if (parsed.type === 'progress') {
+        const chars = Number(parsed.chars ?? 0);
+        const pct = Math.min(98, 90 + Math.floor(chars / 700));
+        onProgress(pct);
+      } else if (parsed.type === 'result' && parsed.rawText) {
+        resultText = parsed.rawText;
+      } else if (parsed.type === 'error') {
+        throw new AnalyzeHttpError(
+          parsed.error || 'Terjadi kesalahan saat menganalisis video.',
+          parsed.status,
+          parsed.code
+        );
+      }
+    }
+  }
+
+  if (!resultText) {
+    throw new AnalyzeHttpError(
+      'empty_response: Koneksi streaming terputus sebelum hasil evaluasi selesai.',
+      504,
+      'empty_response'
+    );
+  }
+
+  return resultText;
 }
 
 export async function evaluateVideoViaServer(params: {
@@ -402,7 +578,7 @@ export async function evaluateVideoViaServer(params: {
     file,
     initialModel,
     userPrompt,
-    isolateVoice,
+    isolateVoice = true,
     durationSeconds,
     onProgress,
     onStatus,
@@ -414,97 +590,156 @@ export async function evaluateVideoViaServer(params: {
   onStatus('Mengunggah Video...');
   onStageChange?.('uploading');
 
-  const jobId =
-    file.size > CHUNK_UPLOAD_THRESHOLD_BYTES
-      ? await uploadChunkedVideo({
-          file,
-          initialModel,
+  let uploadedFileName: string | undefined;
+
+  try {
+    const initialFile = await uploadResumableToGemini({
+      file,
+      onProgress,
+      onStatus,
+      signal,
+    });
+    uploadedFileName = initialFile.name;
+
+    const readyFile = await waitForGeminiFileReady({
+      initialFile,
+      onProgress,
+      onStatus,
+      signal,
+    });
+
+    const chain = getModelFallbackChain(initialModel);
+    let lastErrorMessage = '';
+
+    for (let i = 0; i < chain.length; i++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const modelId = chain[i];
+      const modelLabel = FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
+      const isFallbackStep = i > 0;
+
+      onStageChange?.(isFallbackStep ? 'fallback' : 'analyzing');
+      if (isFallbackStep) {
+        onFallback?.(modelId);
+      }
+      onStatus(isFallbackStep ? `Fallback ke ${modelLabel}...` : `Menganalisis (${modelLabel})...`);
+      onProgress(90);
+
+      try {
+        const rawText = await streamModelAnalysis({
+          fileUri: readyFile.uri!,
+          mimeType: readyFile.mimeType || file.type || 'video/mp4',
+          modelPresetId: modelId,
           userPrompt,
           isolateVoice,
           durationSeconds,
-          onProgress,
-          onStatus,
-          signal,
-        })
-      : await uploadSingleShotVideo({
-          file,
-          initialModel,
-          userPrompt,
-          isolateVoice,
-          durationSeconds,
+          compactRetry: false,
           onProgress,
           signal,
         });
-
-  const handleCancelOnServer = () => {
-    void fetch(`/api/evaluate/cancel/${encodeURIComponent(jobId)}`, { method: 'POST' }).catch(() => {});
-  };
-  signal?.addEventListener('abort', handleCancelOnServer, { once: true });
-
-  try {
-    let notifiedFallback = false;
-    let consecutivePollErrors = 0;
-
-    while (true) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      await abortableDelay(1500, signal);
-
-      let statusRes: Response;
-      try {
-        statusRes = await fetch(`/api/evaluate/status/${encodeURIComponent(jobId)}`, { signal });
-        consecutivePollErrors = 0;
+        onProgress(100);
+        onStatus('Selesai');
+        return { rawText, usedModel: modelId, didFallback: isFallbackStep };
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        consecutivePollErrors++;
-        if (consecutivePollErrors >= 5) {
-          throw new Error('Koneksi ke server terputus saat memantau hasil analisis.');
+
+        const status = err instanceof AnalyzeHttpError ? err.status : undefined;
+        const code = err instanceof AnalyzeHttpError ? err.code : undefined;
+
+        if (status === 400 || status === 401 || status === 403) {
+          throw new Error(
+            `Akses API ditolak atau konfigurasi tidak valid (Error ${status}). Periksa GEMINI_API_KEY di Vercel / Settings > Secrets.`
+          );
         }
-        continue;
-      }
 
-      const data = (await statusRes.json().catch(() => ({}))) as {
-        status?: string;
-        statusText?: string;
-        progress?: number;
-        usedModel?: string;
-        didFallback?: boolean;
-        rawText?: string;
-        error?: string;
-      };
+        const rawMsg = err instanceof Error ? err.message : String(err || '');
 
-      if (!statusRes.ok) {
-        throw new Error(data.error || `Gagal memantau status evaluasi (${statusRes.status}).`);
-      }
-
-      if (typeof data.progress === 'number') {
-        onProgress(data.progress);
-      }
-      if (data.statusText) {
-        onStatus(data.statusText);
-      }
-
-      if (data.status === 'analyzing') {
-        onStageChange?.('analyzing');
-      } else if (data.status === 'fallback') {
-        onStageChange?.('fallback');
-        if (!notifiedFallback && data.usedModel) {
-          notifiedFallback = true;
-          onFallback?.(data.usedModel);
+        if (
+          code === 'truncated_json' ||
+          code === 'empty_response' ||
+          rawMsg.includes('truncated_json') ||
+          rawMsg.includes('empty_response')
+        ) {
+          lastErrorMessage = `Output ${modelLabel} terpotong/kosong pada video panjang.`;
+          try {
+            onStageChange?.('fallback');
+            onStatus(`Meringkas output ${modelLabel}...`);
+            onProgress(92);
+            const compactText = await streamModelAnalysis({
+              fileUri: readyFile.uri!,
+              mimeType: readyFile.mimeType || file.type || 'video/mp4',
+              modelPresetId: modelId,
+              userPrompt,
+              isolateVoice,
+              durationSeconds,
+              compactRetry: true,
+              onProgress,
+              signal,
+            });
+            onProgress(100);
+            onStatus('Selesai');
+            return { rawText: compactText, usedModel: modelId, didFallback: isFallbackStep };
+          } catch (compactErr) {
+            if (compactErr instanceof DOMException && compactErr.name === 'AbortError') {
+              throw compactErr;
+            }
+            if (i < chain.length - 1) {
+              continue;
+            }
+          }
         }
-      } else if (data.status === 'done') {
-        if (!data.rawText) {
-          throw new Error('Gemini tidak mengembalikan teks evaluasi.');
+
+        if (isRetryableClientError(err)) {
+          lastErrorMessage =
+            status === 429 || status === 503
+              ? `Model ${modelLabel} sedang sibuk / kuota penuh (${status}).`
+              : `Koneksi/waktu analisis ${modelLabel} terputus (${status || 'timeout'}).`;
+          if (i < chain.length - 1) {
+            continue;
+          }
+
+          const cooldownSec = status === 429 || status === 503 ? 60 : 8;
+          onStageChange?.('fallback');
+          for (let sec = cooldownSec; sec > 0; sec--) {
+            onStatus(
+              cooldownSec > 10
+                ? `Kuota penuh (${status}), cooldown ${sec} dtk...`
+                : `Koneksi sibuk, mencoba ulang ${sec} dtk...`
+            );
+            onProgress(90);
+            await abortableDelay(1000, signal);
+          }
+
+          onStatus(`Mencoba ulang ${modelLabel}...`);
+          onProgress(95);
+          const retryText = await streamModelAnalysis({
+            fileUri: readyFile.uri!,
+            mimeType: readyFile.mimeType || file.type || 'video/mp4',
+            modelPresetId: modelId,
+            userPrompt,
+            isolateVoice,
+            durationSeconds,
+            compactRetry: true,
+            onProgress,
+            signal,
+          });
+          onProgress(100);
+          onStatus('Selesai');
+          return { rawText: retryText, usedModel: modelId, didFallback: true };
         }
-        return {
-          rawText: data.rawText,
-          usedModel: data.usedModel || initialModel,
-          didFallback: Boolean(data.didFallback),
-        };
-      } else if (data.status === 'error') {
-        throw new Error(data.error || 'Terjadi kesalahan saat mengevaluasi video.');
+
+        throw err;
       }
     }
+
+    throw new Error(lastErrorMessage || 'Gagal mengevaluasi video.');
   } finally {
-    signal?.removeEventListener('abort', handleCancelOnServer);
+    if (uploadedFileName) {
+      void fetch('/api/evaluate/file-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: uploadedFileName }),
+        keepalive: true,
+      }).catch(() => {});
+    }
   }
 }

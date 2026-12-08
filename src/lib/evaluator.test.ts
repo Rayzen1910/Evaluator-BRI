@@ -24,6 +24,14 @@ import {
   getMedianCapabilities,
   isMedianUserAgent,
 } from './medianBridge';
+import {
+  buildFallbackChain,
+  isValidEvalJsonResponse,
+  signUploadToken,
+  validateGeminiFileName,
+  validateGeminiFileUri,
+  verifyUploadToken,
+} from './evaluateHandlers';
 
 test('getMondayOfCurrentWeek aligns Sunday back to Monday 00:00 and rotates on new Monday', () => {
   const sunday = new Date(2026, 11, 6, 22, 30, 0); // Sunday Dec 6, 2026
@@ -194,4 +202,31 @@ test('parseEvaluationMarkdown extracts outer JSON even with surrounding prose', 
   assert.equal(parsed.roleBadge, 'Customer Service');
   assert.equal(parsed.slaStatus, 'MELEBIHI SLA (10:05 / Maks 07:00)');
   assert.equal(parsed.findings?.length, 1);
+});
+
+test('stateless evaluateHandlers validates upload tokens, SSRF guards, JSON validity, and fallback chain', async () => {
+  const secret = 'test-secret-key-123';
+  const uploadUrl = 'https://generativelanguage.googleapis.com/upload/v1beta/files?upload_id=abc123&upload_protocol=resumable';
+
+  const token = await signUploadToken(uploadUrl, secret, 60_000);
+  assert.equal(await verifyUploadToken(token, secret), uploadUrl);
+  assert.equal(await verifyUploadToken(`${token}tamper`, secret), null);
+  assert.equal(await verifyUploadToken(token, 'wrong-secret'), null);
+  assert.equal(await verifyUploadToken(token, secret, Date.now() + 120_000), null);
+
+  await assert.rejects(() => signUploadToken('https://evil.example.com/upload', secret));
+
+  assert.equal(validateGeminiFileName('files/abc123_def'), true);
+  assert.equal(validateGeminiFileName('files/../secret'), false);
+  assert.equal(validateGeminiFileUri('https://generativelanguage.googleapis.com/v1beta/files/abc123'), true);
+  assert.equal(validateGeminiFileUri('https://169.254.169.254/latest/meta-data'), false);
+
+  assert.equal(isValidEvalJsonResponse('{"isMismatch":false,"role":"Teller"}'), true);
+  assert.equal(isValidEvalJsonResponse('```json\n{"isMismatch":false}\n```'), true);
+  assert.equal(isValidEvalJsonResponse('{"isMismatch":false,"transcript":[{"time":"00:01"'), false);
+
+  assert.deepEqual(
+    buildFallbackChain('gemini-4-hydrogen-fast').map((m) => m.presetId),
+    ['gemini-4-hydrogen-fast', 'gemini-3.1-flash-lite']
+  );
 });
