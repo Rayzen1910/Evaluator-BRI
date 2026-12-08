@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.2.0';
+export const CURRENT_APP_VERSION = '1.3.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.2.0',
-    title: 'v1.2.0 (Terbaru) — Navigasi, Pengingat & Pengaturan',
+    version: '1.3.0',
+    title: 'v1.3.0 (Terbaru) — API Key Pribadi, Video 10 Menit & Push',
     isLatest: true,
+    summary:
+      'Pemulihan input API Key Gemini pribadi (1 orang 1 kunci) beserta panduannya, perbaikan error upload/CORS (400 & Failed to fetch) untuk video durasi hingga 10 menit, optimasi mode Auto, serta dukungan Web Push & notifikasi APK.',
+    highlights: [
+      'Halaman awal & menu Settings untuk API Key Gemini pribadi (1 orang 1 kunci) + panduan aistudio.google.com/apikeys',
+      'Jalur langsung browser-to-Gemini untuk API Key pribadi: bebas error 400 granularity, bebas Failed to fetch, dan bebas batas 4.5 MB',
+      'Optimasi video 10 menit: mode Auto memilih Gemini 4 Hydrogen Cepat untuk video ≥7 menit agar cepat & JSON tidak terpotong',
+      'Dukungan Web Push (PWA) & notifikasi native APK (Median/OneSignal) untuk pengingat Minggu 21.00 WIB',
+    ],
+  },
+  {
+    version: '1.2.0',
+    title: 'v1.2.0 — Navigasi, Pengingat & Pengaturan',
     summary:
       'Penambahan Pop-up info update otomatis per versi, Bottom Navigation Bar (Evaluasi & Settings), notifikasi pengingat otomatis setiap Minggu pukul 21.00 (H-3 jam masa berlaku file panduan), sistem evaluasi AI server-side, dan pusat bantuan QA.',
     highlights: [

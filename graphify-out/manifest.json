@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "src/App.tsx": {
-    "mtime": 1796722352.857068,
-    "seen": 1796724603.6816595,
-    "ast_hash": "5a457c4d220bda6a19e98b882907d9ec",
+    "mtime": 1796728904.9903936,
+    "seen": 1796729033.084418,
+    "ast_hash": "7b577fb7647d32c6b5c4dd9b5027a2f2",
     "semantic_hash": ""
   },
   "src/components/PWAInstallButton.tsx": {
@@ -120,9 +120,9 @@
     "semantic_hash": ""
   },
   "src/lib/changelog.ts": {
-    "mtime": 1796721551.9846265,
-    "seen": 1796724603.6816595,
-    "ast_hash": "9b82d835c9d04350d3c65e970285f1bd",
+    "mtime": 1796728904.8898733,
+    "seen": 1796729033.084418,
+    "ast_hash": "2ef6fe7a7cc0c298915d554ed305861e",
     "semantic_hash": ""
   },
   "src/lib/evaluateHandlers.ts": {
@@ -273,6 +273,2658 @@
     "mtime": 1796721551.9526172,
     "seen": 1796724603.6816595,
     "ast_hash": "41e515b11580a8f868b792d88058f5ad",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-design-principles/assets/rest-api-template.py": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7ac440174fc42516b94f8cd59315a893",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dotnet-backend-patterns/assets/repository-template.cs": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "43dda449147017a7819c0d51558a49e7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dotnet-backend-patterns/assets/service-template.cs": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7b4957918e3a4dc32d904e8a096c0e21",
+    "semantic_hash": ""
+  },
+  ".agents/skills/helm-chart-scaffolding/scripts/validate-chart.sh": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9bd351a00483a3ab1bfc6cdabccf2a16",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-manifest-generator/assets/configmap-template.yaml": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ee5809c13bdb16f970384801a7750f22",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-manifest-generator/assets/deployment-template.yaml": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f3131f886e7f94dc36fc90c125f9ff8e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-manifest-generator/assets/service-template.yaml": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "8eb1e614b7c11bc38ab9dc85c5d31a71",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-security-policies/assets/network-policy-template.yaml": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "799d8e2863b7010e45bf7638a87e3de6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/assets/few-shot-examples.json": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "8e1eeec6cce51d2e8e7e6ffad9429cc9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/scripts/optimize-prompt.py": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "82077059bdc01a1ab4ee22cbbf8f74c5",
+    "semantic_hash": ""
+  },
+  ".agents/rules/ponytail.md": {
+    "mtime": 1795260718.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a7bdf895265a52f294512e548d70a80c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/accessibility-compliance-accessibility-audit/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f54a2e6e883f43c9f2e292292b848323",
+    "semantic_hash": ""
+  },
+  ".agents/skills/accessibility-compliance-accessibility-audit/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "e83ff65e9192d310ea5f564a1b51b548",
+    "semantic_hash": ""
+  },
+  ".agents/skills/agent-orchestration-improve-agent/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "40cfae9cc50df1642f4a56ff7db7f928",
+    "semantic_hash": ""
+  },
+  ".agents/skills/agent-orchestration-multi-agent-optimize/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "770ada959af3266d39906fc61b5ccc06",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ai-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "07d3653bd039834fb6cbf8059434224f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/airflow-dag-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "b3236ef3151fd062e25525ccc1eb1aee",
+    "semantic_hash": ""
+  },
+  ".agents/skills/airflow-dag-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "047579dfd1c7b2346e9cb3998df6bf08",
+    "semantic_hash": ""
+  },
+  ".agents/skills/angular-migration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a1269469cd31057eb6ecd60639c1c732",
+    "semantic_hash": ""
+  },
+  ".agents/skills/anti-reversing-techniques/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "b14a45ef91cba95da5f11321615754b4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/anti-reversing-techniques/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "499a0e5506b1f0ad250122913198cbb5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/antigravity-skills-manager/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "3f79e80fe0a708bb2a15da34d5113ef2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-design-principles/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f377134821c56b360453d3e6fbdfa075",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-design-principles/assets/api-design-checklist.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "062a5c6b53daf04f9bd4ff13a7aaf2ff",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-design-principles/references/graphql-schema-design.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d47f746cc7b948c7df98035aa702e077",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-design-principles/references/rest-best-practices.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "b14c342ddf54f065eae48f5ab8193ab9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-design-principles/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "4fb6bfcbda41790d1d0f70088fbfc41a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-documenter/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "1c58a0676d4057605638be7cd0cb521e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-testing-observability-api-mock/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "868e9681232be02c87525f9f7e6d6b08",
+    "semantic_hash": ""
+  },
+  ".agents/skills/api-testing-observability-api-mock/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "469e2da8b52cc13b2a79cbd5356bacc2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/application-performance-performance-optimization/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a07c01f9c362d1ca9d6f2f8f7bdc395f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/architect-review/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "27beffbffe1197083218a8caacced98c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/architecture-decision-records/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d595bd222863f852b1d3a7660e5fa4b9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/architecture-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a1e6bc4db7dbb178c206f5b0dce6a67d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/architecture-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "75a723424a869a3ce08d8f67df12df32",
+    "semantic_hash": ""
+  },
+  ".agents/skills/arm-cortex-expert/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "1afe7919c35f9222785b8ca52ba4e251",
+    "semantic_hash": ""
+  },
+  ".agents/skills/article-illustrations/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "26f0a31fe3f80d896eca87882ee03748",
+    "semantic_hash": ""
+  },
+  ".agents/skills/async-python-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "fa378264aa53c4a64e1de06eb338a61e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/async-python-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "8cb3a33f5414b5de3774ceb7fe2b76f8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/attack-tree-construction/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "bc4d5a6432557b6e9b9c81ce57e12061",
+    "semantic_hash": ""
+  },
+  ".agents/skills/attack-tree-construction/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a6eee0908ec9416615928452d330ab5d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/auth-implementation-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "fcb5bd4ac0318e849364e22d8b79783a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/auth-implementation-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "470c7f38731e6e08e57000e2217b6556",
+    "semantic_hash": ""
+  },
+  ".agents/skills/backend-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "15ca82705c50601dad1d5300d0354b97",
+    "semantic_hash": ""
+  },
+  ".agents/skills/backend-development-feature-development/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "13c54c831fc4b6efe6bf33aa15b58cc4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/backend-security-coder/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ddd1cfe7daa894d0adf91262f7230c33",
+    "semantic_hash": ""
+  },
+  ".agents/skills/backtesting-frameworks/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ba443f95645d80ed0a35bdce2d59442d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/backtesting-frameworks/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2e980ee7b84c422db3f809d6821e9c4d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/bash-defensive-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "eb9587a8bf7b06fb847070b5bcf4f1d0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/bash-defensive-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "abed22425ec1ff8b9d361b51c48b6fad",
+    "semantic_hash": ""
+  },
+  ".agents/skills/bash-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "153d06150eeb09ed4dc70e845d04b47f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/bats-testing-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "af723aef58fa7185168a2aedfb31ee73",
+    "semantic_hash": ""
+  },
+  ".agents/skills/bats-testing-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "13bfd6131707087d55d67300f89e73cd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/bazel-build-optimization/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2efadb7a61b8236c70c4219596f79b91",
+    "semantic_hash": ""
+  },
+  ".agents/skills/billing-automation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "cab3d8b8177936782860b30c279a0b3a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/billing-automation/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "c3138ceacb05abdc28b547fdcd50b763",
+    "semantic_hash": ""
+  },
+  ".agents/skills/binary-analysis-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "834f2c0df51aee94e4d271910a27bf43",
+    "semantic_hash": ""
+  },
+  ".agents/skills/blockchain-developer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "63d2e1a2c0349a5ceca4ff67598992af",
+    "semantic_hash": ""
+  },
+  ".agents/skills/business-analyst/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "b0711b85510fe3b22246385046ce1691",
+    "semantic_hash": ""
+  },
+  ".agents/skills/c-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "6239e67400521ec4aa7c5a855e5df389",
+    "semantic_hash": ""
+  },
+  ".agents/skills/c4-architecture-c4-architecture/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "c5fff242ec9192d1f9be1e322f941d54",
+    "semantic_hash": ""
+  },
+  ".agents/skills/c4-code/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "807c3c99c203a038096f4de98106aab0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/c4-component/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "1ae472232e28b7f5405d54edc9ca4b51",
+    "semantic_hash": ""
+  },
+  ".agents/skills/c4-container/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "fbdefe9a947cd73d4c6c44f216ff23b4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/c4-context/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a66642f5a3155e4148466ad042059962",
+    "semantic_hash": ""
+  },
+  ".agents/skills/changelog-automation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d8e2808c23ff854f158ecd64235e9502",
+    "semantic_hash": ""
+  },
+  ".agents/skills/changelog-automation/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "df6433909b5ac58c8664a2ea52d46164",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cicd-automation-workflow-automate/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "e8c3314737bae15f77df5208465e15df",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cicd-automation-workflow-automate/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "edd2fad92301e7e2f9711f006e7c6ccc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cloud-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "747024432747119aa1002bfc8eec9ab0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-documentation-code-explain/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "59b2a7ac4b59a1ed6721309e1ef1dbc9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-documentation-code-explain/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "c2085353cbbbce1fd11b638505dd63a8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-documentation-doc-generate/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "cdec852ddbf8c2464bfe7da07fdaeea1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-documentation-doc-generate/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2636ea2b41eaca4464926190dfad1004",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-refactoring-context-restore/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7375e9f5a715347063a5ff1a72304b70",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-refactoring-refactor-clean/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "02c70991ae77530649517ea978bb20f0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-refactoring-refactor-clean/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "1b07b877b3f592c990195b06c1aa3450",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-refactoring-tech-debt/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "81528a9193fa0b66b50ec3b5a5568618",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-review-ai-ai-review/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9c6c526c4034af13c64ed7aba590e4e8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-review-excellence/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7f15be92a7da4892fff509e18fedd0c3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-review-excellence/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "1230e3539771fae92ff41c8f2330d42c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/code-reviewer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "4d80c409c2035c3f852f77930a6c90d6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/codebase-cleanup-deps-audit/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "35e556aa165fe730189766ad4c11b022",
+    "semantic_hash": ""
+  },
+  ".agents/skills/codebase-cleanup-deps-audit/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "edfb5d6029906707d8a1ef3281674012",
+    "semantic_hash": ""
+  },
+  ".agents/skills/codebase-cleanup-refactor-clean/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "cc76786f6fe5999b03ab734b326e644f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/codebase-cleanup-refactor-clean/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "1b07b877b3f592c990195b06c1aa3450",
+    "semantic_hash": ""
+  },
+  ".agents/skills/codebase-cleanup-tech-debt/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "438137af6c521dbcc41cc5aada653976",
+    "semantic_hash": ""
+  },
+  ".agents/skills/competitive-landscape/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f7022ff414ee72b07d7cc2a1886c320a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/competitive-landscape/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "517ea13f1cc14e9b766cb04cda29e2ca",
+    "semantic_hash": ""
+  },
+  ".agents/skills/comprehensive-review-full-review/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "89700bc980373a759222c1e232b52854",
+    "semantic_hash": ""
+  },
+  ".agents/skills/comprehensive-review-pr-enhance/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "3fb88aa03c9058a55c86eb6633b0ac13",
+    "semantic_hash": ""
+  },
+  ".agents/skills/comprehensive-review-pr-enhance/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "db633d2acaed90410757726f84490469",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-implement/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "327f90221c61c9cc9e7b871a2aab1cef",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-manage/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d915418b4113a0c82e314b6cc941f9a7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-manage/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "df936772dc77a61cffa7ff71bbcab8ac",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-new-track/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f2065663bf7aa37659c2455fd989fbac",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-revert/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "121c5a9c02e0982ffe39abb0412f90fc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-setup/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "4c06d77b0077f6168acf69005a536f2f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-status/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "14a9924e9441de63446a38d26b2fbf70",
+    "semantic_hash": ""
+  },
+  ".agents/skills/conductor-validator/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f8371dd16b235925452f17c305dcb6b8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/content-marketer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "38e2eed1031d78c9dd671bf4794b2c51",
+    "semantic_hash": ""
+  },
+  ".agents/skills/context-driven-development/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "23ff47aeab0481fb8d2d69c77b4d2e9f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/context-management-context-restore/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "59ec1815ddda41ce5044b7ccab8b3bf6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/context-management-context-save/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "fad3663e779a4ea3147f52f680b51f6c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/context-manager/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "c99571f23e51d0ea4c607e120aaef8d6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cost-optimization/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "06a1cec5b33b9ce046e052e488006ff1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cpp-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a5c8b655fca9cb0f311fc5be9878d1a6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cqrs-implementation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ca5a70ba0a49005f3a450c02bc7c4ec9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/cqrs-implementation/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ec8de94d6efae19a0e27057126671c0c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/csharp-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "853536c96b306fbb504d969c51a303b2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/customer-support/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "6fd390a36fcaaee9eb58dce6b67cbad9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/data-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "00dacb33c1326a889308443efe12ede0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/data-engineering-data-driven-feature/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9d77f0c19205d7bacd4f5153a3139320",
+    "semantic_hash": ""
+  },
+  ".agents/skills/data-engineering-data-pipeline/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "51d0ee9f26f13fa5c7e994ecc13720de",
+    "semantic_hash": ""
+  },
+  ".agents/skills/data-quality-frameworks/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "0cc918b6f09d2f87c71a4f9ed12b935c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/data-quality-frameworks/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "72ffcb18f5d940cdffbe8f78a8fbf31f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/data-scientist/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "09a8e0e40178eebb86102502f000fc37",
+    "semantic_hash": ""
+  },
+  ".agents/skills/data-storytelling/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ca7de493ddf1b427aabfaee2e7091e45",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-admin/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f69d8039e521708cbf37dd537b37d130",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "5eb35a3deb7abfeaac2e1be54208ec25",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-cloud-optimization-cost-optimize/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "8a9c9605a4c3010d9024a396c6453ad0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-cloud-optimization-cost-optimize/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "b6bbd9b959ff4afd34a493ecf775cf65",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-migration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "bf1343fa7b6af182ac92b8ef3545c9d6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-migrations-migration-observability/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2ebb5eaa9e6d64f00b5ad56dd7bb7dc0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-migrations-sql-migrations/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "c0f311555ec2b390026fa1e3e1d2ab5a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-migrations-sql-migrations/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "05cada6fd94991ec6ffec87143b42749",
+    "semantic_hash": ""
+  },
+  ".agents/skills/database-optimizer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f35d05df8732f2ffc0d47ec96e503717",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dbt-transformation-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d75aa0dd83abdede1a1cee4ce6f5c2be",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dbt-transformation-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9543b69a25e773e995c62439f5c1af12",
+    "semantic_hash": ""
+  },
+  ".agents/skills/debugger/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7e25232e9b20d994968dae92e6e2205e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/debugging-strategies/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7d8040b32d5e4a676a8c73484ea7ed57",
+    "semantic_hash": ""
+  },
+  ".agents/skills/debugging-strategies/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9b16b1d54712edb2c1b4491f6aeeaeee",
+    "semantic_hash": ""
+  },
+  ".agents/skills/debugging-toolkit-smart-debug/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "aeaf6e7634a3643749289e026bfc7a84",
+    "semantic_hash": ""
+  },
+  ".agents/skills/defi-protocol-templates/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "662c244aea0fb29e7e0cb6f603d5641b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dependency-management-deps-audit/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "3e66ae3aa8a08dc85024422a8127e425",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dependency-management-deps-audit/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "edfb5d6029906707d8a1ef3281674012",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dependency-upgrade/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "4bd0734810c0b7c651cd4c5b60978fb6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/deployment-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "0bbd0fc29248f7b4f5be541a9fabeaed",
+    "semantic_hash": ""
+  },
+  ".agents/skills/deployment-pipeline-design/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "57a6429010c301b4b2900844b50ba7b8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/deployment-validation-config-validate/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d51c5504e95c2a2ae8a5faa81027398a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/devops-troubleshooter/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9e6fec79aca8a49c3f1de73895e20911",
+    "semantic_hash": ""
+  },
+  ".agents/skills/distributed-debugging-debug-trace/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "0918763a85af09cd5fcd826fabeb673e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/distributed-debugging-debug-trace/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ece8680c394c5a89f524c06d1e4ed884",
+    "semantic_hash": ""
+  },
+  ".agents/skills/distributed-tracing/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "24312e2bd6ab67a74b6058336384ba59",
+    "semantic_hash": ""
+  },
+  ".agents/skills/django-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f62c029952f4c4f988809103f1de7cfd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/docs-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "46932daf9d0a2698a9cad5b009da60c1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/documentation-generation-doc-generate/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "da38b70167831d6c1139ae4744836cdd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/documentation-generation-doc-generate/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2636ea2b41eaca4464926190dfad1004",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dotnet-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "fc579169358dcfa087112b1fb96b4306",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dotnet-backend-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "3c34e0384615f5b6d9c039659dba7559",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dotnet-backend-patterns/references/dapper-patterns.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "fa5ccdb9a1f1d9365c85fd7290db3420",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dotnet-backend-patterns/references/ef-core-best-practices.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "0a7514c286a261ed6ee2b32e2c946f28",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dotnet-backend-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9b04daf9787b76d98f905b31e90b69a8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/dx-optimizer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "de7ac25ca12cb4a6957d0081071cefda",
+    "semantic_hash": ""
+  },
+  ".agents/skills/e2e-testing-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "afa53f8447f6b1f4231aa7f2fc663ec1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/e2e-testing-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d95310903458b082eea229a729b5ccf2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/elixir-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a3c44149cc5fafde514a863920c52868",
+    "semantic_hash": ""
+  },
+  ".agents/skills/embedding-strategies/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "52b59e312d43d96a32c9717c1fcb867a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/employment-contract-templates/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "79612ba14cb3686fc54e7c41520fb069",
+    "semantic_hash": ""
+  },
+  ".agents/skills/employment-contract-templates/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "37bf436dcf700492df010d9adcd9a1f2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-debugging-error-analysis/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d63608c560b59a3dafbd45d845e2a5c0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-debugging-error-analysis/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a3e3c50383905a871a03747ec354626d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-debugging-error-trace/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "e1d6b4f498d6f9810f7be3ae6f914a5e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-debugging-error-trace/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f74febd711f866f20d6e999601dedac6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-debugging-multi-agent-review/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "80e4a7aaef4303f5c9e98e6ac05529c2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-detective/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "c9b563064b10646e66c7f6b343d5f63f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-diagnostics-error-analysis/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "cd95625fe84cd12bae4e1b3ae9379a1e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-diagnostics-error-analysis/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a3e3c50383905a871a03747ec354626d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-diagnostics-error-trace/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "e53ff3c2a5856570726dd33e6cdd662a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-diagnostics-error-trace/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "11c4ad10fdc59fe81b8349b885ed1a20",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-diagnostics-smart-debug/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7ecbbf9c67ec1421b38e1e0aee9a70bc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-handling-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "e8085efec4776c8e9043a1e0fd38a157",
+    "semantic_hash": ""
+  },
+  ".agents/skills/error-handling-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "47843d924255fa404149cbddbe257a33",
+    "semantic_hash": ""
+  },
+  ".agents/skills/event-sourcing-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "765ddfe426e1bc57b33682b80bdd3048",
+    "semantic_hash": ""
+  },
+  ".agents/skills/event-store-design/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2ab8fa4d32d8316972c03d52aef86823",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2a6ad7807f8037ce3c3c8cb56699e319",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi-templates/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f202d1d0d8f9b775d3c17c86a562baff",
+    "semantic_hash": ""
+  },
+  ".agents/skills/fastapi-templates/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "6abe71fe57e5e423e4b1a07543359ed7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/firmware-analyst/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "773b5b158d266aec071b2bf6f2442abb",
+    "semantic_hash": ""
+  },
+  ".agents/skills/flutter-expert/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "83b6ea05b23f5cecf533cc1930d35953",
+    "semantic_hash": ""
+  },
+  ".agents/skills/framework-migration-code-migrate/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "6e375e94c7ccc9d098fcac587b046fbd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/framework-migration-code-migrate/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "415387f3701dc32aa5356735eeb4ccaf",
+    "semantic_hash": ""
+  },
+  ".agents/skills/framework-migration-deps-upgrade/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "8a1012bf0cd687a92c00ecb3754acbbf",
+    "semantic_hash": ""
+  },
+  ".agents/skills/framework-migration-deps-upgrade/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7c91b122fa8efba38cb363a794b55fc0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/framework-migration-legacy-modernize/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "7828cee999a1ee561b58776d7e809424",
+    "semantic_hash": ""
+  },
+  ".agents/skills/frontend-developer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "51a7ca97410952bf0a4e4241692a551c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/frontend-mobile-development-component-scaffold/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "4ec89652bec49c71931a4622ec70f222",
+    "semantic_hash": ""
+  },
+  ".agents/skills/frontend-mobile-security-xss-scan/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f5b68b9f643d6ab0da1954c8ac9ae1db",
+    "semantic_hash": ""
+  },
+  ".agents/skills/frontend-security-coder/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "b83f694af6ff3845bb6d2c905cb8e09d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/full-stack-orchestration-full-stack-feature/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "0c90aaffe2101574c13cc7117a264476",
+    "semantic_hash": ""
+  },
+  ".agents/skills/gdpr-data-handling/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "15e7a61e51362b210e0af6474c696abb",
+    "semantic_hash": ""
+  },
+  ".agents/skills/gdpr-data-handling/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d07e5817dbb79f89091ed0377653e7dc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/git-advanced-workflows/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "8fe11d345a9ab5cf002074b2d4911b04",
+    "semantic_hash": ""
+  },
+  ".agents/skills/git-pr-workflows-git-workflow/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "c42337336aa5c1ab11d2b5c639a814a6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/git-pr-workflows-onboard/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ea3a20e7acef5b40aee22d9b08937b0a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/git-pr-workflows-pr-enhance/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a62717b2b6bfc703c0d6394d04967d96",
+    "semantic_hash": ""
+  },
+  ".agents/skills/git-pr-workflows-pr-enhance/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ecac0b0892a1cc96b9e2532b0cd8bd11",
+    "semantic_hash": ""
+  },
+  ".agents/skills/github-actions-templates/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "58f8b2ce1ca59b458a98ab31281b72a5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/gitlab-ci-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "3b7f62625bd4786fb74c921f1588e1c9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/gitops-workflow/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "097b6b14c799a16bf371c4417f92d5e0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/gitops-workflow/references/argocd-setup.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "619e48c57f3ae9dad49082c9220b4504",
+    "semantic_hash": ""
+  },
+  ".agents/skills/gitops-workflow/references/sync-policies.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "069d32873ae35c8476c445019ca70f48",
+    "semantic_hash": ""
+  },
+  ".agents/skills/go-concurrency-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "3f997eeee0c63cbbe0b21fa0fc332d51",
+    "semantic_hash": ""
+  },
+  ".agents/skills/go-concurrency-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "4e5ebb1b4755b671fc285cc54c280d96",
+    "semantic_hash": ""
+  },
+  ".agents/skills/godot-gdscript-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a1f4cff9b1ac06c00e82a404212ff483",
+    "semantic_hash": ""
+  },
+  ".agents/skills/godot-gdscript-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "dfc767207735be1e0eea0216345c54e4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/golang-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "20a1c63bf93b0db6a7bd123df5daeea2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/grafana-dashboards/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "30f4dd1a9eb0b70cf5e8738b6c6f3937",
+    "semantic_hash": ""
+  },
+  ".agents/skills/graphql-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "34ed0980846f1c4f0505c6d0d9212531",
+    "semantic_hash": ""
+  },
+  ".agents/skills/haskell-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "85a56115c346bc57b10aa85a104e746d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/helm-chart-scaffolding/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "239a4efeeaea766151941e643f1741bf",
+    "semantic_hash": ""
+  },
+  ".agents/skills/helm-chart-scaffolding/references/chart-structure.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "a7cc9e77750af25ad4505f7fc02b240e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/helm-chart-scaffolding/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f4c111af88529ebcb002c6df8bcd83f9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/hr-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "63a5f0699164ff5834103f39a4c2bff3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/hybrid-cloud-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2870cce1ae9dda1efc6286367e1d3331",
+    "semantic_hash": ""
+  },
+  ".agents/skills/hybrid-cloud-networking/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "aa7b9c65ba9b21cff74f06b0761c6130",
+    "semantic_hash": ""
+  },
+  ".agents/skills/hybrid-search-implementation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "538bd8b3d8531a56543218469f1190f0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/hybrid-search-implementation/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9ee7cf5ce966643b7314f79f92cd9065",
+    "semantic_hash": ""
+  },
+  ".agents/skills/incident-responder/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "ef33a1dbc75b20fc911783c419a27d99",
+    "semantic_hash": ""
+  },
+  ".agents/skills/incident-response-incident-response/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "2f94f7021f06b8a78afdfbcd07eb8666",
+    "semantic_hash": ""
+  },
+  ".agents/skills/incident-response-smart-fix/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "4041db7991b118e09083b66aecb5cf1c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/incident-response-smart-fix/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "b4aeb99b172a8696225e542d36ef0099",
+    "semantic_hash": ""
+  },
+  ".agents/skills/incident-runbook-templates/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "40db089cf46b850cf44b00efdc6baac4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ios-developer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "9431f2a335806f7866d5f6461379666f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/istio-traffic-management/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "f1668187072b75f240e7d70df46e7404",
+    "semantic_hash": ""
+  },
+  ".agents/skills/java-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "206bd922e4519f4559736bca957757e8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/javascript-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.084418,
+    "ast_hash": "d2e82e41668fb4dece1971e56b1e2ede",
+    "semantic_hash": ""
+  },
+  ".agents/skills/javascript-testing-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "3c4f1a713ea75f8072b1ce12f0661e92",
+    "semantic_hash": ""
+  },
+  ".agents/skills/javascript-testing-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "55c0806471afdd67f227e30974354557",
+    "semantic_hash": ""
+  },
+  ".agents/skills/javascript-typescript-typescript-scaffold/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "90f59c0ef8e8eff00925004d664b0725",
+    "semantic_hash": ""
+  },
+  ".agents/skills/julia-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "ffcf929219daeaeba34b847508cfca40",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-manifest-generator/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e8fb6f26dc849b39e9c9fdea8a97e6a4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-manifest-generator/references/deployment-spec.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1e929cd5f0403b5247efd628beaa0598",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-manifest-generator/references/service-spec.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "2d4724a15198e98c5ed325db119400d2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-manifest-generator/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "64d8950a534790a8d61cff239914c663",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-security-policies/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4d944ba0f2db90eb30e4631e677e870f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/k8s-security-policies/references/rbac-patterns.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "3b29e8781992f5c9a436706e5ac1225c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/kpi-dashboard-design/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "58feba0ceb95ec4df4166c1189395890",
+    "semantic_hash": ""
+  },
+  ".agents/skills/kubernetes-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b1a8c48d26620fe360709e3d4d3493c3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/langchain-architecture/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6072550403e65e0000f27089b7820ca6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/legacy-modernizer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4a178c9537fb602afc6948a27167441b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/legal-advisor/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5b1bb10ebc7531eed4100bd10c9b8ef2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/linkerd-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "8f50998cfceed86c1af60484c7f4d124",
+    "semantic_hash": ""
+  },
+  ".agents/skills/llm-application-dev-ai-assistant/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "bb8a0dee26c389b08f94c663fb155c75",
+    "semantic_hash": ""
+  },
+  ".agents/skills/llm-application-dev-ai-assistant/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "840dec129bdf6e74420b184a00187925",
+    "semantic_hash": ""
+  },
+  ".agents/skills/llm-application-dev-langchain-agent/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "839c8a4daede4a6d572d6597f747bbde",
+    "semantic_hash": ""
+  },
+  ".agents/skills/llm-application-dev-prompt-optimize/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "fd4a2b7a96fec4e948be611c8d80e87c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/llm-application-dev-prompt-optimize/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "71ff2cc6cd3064789599d4a93c131dce",
+    "semantic_hash": ""
+  },
+  ".agents/skills/llm-evaluation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5ba67887e6d5982a36aaea5a6fc33f31",
+    "semantic_hash": ""
+  },
+  ".agents/skills/machine-learning-ops-ml-pipeline/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "407ccb60200c40e1d9993002d2be5d94",
+    "semantic_hash": ""
+  },
+  ".agents/skills/malware-analyst/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6a96c1f64a66009efcd85026490817b1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/market-sizing-analysis/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "8f96b39c7c016430245b8c3514e45661",
+    "semantic_hash": ""
+  },
+  ".agents/skills/market-sizing-analysis/examples/saas-market-sizing.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "89d5110d219db940e19bc13207c88061",
+    "semantic_hash": ""
+  },
+  ".agents/skills/market-sizing-analysis/references/data-sources.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "8ba39c48a1fc49964bac486cc7f0d4c1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/memory-forensics/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "52d3d81e94851e1f652d8348b204170e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/memory-safety-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e70aeb000c37ec3d7af14f83a2c319ae",
+    "semantic_hash": ""
+  },
+  ".agents/skills/memory-safety-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "74a91b0e1a1d8fe1e1a0f61e75eba5d0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/mermaid-expert/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b488686b547d45e9a4b4b2f2e7739071",
+    "semantic_hash": ""
+  },
+  ".agents/skills/microservices-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "114f8fe167618c13a464d3d7c02d5aae",
+    "semantic_hash": ""
+  },
+  ".agents/skills/microservices-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "77685f61aa376b798180fd89ccd7dfe9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/minecraft-bukkit-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "ad1e06102f07602d79abfba1f77347a7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ml-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "a660cf9bae210caeff70c9ab6da2b2c4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ml-pipeline-workflow/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4d6b40b2c73f65655fdb4be524d13eb7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/mlops-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1cbead9d6f2e52d3ed0d1a3f578ee3cd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/mobile-developer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5b5adeb4b7f157a608a74f0fe6610811",
+    "semantic_hash": ""
+  },
+  ".agents/skills/mobile-security-coder/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "992efe1b3849621550cb30c34dbccb81",
+    "semantic_hash": ""
+  },
+  ".agents/skills/modern-javascript-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d0520324153d9053dca5a1b46372052f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/modern-javascript-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "53d7e037f3ce6289c1b50b1af621b4b9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/monorepo-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "a3186f7ca95c2c399408b37fda6077cc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/monorepo-management/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "33f7958dbe0f2eee30e1aac3bb8e289d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/monorepo-management/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "20e72e4ac4a290ff24349b9b8cf85d8e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/mtls-configuration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "c6f36ec29576111091c9f3fd8b264cd0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/multi-cloud-architecture/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d8365af4cd1a619f11da81780b459a14",
+    "semantic_hash": ""
+  },
+  ".agents/skills/multi-platform-apps-multi-platform/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "68a1676ef2c340f6c4729430ebfd3470",
+    "semantic_hash": ""
+  },
+  ".agents/skills/network-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5ddbec9da31b46fc3dfd0bb6b355b4a0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/nextjs-app-router-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0a2eea64a6c47a3304c947449be94762",
+    "semantic_hash": ""
+  },
+  ".agents/skills/nextjs-app-router-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "83069293ae51498b597c52df5346c6ab",
+    "semantic_hash": ""
+  },
+  ".agents/skills/nft-standards/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "101f9f195dad71af4c7a7fdba4e52d4b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/nodejs-backend-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "a847a011bfd70993c106a8a872d393dc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/nodejs-backend-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "80d454f507ee09fe14c3cc0483d94164",
+    "semantic_hash": ""
+  },
+  ".agents/skills/nx-workspace-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "cc572ac9046db0ad7631913ef112e4aa",
+    "semantic_hash": ""
+  },
+  ".agents/skills/observability-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "9c3c24b15079223c4e6f109684e4f13f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/observability-monitoring-monitor-setup/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "508fe7a72c4aab42caf00d9209c8307c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/observability-monitoring-monitor-setup/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "a4955db36803855bbd7061b46171acad",
+    "semantic_hash": ""
+  },
+  ".agents/skills/observability-monitoring-slo-implement/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1e650d4b38781cc9546269c4c293d440",
+    "semantic_hash": ""
+  },
+  ".agents/skills/observability-monitoring-slo-implement/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "395ecda30ba70cb8e28907cd0a202f13",
+    "semantic_hash": ""
+  },
+  ".agents/skills/on-call-handoff-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5d5c6faf99d4fa689835ffd2bbee2185",
+    "semantic_hash": ""
+  },
+  ".agents/skills/openapi-spec-generation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e27e1535cd99bf4ac09a919046442fb3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/openapi-spec-generation/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "7ed3280592674fd55f388546c3e5180d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/payment-integration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "ae84d2544412e1ed1749f7257595bc10",
+    "semantic_hash": ""
+  },
+  ".agents/skills/paypal-integration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "8b8cacbb4821aceb2a6ccf062042e383",
+    "semantic_hash": ""
+  },
+  ".agents/skills/pci-compliance/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4fccab960bfc119edbee9bbf3b9892eb",
+    "semantic_hash": ""
+  },
+  ".agents/skills/performance-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "134d75a523662717b03ad63990e6a425",
+    "semantic_hash": ""
+  },
+  ".agents/skills/performance-testing-review-ai-review/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "51246a2942893a7215a5601d7a15815a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/performance-testing-review-multi-agent-review/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "926212836f3a5a46d60e0fbdba4e27bd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/php-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "68da25f8897bdf340e7dcc1436390944",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-audit/SKILL.md": {
+    "mtime": 1795260718.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4a8ec0358488fe552500e549503771b4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-debt/SKILL.md": {
+    "mtime": 1795260718.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "f5ddc8835fd59d3df8eedef0e1228348",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-gain/SKILL.md": {
+    "mtime": 1795260718.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "9f71b76a7b488bc15d89f76afc54e2ac",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-help/SKILL.md": {
+    "mtime": 1795260718.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d3d4e52b80e65a6972d1c20378356d63",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail-review/SKILL.md": {
+    "mtime": 1795260718.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "9a06da6e1f26722dd3c34b50489a1c1e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ponytail/SKILL.md": {
+    "mtime": 1795260718.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "546be8ebd490e5b8d3b291c33442641a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/posix-shell-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "617d3fbed0686a9bdcc3d07f404e1162",
+    "semantic_hash": ""
+  },
+  ".agents/skills/postgresql/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "622843656faad7b91189bad0fe624255",
+    "semantic_hash": ""
+  },
+  ".agents/skills/postmortem-writing/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "08b972bc54c5277ac3e058ce3b30f7d5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/projection-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6aa9088733a390cd5e3ba4281db1d42d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/projection-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "c93d6dfe82cb7fa3f3b65c6a6d91f162",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prometheus-configuration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "f0fd2f663d6696b4eec3de3b90e46ee4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b7bfa945df88e1d068f98f0d54dc8451",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0ce18b926ec67a8fe088f30533de2bde",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/assets/prompt-template-library.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e9535b8a580f56c64a8e380d15c5be41",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/references/chain-of-thought.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0af4085a101b418288b314757d9782f7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/references/few-shot-learning.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "8c47b73e09a318519fd215cdf15333c4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/references/prompt-optimization.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "488dc8fa032d7e0754a8ad06ea14ea9e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/references/prompt-templates.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "faee908ff01703c63569a198db582b3a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/prompt-engineering-patterns/references/system-prompts.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "65e802c3d4c4ef9412b1933ef2ab16de",
+    "semantic_hash": ""
+  },
+  ".agents/skills/protocol-reverse-engineering/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "c3cb4bc9d2cf4dbb6c6abeb6b42c8741",
+    "semantic_hash": ""
+  },
+  ".agents/skills/protocol-reverse-engineering/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1515dd3c939bb255c0f0ae82d8b61d82",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-development-python-scaffold/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6b9a54befaf0afdd55a4234c9f3f97a7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-packaging/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "23ea10931ca2d6455dc1656d94d2f486",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-packaging/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "8f26991932913f871e38efdb7cb19014",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-performance-optimization/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d193d0b517c80a7c771bd33fd6ba78e3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-performance-optimization/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "3a957815db678c94e4dda9ef713c7ea4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d6ddfb74bb694fd9187b9070c8352ac3",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-testing-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4a71b9f693f07bb7415a8007d2735507",
+    "semantic_hash": ""
+  },
+  ".agents/skills/python-testing-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1cdb1800faa3c261e90ee6331f4662fd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/quant-analyst/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "7af99d1dc1a770aafeffe21cbdc1f489",
+    "semantic_hash": ""
+  },
+  ".agents/skills/rag-implementation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e99f3c91d3d54da4af8c37b8bf5efbc1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/react-modernization/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "2a8776fd34fca7783b5de35c54369f46",
+    "semantic_hash": ""
+  },
+  ".agents/skills/react-modernization/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0ff1afaee8184493bb8636b939e9b083",
+    "semantic_hash": ""
+  },
+  ".agents/skills/react-native-architecture/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "2040cf8bc75a8747ee6d06c42574b694",
+    "semantic_hash": ""
+  },
+  ".agents/skills/react-native-architecture/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "7b84486dd7659a5e5a53ae4dfc64b767",
+    "semantic_hash": ""
+  },
+  ".agents/skills/react-state-management/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6bb0618fbabf46abc3b9acea07b1cae5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/reference-builder/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4bb36fddf7cd8024dc36095bfb855a00",
+    "semantic_hash": ""
+  },
+  ".agents/skills/reverse-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "2c1e2efd6a5fcf591f04726c399031ba",
+    "semantic_hash": ""
+  },
+  ".agents/skills/risk-manager/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0337b29220c2be3068edca5ab743c77b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/risk-metrics-calculation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "aa126cb9dc9ee410c9bb5d74d8a74f6f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/risk-metrics-calculation/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "7c3fbf5ecaac32fdba6048438411fe47",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ruby-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "597c0364800f74e89a1108051065f54e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/rust-async-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "549c21e6e8667e518efa403589f7fcf1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/rust-async-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5f2558bcb9eb749e99a41b2b5f69374c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/rust-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d48c8aec35836b5ba52943f6b863ced7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/saga-orchestration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d83b63e9d990914813f203b2d3612dde",
+    "semantic_hash": ""
+  },
+  ".agents/skills/sales-automator/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "650f40eeed969bc199c42872bdeb3a2b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/sast-configuration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "cbc6a009ec0d83231e869014c9ecb178",
+    "semantic_hash": ""
+  },
+  ".agents/skills/scala-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1b74df845e9262de289e9d5e103aa01d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/screen-reader-testing/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "7f8b8a201eab16efa37b3285d8d9f4b1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/screen-reader-testing/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b43cd0d5c7a2967bd330387fc4431884",
+    "semantic_hash": ""
+  },
+  ".agents/skills/search-specialist/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "007afe2ae0d7d4bbffb3a3b04a578867",
+    "semantic_hash": ""
+  },
+  ".agents/skills/secrets-management/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5c7b49df67791d8846a65e704cb2470d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-auditor/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4d520be181dac923b9cbbb5b951785cd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-compliance-compliance-check/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "fef01cf8bc15958f609177111af40e63",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-compliance-compliance-check/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "a3b467903eb850c8d3537ebfe293b65e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-requirement-extraction/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "c12e61b6434b65db73ac26359ccd2112",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-requirement-extraction/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6d3baf55cfb754b6d1b80f889b1768b6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-scanning-security-dependencies/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d9297ff304049c4799de0dab56c66746",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-scanning-security-dependencies/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4fec117977b8834905bbc97a41cfd310",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-scanning-security-hardening/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1407e51700da22d86923afc0a15327b5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/security-scanning-security-sast/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "f78f769ba97c8f4a7985c4d3a3d57a18",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-authority-builder/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "eeea7a3bffc05cd3ed4a38e346b9def9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-cannibalization-detector/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0e991ce5b80f42c8b7c72b5eb9859039",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-content-auditor/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b228550534f7928e669855b834d3228f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-content-planner/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "713f13e34d92ea40c4817dbb6a0665f7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-content-refresher/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "eb04389d6c95a5bf531011fecab4595d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-content-writer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "07006e589005366f5067b1aa172c185c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-keyword-strategist/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "ba5a88054e151b4463e1df49df02891f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-meta-optimizer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "01049c95dc64bff829f07119f06e73ab",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-snippet-hunter/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "bb9b6e3adec3ed191de85910a1b3c52b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/seo-structure-architect/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "9bf692b11da93da82910e6b96ec35af1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/service-mesh-expert/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "de0d46a558f195585d5a54c37431f75b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/service-mesh-observability/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "09a2ff0b5dc27fa5274b04a0f481e4a5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/shellcheck-configuration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e9cbe45b5bf17f0cd6c85b7ead3878a5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/similarity-search-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "53316d8caf65dcd9362f976d08bcd894",
+    "semantic_hash": ""
+  },
+  ".agents/skills/similarity-search-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4e040612151c147b171b82c6c44f79aa",
+    "semantic_hash": ""
+  },
+  ".agents/skills/slo-implementation/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "78521dfbf0f448afc66c2e5c2ccb50b4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/solidity-security/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "9c1dca79ce303cdcbae63239d1f62d8d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/solidity-security/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5e99a0e2533c1b4679eda79a4ea8bddd",
+    "semantic_hash": ""
+  },
+  ".agents/skills/spark-optimization/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6c0e9c9b30516e0b7e3d4f161a178168",
+    "semantic_hash": ""
+  },
+  ".agents/skills/sql-optimization-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "496891b5247a6a6ac984e0f57a3b2cfa",
+    "semantic_hash": ""
+  },
+  ".agents/skills/sql-optimization-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0944d63aa5326bdd32736880906e1085",
+    "semantic_hash": ""
+  },
+  ".agents/skills/sql-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0fd9450c21c6bc1277af7906df0055b5",
+    "semantic_hash": ""
+  },
+  ".agents/skills/startup-analyst/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "558a083e5d7edf8bd02b535bb8520a89",
+    "semantic_hash": ""
+  },
+  ".agents/skills/startup-business-analyst-business-case/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "f7680e24f056e923f04b7c626036459e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/startup-business-analyst-financial-projections/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "99f83fd668bfacad9713a2b4dc764f3e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/startup-business-analyst-market-opportunity/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "dd8f2cb165e8d0d383f0412d2787eaa0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/startup-financial-modeling/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "488add94fe6e30c771436ac0c1f23455",
+    "semantic_hash": ""
+  },
+  ".agents/skills/startup-metrics-framework/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e796c3dc26410a188d189ddd3a2babb7",
+    "semantic_hash": ""
+  },
+  ".agents/skills/startup-metrics-framework/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "47b7ab9489d9777358775dfdf200816d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/stride-analysis-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "a1a6a3d2b9077817d3ddee8561d96066",
+    "semantic_hash": ""
+  },
+  ".agents/skills/stride-analysis-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "457daa2ec7fcfa8d2f20c52ab9962d07",
+    "semantic_hash": ""
+  },
+  ".agents/skills/stripe-integration/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "c55b90d63556b941b9fd873ef60224fa",
+    "semantic_hash": ""
+  },
+  ".agents/skills/systems-programming-rust-project/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b2365c12f70800888530d73aa938b8c1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tailwind-design-system/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "85fb6c885d546d6827d7a1b65c8f8807",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tailwind-design-system/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "3d25e3d79c98f18bab91f5c69965fe6f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tdd-orchestrator/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1610ba7a1d2c3907d2ed634040ae09d6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tdd-workflows-tdd-cycle/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4aba2e20402628f0b121447da3f290a1",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tdd-workflows-tdd-green/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "2b9198159ec432518dd4654a5123ee84",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tdd-workflows-tdd-green/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "003180b0807710ff13141dd44a1fe8b8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tdd-workflows-tdd-red/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "da41543eacdcb2f06de0d7dd447d863d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tdd-workflows-tdd-refactor/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "ac3d163e20f8b400fc5b851a4be6abfc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/team-collaboration-issue/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "2520423fb05f091ac8421c32e72bc6d9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/team-collaboration-issue/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "fdb867cf2dec387085656fc13955226e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/team-collaboration-standup-notes/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "05d4a1cd1923a602e035700b1f34749b",
+    "semantic_hash": ""
+  },
+  ".agents/skills/team-collaboration-standup-notes/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "fc0ed14a1a963b19497a158f26177f88",
+    "semantic_hash": ""
+  },
+  ".agents/skills/team-composition-analysis/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b9346620b43ecd4825feb45a07a7d70f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/temporal-python-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "89d4f94e904ed201a7b41b98371503de",
+    "semantic_hash": ""
+  },
+  ".agents/skills/temporal-python-testing/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "c9b47de9690108cc0207076f89735029",
+    "semantic_hash": ""
+  },
+  ".agents/skills/temporal-python-testing/resources/integration-testing.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "1679afb58b77e95058d2bf8fd2a764a4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/temporal-python-testing/resources/local-setup.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "2738eb21af50ed5890ffb96c8b55ff22",
+    "semantic_hash": ""
+  },
+  ".agents/skills/temporal-python-testing/resources/replay-testing.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "394451d4ca08d2bcc2107fc2e03c3ff8",
+    "semantic_hash": ""
+  },
+  ".agents/skills/temporal-python-testing/resources/unit-testing.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "fbdfb922dbb5bcf3ec3ea5f4f299bdf6",
+    "semantic_hash": ""
+  },
+  ".agents/skills/terraform-module-library/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6dcb6c464f71b448e2e6a7ab2972477e",
+    "semantic_hash": ""
+  },
+  ".agents/skills/terraform-module-library/references/aws-modules.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "c245d9a959ae09170a37f3ec54aabd75",
+    "semantic_hash": ""
+  },
+  ".agents/skills/terraform-specialist/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4bdcac6aee87c60372f9183ab431140a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/test-automator/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e69cd3eea4677123c08d7f0e09de72aa",
+    "semantic_hash": ""
+  },
+  ".agents/skills/threat-mitigation-mapping/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "dda9e150c434460f15bda1cd39414452",
+    "semantic_hash": ""
+  },
+  ".agents/skills/threat-mitigation-mapping/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b58797fa8e88dda6ce431cc344e38466",
+    "semantic_hash": ""
+  },
+  ".agents/skills/threat-modeling-expert/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "66e6457d36baea92bab89793b3c08dd9",
+    "semantic_hash": ""
+  },
+  ".agents/skills/track-management/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "b338ab32b1cb9f6522e9112d1521b858",
+    "semantic_hash": ""
+  },
+  ".agents/skills/track-management/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "8800167fe0215dbf84e873a3391dd47d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/turborepo-caching/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "eb5d8e35360602d8d31d8c72c07d9a96",
+    "semantic_hash": ""
+  },
+  ".agents/skills/tutorial-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "9baf2559eda905722ad90fa3a6a525d0",
+    "semantic_hash": ""
+  },
+  ".agents/skills/typescript-advanced-types/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "292f351d6462f279ddddbfdf8edf7e6d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/typescript-advanced-types/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "94e7a767e8b669ca916c8ccef3bc041a",
+    "semantic_hash": ""
+  },
+  ".agents/skills/typescript-pro/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "0d197a49f5e39095f74c7fb3794c24f2",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ui-ux-designer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d1a9579c76b8c2d2a0a1a7700d6618ca",
+    "semantic_hash": ""
+  },
+  ".agents/skills/ui-visual-validator/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "e1f2fc6964507b87874ddb3d89031085",
+    "semantic_hash": ""
+  },
+  ".agents/skills/unit-testing-test-generate/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "cba5af3ce3ebcdb2f00382fcdf2dc05f",
+    "semantic_hash": ""
+  },
+  ".agents/skills/unity-developer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "599d2941976955a5eb85b739e64b5e64",
+    "semantic_hash": ""
+  },
+  ".agents/skills/unity-ecs-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "5fce52119a307cbd708d16b639baf7a4",
+    "semantic_hash": ""
+  },
+  ".agents/skills/unity-ecs-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "924e7b57895c15f092470aac1cb0ec72",
+    "semantic_hash": ""
+  },
+  ".agents/skills/uv-package-manager/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "f1075f4b9efd13e6b5b0b1c5bfc488ec",
+    "semantic_hash": ""
+  },
+  ".agents/skills/uv-package-manager/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "fcc794d8e414136056042878c832d489",
+    "semantic_hash": ""
+  },
+  ".agents/skills/vector-database-engineer/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "4ee75abc4142f94f5f1d80d50bfcf0fa",
+    "semantic_hash": ""
+  },
+  ".agents/skills/vector-index-tuning/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "78ce94e49e6d99d31e442c7cbd993744",
+    "semantic_hash": ""
+  },
+  ".agents/skills/vector-index-tuning/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "ca9514df4a1e03c8c3ba64b3c088a04d",
+    "semantic_hash": ""
+  },
+  ".agents/skills/wcag-audit-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "50ac67a7c34abf369263fd0a3764b864",
+    "semantic_hash": ""
+  },
+  ".agents/skills/wcag-audit-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "6b28138fc71e8a2d0f1d02a356d7f982",
+    "semantic_hash": ""
+  },
+  ".agents/skills/web3-testing/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "d432cede303a44a7c5a8075ec5019dbc",
+    "semantic_hash": ""
+  },
+  ".agents/skills/workflow-orchestration-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "57a82d5fd020658a00145a4558a2a996",
+    "semantic_hash": ""
+  },
+  ".agents/skills/workflow-patterns/SKILL.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "850415c6d2d68b831320307e406c517c",
+    "semantic_hash": ""
+  },
+  ".agents/skills/workflow-patterns/resources/implementation-playbook.md": {
+    "mtime": 1796130020.0,
+    "seen": 1796729033.0854137,
+    "ast_hash": "f2e173e11927e50f9f1d37f8fbf0ce2e",
     "semantic_hash": ""
   },
   "package-lock.json": {

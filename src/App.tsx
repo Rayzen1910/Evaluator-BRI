@@ -153,6 +153,7 @@ export default function App() {
   const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
   const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
+  const [showAllChangelog, setShowAllChangelog] = useState(false);
 
   const [videoQueue, setVideoQueue] = useState<VideoQueueItem[]>([]);
   const [queueWarning, setQueueWarning] = useState('');
@@ -3102,7 +3103,7 @@ export default function App() {
               </header>
 
               <div className="flex flex-col gap-gutter-sm">
-                {CHANGELOG_DATA.map((entry) => (
+                {(showAllChangelog ? CHANGELOG_DATA : CHANGELOG_DATA.slice(0, 1)).map((entry) => (
                   <article
                     key={entry.version}
                     className={
@@ -3128,6 +3129,24 @@ export default function App() {
                     <p className="text-body-sm text-on-surface-variant leading-relaxed">{entry.summary}</p>
                   </article>
                 ))}
+
+                {CHANGELOG_DATA.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllChangelog((prev) => !prev)}
+                    aria-expanded={showAllChangelog}
+                    className="self-start min-h-[36px] px-3 rounded border border-outline-variant bg-surface-container-low hover:bg-surface-container text-primary font-label text-label-md inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      {showAllChangelog ? 'expand_less' : 'expand_more'}
+                    </span>
+                    <span>
+                      {showAllChangelog
+                        ? 'Sembunyikan versi sebelumnya'
+                        : `Read more (${CHANGELOG_DATA.length - 1} versi sebelumnya)`}
+                    </span>
+                  </button>
+                )}
               </div>
             </section>
 
