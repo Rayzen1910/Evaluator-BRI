@@ -11,6 +11,8 @@ import {
   safeSetItem,
   STORAGE_KEYS,
   StoredGuidesPayload,
+  SYSTEM_INSTRUCTION_V6,
+  VOCAL_ISOLATION_INSTRUCTION,
 } from './evaluatorCore';
 
 export * from './evaluatorCore';
@@ -465,7 +467,15 @@ async function uploadResumableToGemini(params: {
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        lastErr = err instanceof Error ? err : new Error('Koneksi terputus saat mengunggah video.');
+        const msg = err instanceof Error ? err.message : '';
+        lastErr =
+          msg.toLowerCase().includes('failed to fetch') && directUploadUrl
+            ? new Error(
+                'Gagal mengirim video langsung ke Gemini (Failed to fetch / CORS). Masukkan Gemini API Key pribadi di menu Settings > Konfigurasi API Key agar upload berjalan langsung tanpa batas server.'
+              )
+            : err instanceof Error
+              ? err
+              : new Error('Koneksi terputus saat mengunggah video.');
       }
       await abortableDelay(800 * (attempt + 1), signal);
     }
@@ -656,6 +666,461 @@ async function streamModelAnalysis(params: {
   return resultText;
 }
 
+const DIRECT_MODEL_MAP: Record<
+  string,
+  { apiModel: string; thinkingLevel?: 'MEDIUM' | 'LOW' }
+> = {
+  'gemini-4-hydrogen': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'MEDIUM' },
+  'gemini-4-hydrogen-fast': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'LOW' },
+  'gemini-3.1-flash-lite': { apiModel: 'gemini-3.1-flash-lite' },
+};
+
+function buildEffectivePromptForDuration(
+  userPrompt: string,
+  durationSeconds?: number | null,
+  compactRetry = false
+): string {
+  let effective =
+    durationSeconds && durationSeconds >= 480
+      ? `${userPrompt}\n\n[CATATAN VIDEO SANGAT PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 20 baris momen paling penting secara merata dari awal sampai akhir agar seluruh JSON selesai cepat dan utuh tanpa terpotong.]`
+      : durationSeconds && durationSeconds >= 180
+        ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 25 baris momen utama secara merata agar seluruh JSON selesai utuh.]`
+        : userPrompt;
+
+  if (compactRetry) {
+    effective = `${effective}\n\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin saja dan "fullReport" ringkas maksimal 3 paragraf agar JSON tidak terpotong.]`;
+  }
+  return effective;
+}
+
+async function uploadDirectWithApiKey(params: {
+  file: File;
+  apiKey: string;
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  signal?: AbortSignal;
+}): Promise<UploadedGeminiFile> {
+  const { file, apiKey, onProgress, onStatus, signal } = params;
+  const mimeType = file.type || 'video/mp4';
+
+  onStatus('Mengunggah Video...');
+  const startRes = await fetch(
+    `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      signal,
+      headers: {
+        'X-Goog-Upload-Protocol': 'resumable',
+        'X-Goog-Upload-Command': 'start',
+        'X-Goog-Upload-Header-Content-Length': String(file.size),
+        'X-Goog-Upload-Header-Content-Type': mimeType,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ file: { display_name: file.name } }),
+    }
+  );
+
+  if (!startRes.ok) {
+    if (startRes.status === 400 || startRes.status === 401 || startRes.status === 403) {
+      throw new Error(
+        `API Key tidak valid atau akses ditolak (${startRes.status}). Periksa Gemini API Key Anda di Settings > Konfigurasi API Key.`
+      );
+    }
+    throw new Error(`Gagal memulai unggahan ke Gemini (${startRes.status}).`);
+  }
+
+  const uploadUrl =
+    startRes.headers.get('x-goog-upload-url') || startRes.headers.get('X-Goog-Upload-URL');
+  if (!uploadUrl) {
+    throw new Error('Header X-Goog-Upload-URL tidak ditemukan dari Gemini.');
+  }
+
+  return await new Promise<UploadedGeminiFile>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+
+    const xhr = new XMLHttpRequest();
+    const onAbort = () => {
+      xhr.abort();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    xhr.open('POST', uploadUrl, true);
+    xhr.setRequestHeader('X-Goog-Upload-Offset', '0');
+    xhr.setRequestHeader('X-Goog-Upload-Command', 'upload, finalize');
+
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable && ev.total > 0) {
+        onProgress(Math.min(40, Math.round((ev.loaded / ev.total) * 40)));
+      }
+    };
+
+    xhr.onload = () => {
+      signal?.removeEventListener('abort', onAbort);
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}') as { file?: UploadedGeminiFile };
+          if (!parsed.file?.name) {
+            reject(new Error('Metadata file video tidak ditemukan dari respons Gemini.'));
+            return;
+          }
+          resolve({
+            ...parsed.file,
+            mimeType: parsed.file.mimeType || mimeType,
+          });
+        } catch {
+          reject(new Error('Gagal membaca respons metadata file video dari Gemini.'));
+        }
+      } else {
+        reject(new Error(`Gagal mengunggah video ke Gemini (${xhr.status}).`));
+      }
+    };
+
+    xhr.onerror = () => {
+      signal?.removeEventListener('abort', onAbort);
+      reject(new Error('Koneksi terputus saat mengunggah video ke Gemini.'));
+    };
+
+    xhr.send(file);
+  });
+}
+
+async function waitDirectFileReady(params: {
+  initialFile: UploadedGeminiFile;
+  apiKey: string;
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  signal?: AbortSignal;
+}): Promise<UploadedGeminiFile> {
+  const { initialFile, apiKey, onProgress, onStatus, signal } = params;
+  let current = initialFile;
+  let attempts = 0;
+
+  while (current.state === 'PROCESSING' || !current.uri) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (++attempts > 200) {
+      throw new Error('Waktu tunggu pemrosesan video di Gemini habis (>10 menit).');
+    }
+    onStatus('Memproses Video di Gemini...');
+    onProgress(Math.min(85, 42 + Math.round(attempts * 0.5)));
+
+    await abortableDelay(3000, signal);
+
+    const statusRes = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/${current.name}?key=${encodeURIComponent(apiKey)}`,
+      { signal }
+    );
+    if (!statusRes.ok) {
+      throw new Error(`Gagal memeriksa status video di Gemini (${statusRes.status}).`);
+    }
+    const data = (await statusRes.json()) as UploadedGeminiFile;
+    current = {
+      name: data.name || current.name,
+      uri: data.uri || current.uri,
+      mimeType: data.mimeType || current.mimeType,
+      state: data.state,
+    };
+    if (current.state === 'FAILED') {
+      throw new Error(
+        'Pemrosesan file video di server Gemini gagal. Coba kompres atau ekspor ulang ke .mp4.'
+      );
+    }
+  }
+
+  if (!current.uri) {
+    throw new Error('URI file video Gemini tidak ditemukan.');
+  }
+
+  return current;
+}
+
+async function generateDirectContent(params: {
+  apiKey: string;
+  fileUri: string;
+  mimeType: string;
+  modelPresetId: string;
+  userPrompt: string;
+  isolateVoice: boolean;
+  durationSeconds?: number | null;
+  compactRetry: boolean;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const {
+    apiKey,
+    fileUri,
+    mimeType,
+    modelPresetId,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    compactRetry,
+    signal,
+  } = params;
+
+  const spec = DIRECT_MODEL_MAP[modelPresetId] || DIRECT_MODEL_MAP['gemini-4-hydrogen'];
+  const systemText = isolateVoice
+    ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
+    : SYSTEM_INSTRUCTION_V6;
+  const effectivePrompt = buildEffectivePromptForDuration(
+    userPrompt,
+    durationSeconds,
+    compactRetry
+  );
+
+  const generationConfig: Record<string, unknown> = {
+    responseMimeType: 'application/json',
+    mediaResolution: 'MEDIA_RESOLUTION_LOW',
+  };
+  if (spec.thinkingLevel) {
+    generationConfig.thinkingConfig = {
+      thinkingLevel: compactRetry ? 'LOW' : spec.thinkingLevel,
+    };
+  }
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      spec.apiModel
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemText }],
+        },
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { fileData: { fileUri, mimeType } },
+              { text: effectivePrompt },
+            ],
+          },
+        ],
+        generationConfig,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const errBody = await res.text().catch(() => '');
+    throw new AnalyzeHttpError(
+      errBody.slice(0, 180) || `Gemini API Error (${res.status})`,
+      res.status
+    );
+  }
+
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      finishReason?: string;
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const candidate = data.candidates?.[0];
+  const rawText = (candidate?.content?.parts || [])
+    .map((p) => p.text || '')
+    .join('')
+    .trim();
+
+  if (!rawText) {
+    throw new AnalyzeHttpError(
+      'empty_response: AI mengembalikan respons kosong.',
+      502,
+      'empty_response'
+    );
+  }
+
+  if (candidate?.finishReason === 'MAX_TOKENS') {
+    throw new AnalyzeHttpError(
+      'truncated_json: Hasil JSON dari AI terpotong karena respons terlalu panjang.',
+      502,
+      'truncated_json'
+    );
+  }
+
+  return rawText;
+}
+
+async function evaluateVideoDirect(params: {
+  apiKey: string;
+  file: File;
+  initialModel: string;
+  userPrompt: string;
+  isolateVoice: boolean;
+  durationSeconds?: number | null;
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
+  onFallback?: (modelId: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+  const {
+    apiKey,
+    file,
+    initialModel,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    onProgress,
+    onStatus,
+    onStageChange,
+    onFallback,
+    signal,
+  } = params;
+
+  onStatus('Mengunggah Video...');
+  onStageChange?.('uploading');
+
+  let uploadedFileName: string | undefined;
+
+  try {
+    const initialFile = await uploadDirectWithApiKey({
+      file,
+      apiKey,
+      onProgress,
+      onStatus,
+      signal,
+    });
+    uploadedFileName = initialFile.name;
+
+    const readyFile = await waitDirectFileReady({
+      initialFile,
+      apiKey,
+      onProgress,
+      onStatus,
+      signal,
+    });
+
+    const chain = getModelFallbackChain(initialModel);
+    let lastErrorMessage = '';
+
+    for (let i = 0; i < chain.length; i++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const modelId = chain[i];
+      const modelLabel = FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
+      const isFallbackStep = i > 0;
+
+      onStageChange?.(isFallbackStep ? 'fallback' : 'analyzing');
+      if (isFallbackStep) {
+        onFallback?.(modelId);
+      }
+      onStatus(isFallbackStep ? `Fallback ke ${modelLabel}...` : `Menganalisis (${modelLabel})...`);
+      onProgress(90);
+
+      try {
+        const rawText = await generateDirectContent({
+          apiKey,
+          fileUri: readyFile.uri!,
+          mimeType: readyFile.mimeType || file.type || 'video/mp4',
+          modelPresetId: modelId,
+          userPrompt,
+          isolateVoice,
+          durationSeconds,
+          compactRetry: false,
+          signal,
+        });
+        onProgress(100);
+        onStatus('Selesai');
+        return { rawText, usedModel: modelId, didFallback: isFallbackStep };
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+
+        const status = err instanceof AnalyzeHttpError ? err.status : undefined;
+        const code = err instanceof AnalyzeHttpError ? err.code : undefined;
+
+        if (status === 400 || status === 401 || status === 403) {
+          throw new Error(
+            `API Key tidak valid atau akses ditolak (Error ${status}). Periksa Gemini API Key Anda di menu Settings > Konfigurasi API Key.`
+          );
+        }
+
+        const rawMsg = err instanceof Error ? err.message : String(err || '');
+        if (
+          code === 'truncated_json' ||
+          code === 'empty_response' ||
+          rawMsg.includes('truncated_json') ||
+          rawMsg.includes('empty_response')
+        ) {
+          lastErrorMessage = `Output ${modelLabel} terpotong/kosong pada video panjang.`;
+          try {
+            onStageChange?.('fallback');
+            onStatus(`Meringkas output ${modelLabel}...`);
+            onProgress(92);
+            const compactText = await generateDirectContent({
+              apiKey,
+              fileUri: readyFile.uri!,
+              mimeType: readyFile.mimeType || file.type || 'video/mp4',
+              modelPresetId: modelId,
+              userPrompt,
+              isolateVoice,
+              durationSeconds,
+              compactRetry: true,
+              signal,
+            });
+            onProgress(100);
+            onStatus('Selesai');
+            return { rawText: compactText, usedModel: modelId, didFallback: isFallbackStep };
+          } catch (compactErr) {
+            if (compactErr instanceof DOMException && compactErr.name === 'AbortError') {
+              throw compactErr;
+            }
+            if (i < chain.length - 1) continue;
+          }
+        }
+
+        if (isRetryableClientError(err)) {
+          lastErrorMessage =
+            status === 429 || status === 503
+              ? `Model ${modelLabel} sedang sibuk / kuota penuh (${status}).`
+              : `Koneksi/waktu analisis ${modelLabel} terputus (${status || 'timeout'}).`;
+          if (i < chain.length - 1) continue;
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    const lowestModelId = chain[chain.length - 1] || 'gemini-3.1-flash-lite';
+    const lowestLabel = FREE_GEMINI_MODELS.find((m) => m.id === lowestModelId)?.label || lowestModelId;
+    onStageChange?.('fallback');
+    onFallback?.(lowestModelId);
+
+    for (let sec = 60; sec >= 1; sec--) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      onStatus(`Semua model sedang sibuk. Mencoba lagi (${lowestLabel}) dalam ${sec} dtk...`);
+      await abortableDelay(1000, signal);
+    }
+
+    onStatus(`Mencoba ulang (${lowestLabel})...`);
+    onProgress(90);
+    const retryText = await generateDirectContent({
+      apiKey,
+      fileUri: readyFile.uri!,
+      mimeType: readyFile.mimeType || file.type || 'video/mp4',
+      modelPresetId: lowestModelId,
+      userPrompt,
+      isolateVoice,
+      durationSeconds,
+      compactRetry: true,
+      signal,
+    });
+    onProgress(100);
+    onStatus('Selesai');
+    return { rawText: retryText, usedModel: lowestModelId, didFallback: true };
+  } finally {
+    if (uploadedFileName) {
+      void fetch(
+        `https://generativelanguage.googleapis.com/v1beta/${uploadedFileName}?key=${encodeURIComponent(apiKey)}`,
+        { method: 'DELETE', keepalive: true }
+      ).catch(() => {});
+    }
+  }
+}
+
 export async function evaluateVideoViaServer(params: {
   file: File;
   selectedModel: string;
@@ -681,6 +1146,23 @@ export async function evaluateVideoViaServer(params: {
     onFallback,
     signal,
   } = params;
+
+  const customApiKey = getCustomStoredApiKey();
+  if (customApiKey) {
+    return evaluateVideoDirect({
+      apiKey: customApiKey,
+      file,
+      initialModel,
+      userPrompt,
+      isolateVoice,
+      durationSeconds,
+      onProgress,
+      onStatus,
+      onStageChange,
+      onFallback,
+      signal,
+    });
+  }
 
   onStatus('Mengunggah Video...');
   onStageChange?.('uploading');

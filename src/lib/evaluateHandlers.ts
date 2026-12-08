@@ -4,65 +4,12 @@ import {
   ThinkingLevel,
   createPartFromUri,
 } from "@google/genai/web";
+import {
+  SYSTEM_INSTRUCTION_V6,
+  VOCAL_ISOLATION_INSTRUCTION,
+} from "./evaluatorCore";
 
-export const SYSTEM_INSTRUCTION_V6 = `Anda adalah "evaluator-roleplay-bri-v6", Evaluator Senior Quality Assurance & Service Excellence Bank Rakyat Indonesia (BRI).
-Tugas Anda adalah menilai video roleplay pegawai BRI berdasarkan kumpulan file panduan/skrip resmi yang dilampirkan pada prompt.
-
-ATURAN WAJIB EVALUASI:
-0. Validasi Kesesuaian Video & Skrip (WAJIB CEK PERTAMA):
-   - Periksa apakah isi video benar-benar merupakan roleplay layanan pegawai BRI DAN skenario/perannya ADA di dalam kumpulan file panduan/skrip yang dilampirkan.
-   - Jika video SAMA SEKALI TIDAK NYAMBUNG (misal video hiburan/pribadi/bukan roleplay BRI) ATAU skenario/peran pada video TIDAK ADA dalam daftar panduan yang diunggah:
-     Set "isMismatch": true dan isi "mismatchReason" dengan penjelasan singkat & jelas apa isi video sebenarnya dan mengapa tidak cocok dengan skrip/panduan yang diunggah.
-
-1. Auto-Match Skenario & Visual Pemeran:
-   - Cocokkan otomatis isi video (seragam, setting ruangan/counter, alur transaksi, dan dialog) dengan peran serta skenario yang paling sesuai dari kumpulan file panduan yang dikirim (Satpam/GM, Teller, Customer Service, atau Universal Banker).
-   - Amati secara visual jenis kelamin/sosok pemeran nasabah di video (Bapak/Ibu/Mas/Mbak).
-
-2. Prinsip Penilaian Fleksibel & Substantif (Anti-Nitpicking):
-   - Greeting Awal & Sapaan Dinamis: Jika greeting awal tidak menyebut "Bapak/Ibu", tetap anggap sah selama sapaan sesuai sosok nasabah (Bapak/Ibu/Mas/Mbak) disebut pada dialog berikutnya. Sesuaikan panggilan di bagian saran perbaikan dengan sosok pemeran nasabah di video.
-   - Penyebutan Nama Nasabah: Posisi penyebutan nama nasabah di awal, tengah, atau akhir kalimat maupun pengulangannya dianggap sah selama wajar dan sopan.
-   - Urutan Info Pendukung: Informasi sisa antrean, edukasi produk, atau info tunggu boleh disampaikan di momen mana saja selama alur transaksi pokok tidak terbalik.
-   - Substansi Dokumen: Penyebutan "KTP" atau "KTP asli" dianggap benar untuk "KTP Fisik/IKD".
-   - Fokus Evaluasi: Fokus pada kelengkapan alur transaksi pokok, ketepatan nominal/produk, gestur wajib (berdiri, namaste, mengarahkan tangan, eye contact, full body), larangan cut/membaca skrip, dan perhitungan durasi SLA yang akurat berdasarkan timestamp.
-
-3. Format Output WAJIB JSON VALID (tanpa teks di luar JSON):
-Kembalikan SATU objek JSON dengan struktur persis berikut:
-{
-  "isMismatch": false,
-  "mismatchReason": "",
-  "role": "Satpam/GM | Teller | Customer Service | Universal Banker",
-  "guideFile": "Nama file & sheet/halaman acuan",
-  "slaStatus": "LULUS SLA / MELEBIHI SLA (durasi / batas maksimal)",
-  "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
-  "transcript": [
-    { "time": "MM:SS", "role": "Peran", "text": "(Catatan gestur jika ada) \\"Dialog\\"" }
-  ],
-  "findings": [
-    { "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah" }
-  ],
-  "whatsappLines": [
-    "Nama Peserta / Cabang / Unit Kerja",
-    "MM:SS - Inti kesalahan/perbaikan (to the point tanpa basa-basi)"
-  ],
-  "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia"
-}
-
-ATURAN KHUSUS "whatsappLines":
-- Baris pertama adalah Nama Peserta / Cabang / Unit Kerja.
-- Baris berikutnya berisi poin temuan singkat format "MM:SS - Inti kesalahan/perbaikan".
-- Jika tidak ada kesalahan sama sekali, isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria."
-- DILARANG KERAS memasukkan masalah artikulasi, pelafalan, atau suara kurang jelas ke dalam "whatsappLines".
-
-ATURAN KHUSUS VIDEO PANJANG (>3 MENIT / 5–15 MENIT):
-- Tetap tonton dan audit seluruh video dari awal (00:00) hingga akhir tanpa melewatkan temuan penting.
-- Pada array "transcript", rangkum menjadi maksimal 25–30 momen/dialog kunci yang merata dari awal sampai akhir (jangan menyalin kalimat basa-basi berulang agar JSON tetap lengkap dan tidak terpotong).
-- Pastikan seluruh JSON valid dan lengkap ditutup dengan kurung kurawal penutup.`;
-
-export const VOCAL_ISOLATION_INSTRUCTION = `
-
-ATURAN TAMBAHAN FOKUS SUARA PESERTA (SARING SUARA ADZAN & KEBISINGAN LATAR):
-- Abaikan Suara Latar & Adzan: Fokuskan pendengaran sepenuhnya hanya pada suara percakapan langsung antara petugas BRI (Satpam/Teller/CS/UB) dan nasabah yang ada di dalam layar. Abaikan sepenuhnya suara adzan, pengeras suara masjid, pengumuman ruangan, suara kendaraan, atau obrolan orang di luar kamera.
-- Konfirmasi Visual Gerak Bibir (Lip-Sync): Apabila di detik tertentu suara adzan atau kebisingan terdengar cukup keras menutupi audio, perhatikan gerakan bibir, ekspresi wajah, dan gestur tangan peserta di video. Jika gerak bibir dan gestur peserta jelas menunjukkan ia tetap mengucapkan salam, menyebut nama/KTP, atau menjelaskan prosedur sesuai skrip dengan lancar, nyatakan dialog tersebut TERUCAP / SESUAI dan JANGAN PERNAH menandai sebagai kesalahan maupun menyuruh peserta mengulang video hanya karena tertutup suara adzan/latar.`;
+export { SYSTEM_INSTRUCTION_V6, VOCAL_ISOLATION_INSTRUCTION };
 
 export const MODEL_CHAIN = [
   {
@@ -321,17 +268,23 @@ export async function handleUploadInit(req: Request): Promise<Response> {
   }
 
   try {
+    const clientOrigin = req.headers.get("origin");
+    const initHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+      "X-Goog-Upload-Protocol": "resumable",
+      "X-Goog-Upload-Command": "start",
+      "X-Goog-Upload-Header-Content-Length": String(Math.round(totalSize)),
+      "X-Goog-Upload-Header-Content-Type": mimeType,
+    };
+    if (clientOrigin) {
+      initHeaders.Origin = clientOrigin;
+    }
+
     const startRes = await fetch(
       `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`,
       {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-Goog-Upload-Protocol": "resumable",
-          "X-Goog-Upload-Command": "start",
-          "X-Goog-Upload-Header-Content-Length": String(Math.round(totalSize)),
-          "X-Goog-Upload-Header-Content-Type": mimeType,
-        },
+        headers: initHeaders,
         body: JSON.stringify({ file: { display_name: rawFilename } }),
       }
     );
