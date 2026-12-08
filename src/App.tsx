@@ -45,7 +45,9 @@ import {
   formatIndonesianPeriod,
   formatModelRouteBadge,
   formatWeekId,
+  getCustomStoredApiKey,
   getMondayOfCurrentWeek,
+  getUseServerDefaultKey,
   getVideoDurationSeconds,
   GuideItem,
   loadGuidesFromStorage,
@@ -58,7 +60,9 @@ import {
   safeRemoveItem,
   safeSetItem,
   SAMPLE_RESULT,
+  saveCustomStoredApiKey,
   saveGuidesToStorage,
+  setUseServerDefaultKey,
   STORAGE_KEYS,
 } from './lib/evaluator';
 
@@ -138,6 +142,17 @@ export default function App() {
   const [guideParsing, setGuideParsing] = useState(false);
   const [isGuideDragging, setIsGuideDragging] = useState(false);
   const [guideError, setGuideError] = useState('');
+
+  // Per-user Gemini API Key state (stored locally in custom_gemini_api_key)
+  const [customApiKey, setCustomApiKey] = useState<string>(() => getCustomStoredApiKey());
+  const [useServerDefaultKey, setUseServerDefaultKeyState] = useState<boolean>(() =>
+    getUseServerDefaultKey()
+  );
+  const [inlineApiKey, setInlineApiKey] = useState('');
+  const [showInlineApiKey, setShowInlineApiKey] = useState(false);
+  const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
+  const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
+  const [apiKeyFeedback, setApiKeyFeedback] = useState('');
 
   const [videoQueue, setVideoQueue] = useState<VideoQueueItem[]>([]);
   const [queueWarning, setQueueWarning] = useState('');
@@ -359,6 +374,50 @@ export default function App() {
   const persistHistory = (nextHistory: EvaluationRecord[]) => {
     setHistory(nextHistory);
     safeSetItem(STORAGE_KEYS.HISTORY, JSON.stringify(nextHistory));
+  };
+
+  const persistCustomApiKey = (nextKey: string) => {
+    const trimmed = nextKey.trim();
+    saveCustomStoredApiKey(trimmed);
+    setCustomApiKey(trimmed);
+    setSettingsApiInput(trimmed);
+    if (trimmed) {
+      setUseServerDefaultKeyState(false);
+    }
+  };
+
+  const handleSaveInlineApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = inlineApiKey.trim();
+    if (!trimmed) return;
+    persistCustomApiKey(trimmed);
+    setInlineApiKey('');
+    setShowInlineApiKey(false);
+  };
+
+  const handleUseServerDefaultKey = () => {
+    setUseServerDefaultKey(true);
+    setUseServerDefaultKeyState(true);
+  };
+
+  const handleSaveSettingsApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = settingsApiInput.trim();
+    persistCustomApiKey(trimmed);
+    if (trimmed) {
+      setApiKeyFeedback('API Key mandiri berhasil disimpan di perangkat ini.');
+    } else {
+      setApiKeyFeedback('API Key mandiri dikosongkan.');
+    }
+    setTimeout(() => setApiKeyFeedback(''), 3500);
+  };
+
+  const handleResetSettingsApiKey = () => {
+    persistCustomApiKey('');
+    setUseServerDefaultKey(false);
+    setUseServerDefaultKeyState(false);
+    setApiKeyFeedback('API Key mandiri dihapus. Silakan masukkan API Key baru.');
+    setTimeout(() => setApiKeyFeedback(''), 3500);
   };
 
   const handleConfirmClearLocalCache = async () => {
@@ -1484,6 +1543,104 @@ export default function App() {
           </div>
         )}
 
+            {!customApiKey && !useServerDefaultKey ? (
+              <section className="max-w-xl mx-auto bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-xl flex flex-col gap-gutter-md shadow-sm">
+                <header className="flex items-start gap-gutter-sm">
+                  <div className="w-10 h-10 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                      key
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    <h2 className="font-headline text-headline-sm text-on-surface">
+                      Masukkan Gemini API Key Anda
+                    </h2>
+                    <p className="text-body-sm text-on-surface-variant">
+                      Setiap pengguna memakai API Key pribadi (gratis di Google AI Studio) agar kuota evaluasi tidak berebut satu sama lain.
+                    </p>
+                  </div>
+                </header>
+
+                <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1.5 text-body-sm text-on-surface-variant">
+                  <p className="font-label text-label-md text-on-surface">Cara Mendapatkan API Key Gratis (3 Langkah):</p>
+                  <p>
+                    1. Buka{' '}
+                    <a
+                      href="https://aistudio.google.com/apikeys"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary font-medium underline"
+                    >
+                      aistudio.google.com/apikeys
+                    </a>{' '}
+                    lalu login dengan akun Google pribadi (<code>@gmail.com</code>).
+                  </p>
+                  <p>
+                    2. Jika halaman tidak langsung terbuka, buka{' '}
+                    <a
+                      href="https://aistudio.google.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary font-medium underline"
+                    >
+                      aistudio.google.com
+                    </a>{' '}
+                    lalu ketuk menu <strong>Get API key</strong> di sisi kiri bawah, lalu pilih <strong>Create API key</strong>.
+                  </p>
+                  <p>3. Salin (Copy) kode kunci tersebut dan tempelkan di kolom bawah ini.</p>
+                </div>
+
+                <form onSubmit={handleSaveInlineApiKey} className="flex flex-col gap-gutter-sm">
+                  <label htmlFor="inline-api-key" className="font-label text-label-md text-on-surface">
+                    Gemini API Key Pribadi
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      id="inline-api-key"
+                      type={showInlineApiKey ? 'text' : 'password'}
+                      value={inlineApiKey}
+                      onChange={(e) => setInlineApiKey(e.target.value)}
+                      placeholder="Tempel API Key dari Google AI Studio..."
+                      autoComplete="off"
+                      className="w-full min-h-[44px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineApiKey(!showInlineApiKey)}
+                      aria-label={showInlineApiKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                      className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {showInlineApiKey ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                  <p className="text-[12px] text-on-surface-variant">
+                    Tersimpan aman hanya di perangkat Anda sendiri (<code>custom_gemini_api_key</code>) dan bisa diubah kapan saja di menu <strong>Settings</strong>.
+                  </p>
+                  <div className="flex flex-col sm:flex-row gap-gutter-sm pt-1">
+                    <button
+                      type="submit"
+                      disabled={!inlineApiKey.trim()}
+                      className="flex-1 min-h-[44px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-45"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        check_circle
+                      </span>
+                      <span>Simpan &amp; Mulai Evaluasi</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleUseServerDefaultKey}
+                      className="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container-low text-on-surface-variant font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all"
+                    >
+                      Lewati (Pakai Default Server)
+                    </button>
+                  </div>
+                </form>
+              </section>
+            ) : (
+            <>
             {/* Navigation Tabs: Tab 1 (Input) & Tab 2 (Hasil Evaluasi) */}
             <nav
               aria-label="Navigasi utama"
@@ -2465,6 +2622,8 @@ export default function App() {
                 )}
               </div>
             )}
+            </>
+            )}
         </div>
 
         {/* VIEW 2: SETTINGS */}
@@ -2475,13 +2634,126 @@ export default function App() {
               <div>
                 <h2 className="font-headline text-headline-md text-on-surface">Pengaturan &amp; Bantuan</h2>
                 <p className="text-body-sm text-on-surface-variant">
-                  Kelola notifikasi pengingat, penyimpanan lokal, riwayat update, dan bantuan QA
+                  Kelola API Key Gemini, notifikasi pengingat, penyimpanan lokal, riwayat update, dan bantuan QA
                 </p>
               </div>
               <span className="px-gutter-sm py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
                 v{CURRENT_APP_VERSION}
               </span>
             </div>
+
+            {/* Kartu 0: Konfigurasi API Key Gemini (Per Pengguna) */}
+            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
+                <div className="flex items-center gap-gutter-sm">
+                  <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      key
+                    </span>
+                  </div>
+                  <div>
+                    <h3 className="font-headline text-headline-sm text-on-surface">
+                      Konfigurasi API Key Gemini
+                    </h3>
+                    <p className="text-body-sm text-on-surface-variant">
+                      Setiap pengguna disarankan memakai API Key pribadi agar kuota tidak bentrok
+                    </p>
+                  </div>
+                </div>
+
+                {customApiKey ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                    Kunci Pribadi Aktif
+                  </span>
+                ) : useServerDefaultKey ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
+                    Pakai Default Server
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" />
+                    Belum Diatur
+                  </span>
+                )}
+              </header>
+
+              <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 text-body-sm text-on-surface-variant">
+                <p>
+                  Buat API Key gratis di{' '}
+                  <a
+                    href="https://aistudio.google.com/apikeys"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary font-medium underline"
+                  >
+                    aistudio.google.com/apikeys
+                  </a>{' '}
+                  (atau buka{' '}
+                  <a
+                    href="https://aistudio.google.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-primary font-medium underline"
+                  >
+                    aistudio.google.com
+                  </a>{' '}
+                  → klik <strong>Get API key</strong> di menu kiri → <strong>Create API key</strong>).
+                </p>
+              </div>
+
+              {apiKeyFeedback && (
+                <div role="status" className="bg-success-container text-on-success-container rounded p-gutter-sm text-body-sm">
+                  {apiKeyFeedback}
+                </div>
+              )}
+
+              <form onSubmit={handleSaveSettingsApiKey} className="flex flex-col gap-gutter-sm">
+                <div className="relative flex items-center">
+                  <input
+                    type={showSettingsApiKey ? 'text' : 'password'}
+                    value={settingsApiInput}
+                    onChange={(e) => setSettingsApiInput(e.target.value)}
+                    placeholder="Masukkan Gemini API Key pribadi Anda..."
+                    autoComplete="off"
+                    className="w-full min-h-[42px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSettingsApiKey(!showSettingsApiKey)}
+                    aria-label={showSettingsApiKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                    className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      {showSettingsApiKey ? 'visibility_off' : 'visibility'}
+                    </span>
+                  </button>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                  <button
+                    type="submit"
+                    className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      save
+                    </span>
+                    <span>Simpan API Key</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!customApiKey && !useServerDefaultKey}
+                    onClick={handleResetSettingsApiKey}
+                    className="min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all disabled:opacity-45"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      delete_outline
+                    </span>
+                    <span>Hapus Kunci Mandiri</span>
+                  </button>
+                </div>
+              </form>
+            </section>
 
             {/* Kartu 1: Pengaturan Notifikasi Pengingat */}
             <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
@@ -2736,7 +3008,7 @@ export default function App() {
                     <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
                       menu_book
                     </span>
-                    <span>Panduan Singkat Penggunaan (3 Langkah)</span>
+                    <span>Panduan Singkat Penggunaan (4 Langkah)</span>
                   </span>
                   <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">
                     {shortGuideOpen ? 'expand_less' : 'expand_more'}
@@ -2746,15 +3018,27 @@ export default function App() {
                 {shortGuideOpen && (
                   <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-2 text-body-sm text-on-surface-variant">
                     <p>
-                      <strong className="text-on-surface">1. Unggah File Skrip:</strong> Masukkan file panduan Excel
+                      <strong className="text-on-surface">1. Masukkan API Key Pribadi:</strong> Ambil API Key gratis dari{' '}
+                      <a
+                        href="https://aistudio.google.com/apikeys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary underline"
+                      >
+                        aistudio.google.com/apikeys
+                      </a>{' '}
+                      (atau menu <strong>Get API key</strong> di sidebar Google AI Studio) lalu simpan di halaman awal atau di menu <strong>Settings</strong>.
+                    </p>
+                    <p>
+                      <strong className="text-on-surface">2. Unggah File Skrip:</strong> Masukkan file panduan Excel
                       (<code>.xlsx</code>/<code>.xls</code>), PDF, atau Word (<code>.docx</code>) di tab Evaluasi.
                     </p>
                     <p>
-                      <strong className="text-on-surface">2. Unggah / Rekam Video Roleplay:</strong> Pilih hingga 5
+                      <strong className="text-on-surface">3. Unggah / Rekam Video Roleplay:</strong> Pilih hingga 5
                       video peserta (atau rekam langsung tab Dashboard BRI di laptop), lalu klik Mulai Evaluasi.
                     </p>
                     <p>
-                      <strong className="text-on-surface">3. Cek Hasil &amp; Salin Ringkasan WhatsApp:</strong> Buka
+                      <strong className="text-on-surface">4. Cek Hasil &amp; Salin Ringkasan WhatsApp:</strong> Buka
                       tab hasil tiap video (<code>Video 1</code>–<code>Video 5</code>) dan klik tombol Copy Ringkasan
                       WhatsApp.
                     </p>
@@ -3294,43 +3578,48 @@ export default function App() {
             <div className="flex flex-col gap-gutter-sm overflow-y-auto pr-1 text-body-sm">
               {[
                 {
+                  icon: 'key',
+                  title: '1. Siapkan API Key Gemini Pribadi (1 Orang 1 Kunci)',
+                  desc: 'Buka aistudio.google.com/apikeys (atau aistudio.google.com → menu Get API key di kiri bawah → Create API key) menggunakan akun @gmail.com pribadi, lalu masukkan di halaman awal atau di Settings → Konfigurasi API Key agar kuota tidak bentrok dengan pengguna lain.',
+                },
+                {
                   icon: 'upload_file',
-                  title: '1. Panduan Roleplay Minggu Ini (.xlsx / .pdf / .docx)',
+                  title: '2. Panduan Roleplay Minggu Ini (.xlsx / .pdf / .docx)',
                   desc: 'Tempat memasukkan file skrip/aturan resmi sebagai acuan penilaian AI. Bisa klik tombol "+ Tambah File" atau langsung tarik file dari folder Download. File kembar otomatis ditolak, dan daftar panduan otomatis di-reset tiap hari Senin.',
                 },
                 {
                   icon: 'smart_toy',
-                  title: '2. Pilih Model AI Penilai (Default: Auto)',
+                  title: '3. Pilih Model AI Penilai (Default: Auto)',
                   desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai durasi video (<2 mnt: Flash Lite, ≥2 mnt: Gemini 4 Hydrogen) dan otomatis pindah ke cadangan (atau tunggu 60 detik) jika kuota penuh. Pilihan manual juga tersedia.',
                 },
                 {
                   icon: 'video_file',
-                  title: '3. Antrean Multi-Video (Maks. 5) & Rekam Tab',
+                  title: '4. Antrean Multi-Video (Maks. 5) & Rekam Tab',
                   desc: 'Bisa pilih/tarik hingga 5 video sekaligus. Khusus di laptop, tombol "Rekam Layar / Tab Browser" memungkinkan rekam langsung tab Dashboard BRI tanpa download (ingat centang "Bagikan audio tab"). Video diproses satu per satu dengan jeda 8 detik agar stabil.',
                 },
                 {
                   icon: 'graphic_eq',
-                  title: '4. Fokus Suara Peserta (Saring Adzan & Kebisingan)',
+                  title: '5. Fokus Suara Peserta (Saring Adzan & Kebisingan)',
                   desc: 'Aktif otomatis untuk menjernihkan suara percakapan petugas & nasabah, mengabaikan suara adzan/speaker masjid/kebisingan luar, serta mengonfirmasi ucapan lewat gerak bibir peserta.',
                 },
                 {
                   icon: 'stop_circle',
-                  title: '5. Hentikan Analisis & Cek Video Tidak Sesuai',
+                  title: '6. Hentikan Analisis & Cek Video Tidak Sesuai',
                   desc: 'Jika salah memasukkan video saat proses upload/analisis berjalan, klik "Hentikan" untuk membatalkan. Jika isi video tidak nyambung atau tidak ada dalam skrip yang diunggah, aplikasi otomatis memberi peringatan.',
                 },
                 {
                   icon: 'chat',
-                  title: '6. Wadah Hasil per Video & Salin Semua WA',
+                  title: '7. Wadah Hasil per Video & Salin Semua WA',
                   desc: 'Tiap video punya tab hasilnya sendiri (Video 1–Video 5) agar tidak tertukar. Jika minimal 2 video selesai, muncul tombol "Salin Semua Ringkasan WA" untuk menyalin semua ringkasan sekaligus ke grup.',
                 },
                 {
                   icon: 'install_mobile',
-                  title: '7. Menu Settings, Pengingat Minggu 21.00 & PWA',
-                  desc: 'Buka menu Settings di bar bawah untuk mengatur Notifikasi Pengingat Mingguan (tiap Minggu pukul 21.00 WIB sebelum panduan reset), melihat Changelog, atau menghapus cache lokal. Di HP, pasang aplikasi ke layar utama lewat "Add to Home Screen".',
+                  title: '8. Menu Settings, Pengingat Minggu 21.00 & PWA',
+                  desc: 'Buka menu Settings di bar bawah untuk mengatur API Key, Notifikasi Pengingat Mingguan (tiap Minggu pukul 21.00 WIB sebelum panduan reset), melihat Changelog, atau menghapus cache lokal. Di HP, pasang aplikasi ke layar utama lewat "Add to Home Screen".',
                 },
                 {
                   icon: 'support_agent',
-                  title: '8. Riwayat & Q&A Bantuan Teknis',
+                  title: '9. Riwayat & Q&A Bantuan Teknis',
                   desc: 'Riwayat menyimpan 10 evaluasi terakhir di perangkat. Jika ada kendala atau pertanyaan, hubungi 0895329689737 (Fatar Dhani Muhasibi) via WhatsApp (Sen–Jum 16.00–21.00, Sab–Min 06.00–22.00) atau lewat tombol di halaman Settings.',
                 },
               ].map((item) => (

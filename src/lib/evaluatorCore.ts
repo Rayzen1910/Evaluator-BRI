@@ -34,6 +34,10 @@ export interface EvaluationRecord {
 }
 
 export const STORAGE_KEYS = {
+  CUSTOM_API_KEY: 'custom_gemini_api_key',
+  API_KEY: 'bri_eval_gemini_key',
+  LEGACY_API_KEY: 'gemini_api_key',
+  USE_SERVER_DEFAULT_KEY: 'bri_eval_use_server_key',
   MODEL_ID: 'bri_eval_gemini_model',
   GUIDES: 'bri_roleplay_guides_v1',
   WEEK_ID: 'bri_roleplay_week_id_v1',

@@ -97,11 +97,17 @@ function getEnvApiKey(): string | undefined {
   return proc?.env?.GEMINI_API_KEY?.trim() || undefined;
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = getEnvApiKey();
+function resolveRequestApiKey(req: Request): string | undefined {
+  const custom = req.headers.get("x-gemini-api-key")?.trim();
+  if (custom) return custom;
+  return getEnvApiKey();
+}
+
+function getGeminiClient(apiKeyOverride?: string): GoogleGenAI {
+  const apiKey = apiKeyOverride?.trim() || getEnvApiKey();
   if (!apiKey) {
     throw new Error(
-      "GEMINI_API_KEY belum terpasang di server. Tambahkan GEMINI_API_KEY di Environment Variables Vercel atau panel Settings > Secrets."
+      "API Key Gemini belum diisi. Masukkan API Key Anda di halaman awal atau menu Settings > Konfigurasi API Key."
     );
   }
   return new GoogleGenAI({
@@ -282,14 +288,14 @@ export async function handleUploadInit(req: Request): Promise<Response> {
     return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
-  const apiKey = getEnvApiKey();
+  const apiKey = resolveRequestApiKey(req);
   if (!apiKey) {
     return jsonResponse(
       {
         error:
-          "GEMINI_API_KEY belum terpasang di server. Tambahkan GEMINI_API_KEY di Environment Variables Vercel atau panel Settings > Secrets.",
+          "API Key Gemini belum diisi. Masukkan API Key Anda di menu Settings > Konfigurasi API Key.",
       },
-      500
+      401
     );
   }
 
@@ -335,7 +341,7 @@ export async function handleUploadInit(req: Request): Promise<Response> {
       if (startRes.status === 400 || startRes.status === 401 || startRes.status === 403) {
         return jsonResponse(
           {
-            error: `Akses Gemini API ditolak (${startRes.status}). Periksa kembali GEMINI_API_KEY di Vercel / Secrets.`,
+            error: `Akses Gemini API ditolak (${startRes.status}). Periksa kembali API Key Anda di menu Settings > Konfigurasi API Key.`,
           },
           startRes.status
         );
@@ -374,9 +380,9 @@ export async function handleUploadChunk(req: Request): Promise<Response> {
     return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
-  const apiKey = getEnvApiKey();
+  const apiKey = resolveRequestApiKey(req);
   if (!apiKey) {
-    return jsonResponse({ error: "GEMINI_API_KEY belum terpasang di server." }, 500);
+    return jsonResponse({ error: "API Key Gemini belum diisi." }, 401);
   }
 
   const token = req.headers.get("x-upload-token") || "";
@@ -477,7 +483,7 @@ export async function handleFileStatus(req: Request): Promise<Response> {
   }
 
   try {
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(resolveRequestApiKey(req));
     const file = await ai.files.get({ name });
     return jsonResponse({
       name: file.name,
@@ -510,7 +516,7 @@ export async function handleFileDelete(req: Request): Promise<Response> {
   }
 
   try {
-    const ai = getGeminiClient();
+    const ai = getGeminiClient(resolveRequestApiKey(req));
     await ai.files.delete({ name });
   } catch {
     // Ignore cleanup errors
@@ -523,14 +529,14 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
     return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
-  const apiKey = getEnvApiKey();
+  const apiKey = resolveRequestApiKey(req);
   if (!apiKey) {
     return jsonResponse(
       {
         error:
-          "GEMINI_API_KEY belum terpasang di server. Tambahkan GEMINI_API_KEY di Environment Variables Vercel atau panel Settings > Secrets.",
+          "API Key Gemini belum diisi. Masukkan API Key Anda di menu Settings > Konfigurasi API Key.",
       },
-      500
+      401
     );
   }
 
@@ -611,7 +617,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
       const heartbeat = setInterval(safePing, 4000);
 
       try {
-        const ai = getGeminiClient();
+        const ai = getGeminiClient(apiKey);
         const config: Record<string, unknown> = {
           systemInstruction,
           mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,

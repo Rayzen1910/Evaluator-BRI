@@ -15,6 +15,51 @@ import {
 
 export * from './evaluatorCore';
 
+export function getCustomStoredApiKey(): string {
+  const custom = safeGetItem(STORAGE_KEYS.CUSTOM_API_KEY);
+  if (custom && custom.trim()) return custom.trim();
+  const prev = safeGetItem(STORAGE_KEYS.API_KEY);
+  if (prev && prev.trim()) {
+    safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, prev.trim());
+    return prev.trim();
+  }
+  const legacy = safeGetItem(STORAGE_KEYS.LEGACY_API_KEY);
+  if (legacy && legacy.trim()) {
+    safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, legacy.trim());
+    return legacy.trim();
+  }
+  return '';
+}
+
+export function saveCustomStoredApiKey(key: string): void {
+  const trimmed = key.trim();
+  if (trimmed) {
+    safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, trimmed);
+    safeRemoveItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY);
+  } else {
+    safeRemoveItem(STORAGE_KEYS.CUSTOM_API_KEY);
+    safeRemoveItem(STORAGE_KEYS.API_KEY);
+    safeRemoveItem(STORAGE_KEYS.LEGACY_API_KEY);
+  }
+}
+
+export function getUseServerDefaultKey(): boolean {
+  return safeGetItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY) === '1';
+}
+
+export function setUseServerDefaultKey(enabled: boolean): void {
+  if (enabled) {
+    safeSetItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY, '1');
+  } else {
+    safeRemoveItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY);
+  }
+}
+
+function getApiKeyHeaders(): Record<string, string> {
+  const key = getCustomStoredApiKey();
+  return key ? { 'x-gemini-api-key': key } : {};
+}
+
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 const IDB_NAME = 'bri_roleplay_evaluator_db';
@@ -281,7 +326,7 @@ async function uploadResumableToGemini(params: {
 
   const initRes = await fetch('/api/evaluate/upload-init', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...getApiKeyHeaders() },
     body: JSON.stringify({
       filename: file.name,
       mimeType: file.type || 'video/mp4',
@@ -332,6 +377,7 @@ async function uploadResumableToGemini(params: {
             'X-Upload-Token': uploadToken,
             'X-Upload-Offset': String(start),
             'X-Upload-Final': isFinal ? '1' : '0',
+            ...getApiKeyHeaders(),
           },
           body: chunkBlob,
           signal,
@@ -411,7 +457,7 @@ async function waitForGeminiFileReady(params: {
 
     const statusRes = await fetch(
       `/api/evaluate/file-status?name=${encodeURIComponent(current.name)}`,
-      { signal }
+      { headers: { ...getApiKeyHeaders() }, signal }
     );
     const data = (await statusRes.json().catch(() => ({}))) as UploadedGeminiFile & {
       error?: string;
@@ -464,7 +510,7 @@ async function streamModelAnalysis(params: {
 
   const res = await fetch('/api/evaluate/analyze', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...getApiKeyHeaders() },
     body: JSON.stringify({
       fileUri,
       mimeType,
@@ -647,7 +693,7 @@ export async function evaluateVideoViaServer(params: {
 
         if (status === 400 || status === 401 || status === 403) {
           throw new Error(
-            `Akses API ditolak atau konfigurasi tidak valid (Error ${status}). Periksa GEMINI_API_KEY di Vercel / Settings > Secrets.`
+            `API Key tidak valid atau akses ditolak (Error ${status}). Periksa Gemini API Key Anda di menu Settings > Konfigurasi API Key.`
           );
         }
 
@@ -736,7 +782,7 @@ export async function evaluateVideoViaServer(params: {
     if (uploadedFileName) {
       void fetch('/api/evaluate/file-delete', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...getApiKeyHeaders() },
         body: JSON.stringify({ name: uploadedFileName }),
         keepalive: true,
       }).catch(() => {});
