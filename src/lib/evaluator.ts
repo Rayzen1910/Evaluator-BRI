@@ -221,40 +221,30 @@ export function getVideoDurationSeconds(file: File): Promise<number | null> {
   });
 }
 
-export async function evaluateVideoViaServer(params: {
+const CHUNK_UPLOAD_THRESHOLD_BYTES = 3 * 1024 * 1024;
+const CHUNK_SIZE_BYTES = 4 * 1024 * 1024; // 4 MB aman di Cloud Run (32MB limit) maupun proxy HTTP
+
+async function uploadSingleShotVideo(params: {
   file: File;
-  selectedModel: string;
   initialModel: string;
   userPrompt: string;
   isolateVoice?: boolean;
+  durationSeconds?: number | null;
   onProgress: (pct: number) => void;
-  onStatus: (status: string) => void;
-  onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
-  onFallback?: (modelId: string) => void;
   signal?: AbortSignal;
-}): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
-  const {
-    file,
-    initialModel,
-    userPrompt,
-    isolateVoice,
-    onProgress,
-    onStatus,
-    onStageChange,
-    onFallback,
-    signal,
-  } = params;
-
-  onStatus('Mengunggah Video...');
-  onStageChange?.('uploading');
+}): Promise<string> {
+  const { file, initialModel, userPrompt, isolateVoice, durationSeconds, onProgress, signal } = params;
 
   const formData = new FormData();
   formData.append('video', file);
   formData.append('initialModel', initialModel);
   formData.append('userPrompt', userPrompt);
   formData.append('isolateVoice', String(Boolean(isolateVoice)));
+  if (durationSeconds && Number.isFinite(durationSeconds)) {
+    formData.append('durationSeconds', String(Math.round(durationSeconds)));
+  }
 
-  const { jobId } = await new Promise<{ jobId: string }>((resolve, reject) => {
+  return await new Promise<string>((resolve, reject) => {
     if (signal?.aborted) {
       reject(new DOMException('Aborted', 'AbortError'));
       return;
@@ -278,7 +268,7 @@ export async function evaluateVideoViaServer(params: {
       try {
         const parsed = JSON.parse(xhr.responseText || '{}');
         if (xhr.status >= 200 && xhr.status < 300 && parsed.jobId) {
-          resolve({ jobId: parsed.jobId as string });
+          resolve(parsed.jobId as string);
         } else {
           reject(new Error(parsed.error || `Gagal memulai evaluasi (${xhr.status}).`));
         }
@@ -296,6 +286,155 @@ export async function evaluateVideoViaServer(params: {
     };
     xhr.send(formData);
   });
+}
+
+async function uploadChunkedVideo(params: {
+  file: File;
+  initialModel: string;
+  userPrompt: string;
+  isolateVoice?: boolean;
+  durationSeconds?: number | null;
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const { file, initialModel, userPrompt, isolateVoice, durationSeconds, onProgress, onStatus, signal } = params;
+  const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE_BYTES));
+
+  const initRes = await fetch('/api/evaluate/chunk-init', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      filename: file.name,
+      mimeType: file.type || 'video/mp4',
+      totalSize: file.size,
+      totalChunks,
+    }),
+    signal,
+  });
+  const initData = (await initRes.json().catch(() => ({}))) as { uploadId?: string; error?: string };
+  if (!initRes.ok || !initData.uploadId) {
+    throw new Error(initData.error || `Gagal menyiapkan unggah bertahap (${initRes.status}).`);
+  }
+
+  const uploadId = initData.uploadId;
+
+  for (let index = 0; index < totalChunks; index++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const start = index * CHUNK_SIZE_BYTES;
+    const end = Math.min(file.size, start + CHUNK_SIZE_BYTES);
+    const chunkBlob = file.slice(start, end);
+
+    onStatus(`Mengunggah Video (${index + 1}/${totalChunks})...`);
+
+    let uploaded = false;
+    let lastErr: Error | null = null;
+
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      try {
+        const fd = new FormData();
+        fd.append('chunkIndex', String(index));
+        fd.append('chunk', chunkBlob, `part-${index}.bin`);
+
+        const chunkRes = await fetch(`/api/evaluate/chunk/${encodeURIComponent(uploadId)}`, {
+          method: 'POST',
+          body: fd,
+          signal,
+        });
+        const chunkData = (await chunkRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+        if (chunkRes.ok && chunkData.ok) {
+          uploaded = true;
+          break;
+        }
+        lastErr = new Error(chunkData.error || `Gagal unggah bagian ${index + 1} (${chunkRes.status}).`);
+        if (chunkRes.status >= 400 && chunkRes.status < 500 && chunkRes.status !== 408 && chunkRes.status !== 429) {
+          break;
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        lastErr = err instanceof Error ? err : new Error('Koneksi terputus saat mengunggah bagian video.');
+      }
+      await abortableDelay(800 * (attempt + 1), signal);
+    }
+
+    if (!uploaded) {
+      throw lastErr || new Error(`Gagal mengunggah video pada bagian ${index + 1}/${totalChunks}.`);
+    }
+
+    onProgress(Math.min(35, Math.round(((index + 1) / totalChunks) * 35)));
+  }
+
+  onStatus('Menyatukan file video di server...');
+  const completeRes = await fetch(`/api/evaluate/chunk-complete/${encodeURIComponent(uploadId)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      initialModel,
+      userPrompt,
+      isolateVoice: Boolean(isolateVoice),
+      durationSeconds: durationSeconds && Number.isFinite(durationSeconds) ? Math.round(durationSeconds) : undefined,
+    }),
+    signal,
+  });
+  const completeData = (await completeRes.json().catch(() => ({}))) as { jobId?: string; error?: string };
+  if (!completeRes.ok || !completeData.jobId) {
+    throw new Error(completeData.error || `Gagal memproses file video (${completeRes.status}).`);
+  }
+
+  return completeData.jobId;
+}
+
+export async function evaluateVideoViaServer(params: {
+  file: File;
+  selectedModel: string;
+  initialModel: string;
+  userPrompt: string;
+  isolateVoice?: boolean;
+  durationSeconds?: number | null;
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
+  onFallback?: (modelId: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+  const {
+    file,
+    initialModel,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    onProgress,
+    onStatus,
+    onStageChange,
+    onFallback,
+    signal,
+  } = params;
+
+  onStatus('Mengunggah Video...');
+  onStageChange?.('uploading');
+
+  const jobId =
+    file.size > CHUNK_UPLOAD_THRESHOLD_BYTES
+      ? await uploadChunkedVideo({
+          file,
+          initialModel,
+          userPrompt,
+          isolateVoice,
+          durationSeconds,
+          onProgress,
+          onStatus,
+          signal,
+        })
+      : await uploadSingleShotVideo({
+          file,
+          initialModel,
+          userPrompt,
+          isolateVoice,
+          durationSeconds,
+          onProgress,
+          signal,
+        });
 
   const handleCancelOnServer = () => {
     void fetch(`/api/evaluate/cancel/${encodeURIComponent(jobId)}`, { method: 'POST' }).catch(() => {});
@@ -304,11 +443,25 @@ export async function evaluateVideoViaServer(params: {
 
   try {
     let notifiedFallback = false;
+    let consecutivePollErrors = 0;
+
     while (true) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       await abortableDelay(1500, signal);
 
-      const statusRes = await fetch(`/api/evaluate/status/${encodeURIComponent(jobId)}`, { signal });
+      let statusRes: Response;
+      try {
+        statusRes = await fetch(`/api/evaluate/status/${encodeURIComponent(jobId)}`, { signal });
+        consecutivePollErrors = 0;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        consecutivePollErrors++;
+        if (consecutivePollErrors >= 5) {
+          throw new Error('Koneksi ke server terputus saat memantau hasil analisis.');
+        }
+        continue;
+      }
+
       const data = (await statusRes.json().catch(() => ({}))) as {
         status?: string;
         statusText?: string;

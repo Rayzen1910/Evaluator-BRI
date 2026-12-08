@@ -1,4 +1,4 @@
-const MAX_BROWSER_FILTER_BYTES = 100 * 1024 * 1024; // 100 MB
+const MAX_BROWSER_FILTER_BYTES = 25 * 1024 * 1024; // 25 MB batas aman RAM browser
 const FILTER_TIMEOUT_MS = 10_000; // 10 detik batas aman agar tidak memblokir evaluasi
 
 export interface VocalFilterChainNodes {
@@ -100,9 +100,11 @@ export function createFilteredRecordingStream(rawStream: MediaStream): {
 export async function preprocessVideoVocalFilter(
   file: File,
   onStatus: (status: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  durationSeconds?: number | null
 ): Promise<File> {
   if (
+    (durationSeconds !== null && durationSeconds !== undefined && durationSeconds > 10) ||
     file.size >= MAX_BROWSER_FILTER_BYTES ||
     typeof AudioContext === 'undefined' ||
     typeof OfflineAudioContext === 'undefined' ||

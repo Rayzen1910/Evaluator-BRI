@@ -84,12 +84,18 @@ test('resolveInitialModel routes Auto mode by video duration and respects manual
   assert.equal(resolveInitialModel('auto', 90), 'gemini-3.1-flash-lite');
   assert.equal(resolveInitialModel('auto', 150), 'gemini-4-hydrogen');
   assert.equal(resolveInitialModel('auto', null), 'gemini-4-hydrogen');
+  assert.equal(resolveInitialModel('gemini-4-hydrogen-fast', 600), 'gemini-4-hydrogen-fast');
   assert.equal(resolveInitialModel('gemini-3.1-flash-lite', 300), 'gemini-3.1-flash-lite');
-  assert.deepEqual(getModelFallbackChain('gemini-4-hydrogen'), ['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+  assert.deepEqual(getModelFallbackChain('gemini-4-hydrogen'), [
+    'gemini-4-hydrogen',
+    'gemini-4-hydrogen-fast',
+    'gemini-3.1-flash-lite',
+  ]);
 });
 
 test('formatModelRouteBadge and formatDuration display clean labels', () => {
   assert.equal(formatModelRouteBadge('auto', 'gemini-4-hydrogen', false), 'Auto -> 4 Hydrogen');
+  assert.equal(formatModelRouteBadge('gemini-4-hydrogen-fast', 'gemini-4-hydrogen-fast', false), '4 Hydrogen Cepat');
   assert.equal(formatModelRouteBadge('auto', 'gemini-3.1-flash-lite', true), 'Auto -> Fallback 3.1 Flash-Lite');
   assert.equal(formatDuration(125), '02:05');
   assert.equal(formatDuration(null), '--:--');
@@ -164,4 +170,28 @@ test('medianBridge detects Median/GoNative User-Agent, bridge plugins, and exter
     buildMedianExternalOpenUrl('https://eval.example.app/?tab=settings'),
     'median://window/open?url=https%3A%2F%2Feval.example.app%2F%3Ftab%3Dsettings&mode=external'
   );
+});
+
+test('parseEvaluationMarkdown extracts outer JSON even with surrounding prose', () => {
+  const wrapped = [
+    'Berikut hasil evaluasi roleplay 10 menit:',
+    JSON.stringify({
+      isMismatch: false,
+      role: 'Customer Service',
+      guideFile: 'Panduan_CS.pdf',
+      slaStatus: 'MELEBIHI SLA (10:05 / Maks 07:00)',
+      technicalStatus: 'MEDIA_RESOLUTION_LOW',
+      transcript: [{ time: '00:05', role: 'CS', text: '"Selamat pagi."' }],
+      findings: [{ time: '09:40', wrong: 'Belum tutup salam', shouldBe: 'Ucapkan salam penutup.' }],
+      whatsappLines: ['Video 1 — Ani', '09:40 - Tambahkan salam penutup'],
+      fullReport: 'Ringkasan 10 menit lengkap.',
+    }),
+    'Selesai.',
+  ].join('\n');
+
+  assert.equal(detectScriptMismatch(wrapped), null);
+  const parsed = parseEvaluationMarkdown(wrapped, 'Video 1 — Ani', 'ani_10min.mp4', [], 'gemini-4-hydrogen');
+  assert.equal(parsed.roleBadge, 'Customer Service');
+  assert.equal(parsed.slaStatus, 'MELEBIHI SLA (10:05 / Maks 07:00)');
+  assert.equal(parsed.findings?.length, 1);
 });

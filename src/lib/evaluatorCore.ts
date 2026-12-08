@@ -65,7 +65,15 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
     shortLabel: '4 Hydrogen',
     badge: 'Rekomendasi',
     pros: 'Paling pintar & teliti membaca ucapan, gerakan tubuh, dan kecocokan skrip.',
-    cons: 'Prosesnya sedikit lebih lama dibanding Flash Lite.',
+    cons: 'Prosesnya sedikit lebih lama dibanding mode cepat atau Flash Lite.',
+  },
+  {
+    id: 'gemini-4-hydrogen-fast',
+    label: 'Gemini 4 Hydrogen (Cepat)',
+    shortLabel: '4 Hydrogen Cepat',
+    badge: 'Seimbang',
+    pros: 'Memakai model Gemini 4 Hydrogen dengan mode berpikir ringan (Thinking Low) — jauh lebih akurat dari Flash Lite dan lebih stabil untuk video panjang.',
+    cons: 'Penalaran lebih ringkas dibanding mode Hydrogen standar untuk kasus yang sangat rumit.',
   },
   {
     id: 'gemini-3.1-flash-lite',
@@ -269,13 +277,24 @@ function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
-  if (!cleaned.startsWith('{')) return null;
-  try {
-    const parsed = JSON.parse(cleaned);
-    return parsed && typeof parsed === 'object' ? (parsed as GeminiEvalJson) : null;
-  } catch {
-    return null;
+  const candidates = [cleaned];
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    candidates.push(cleaned.slice(firstBrace, lastBrace + 1));
   }
+  for (const candidate of candidates) {
+    if (!candidate.startsWith('{')) continue;
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as GeminiEvalJson;
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return null;
 }
 
 export function detectScriptMismatch(rawText: string): string | null {

@@ -497,6 +497,28 @@ export default function App() {
         const res = await registerMedianNativePush();
         setMedianPushProvider(res.provider);
         setMedianPushActive(res.subscribed);
+
+        if (res.provider === 'onesignal') {
+          try {
+            const apiRes = await fetch('/api/push/median-test', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                subscriptionId: res.subscriptionId || undefined,
+                delaySeconds: 0,
+              }),
+            });
+            const data = (await apiRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+            if (apiRes.ok && data.ok) {
+              setTestNotifFeedback('Push Native OneSignal berhasil dikirim ke perangkat Anda!');
+              setTimeout(() => setTestNotifFeedback(''), 5000);
+              return;
+            }
+          } catch {
+            // Fall through to status hint below
+          }
+        }
+
         setTestNotifFeedback(
           res.subscribed
             ? `Bridge Native Median (${res.provider.toUpperCase()}) aktif & siap menerima push dari dashboard Median/OneSignal Anda!`
@@ -504,7 +526,7 @@ export default function App() {
         );
       } else {
         setTestNotifFeedback(
-          'Tes dalam aplikasi (Pop-up + Getar HP) jalan! Untuk notifikasi latar belakang di bar HP tanpa rebuild APK Median, ketuk "Buka di Chrome (Notif Asli)" di atas.'
+          'Tes dalam aplikasi (Pop-up + Getar HP) jalan! Untuk notifikasi latar belakang di bar HP pada file APK, buat APK gratis via PWABuilder.com atau buka link di Chrome.'
         );
       }
       setTimeout(() => setTestNotifFeedback(''), 6000);
@@ -586,12 +608,53 @@ export default function App() {
         const res = await registerMedianNativePush();
         setMedianPushProvider(res.provider);
         setMedianPushActive(res.subscribed);
+
+        if (res.provider === 'onesignal') {
+          setPushBusy(true);
+          try {
+            const apiRes = await fetch('/api/push/median-test', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                subscriptionId: res.subscriptionId || undefined,
+                delaySeconds: 5,
+              }),
+            });
+            const data = (await apiRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+            setPushBusy(false);
+            if (apiRes.ok && data.ok) {
+              setDelayedPushSec(5);
+              const timer = window.setInterval(() => {
+                setDelayedPushSec((prev) => {
+                  if (prev === null || prev <= 1) {
+                    window.clearInterval(timer);
+                    return null;
+                  }
+                  return prev - 1;
+                });
+              }, 1000);
+              setTestNotifFeedback(
+                'Push OneSignal dijadwalkan! Kunci layar HP sekarang — notifikasi masuk dalam 5 detik.'
+              );
+              setTimeout(() => setTestNotifFeedback(''), 7000);
+              return;
+            }
+            if (data.error) {
+              setTestNotifFeedback(data.error);
+              setTimeout(() => setTestNotifFeedback(''), 6500);
+              return;
+            }
+          } catch {
+            setPushBusy(false);
+          }
+        }
+
         setTestNotifFeedback(
           `Perangkat Median (${res.provider.toUpperCase()}) sudah terdaftar. Kirim uji push latar belakang dari dashboard OneSignal / Firebase Anda.`
         );
       } else {
         setTestNotifFeedback(
-          'Gagal karena aplikasi dibuka dari WebView Median (tanpa plugin Push berbayar). Ketuk "Buka di Chrome (Notif Asli)" di atas untuk memasang versi PWA gratis yang mendukung Web Push latar belakang!'
+          'Gagal karena APK Median WebView tidak mendukung Web Push tanpa plugin berbayar. Untuk membagikan APK dengan notifikasi otomatis, generate APK gratis di PWABuilder.com dari URL server aplikasi ini.'
         );
       }
       setTimeout(() => setTestNotifFeedback(''), 6500);
@@ -838,7 +901,8 @@ export default function App() {
               ? await preprocessVideoVocalFilter(
                   item.file,
                   (detail) => updateQueueItem(item.id, { statusDetail: detail }),
-                  controller.signal
+                  controller.signal,
+                  dur
                 )
               : item.file;
 
@@ -846,10 +910,13 @@ export default function App() {
 
           const userPrompt = [
             `File Video: ${item.name}`,
+            dur ? `Durasi Video: ${formatDuration(dur)} (${Math.round(dur)} detik)` : '',
             '',
             'KUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:',
             combinedGuidesText,
-          ].join('\n');
+          ]
+            .filter(Boolean)
+            .join('\n');
 
           const { rawText, usedModel, didFallback } = await evaluateVideoViaServer({
             file: fileForUpload,
@@ -857,6 +924,7 @@ export default function App() {
             initialModel,
             userPrompt,
             isolateVoice,
+            durationSeconds: dur,
             onProgress: (pct) => updateQueueItem(item.id, { progress: pct }),
             onStatus: (detail) => updateQueueItem(item.id, { statusDetail: detail }),
             onStageChange: (stage) =>
@@ -2495,16 +2563,15 @@ export default function App() {
                         Terdeteksi Dibuka Melalui Aplikasi Median (WebView)
                       </p>
                       <p>
-                        Pembungkus APK Median standar memblokir Web Push browser di Android/iPhone. Agar
-                        notifikasi benar-benar masuk ke layar kunci HP seperti WhatsApp secara gratis:
-                        buka link ini di <strong>Chrome</strong> lalu ketuk{' '}
-                        <strong>Pasang Aplikasi (PWA)</strong> — ikon BRI tetap terpasang di layar utama HP
-                        seperti APK dengan Push Notification asli.
+                        Pembungkus APK Median standar memblokir Web Push browser di Android/iPhone. Jika
+                        ingin membagikan file <strong>.apk</strong> ke banyak pengguna dengan notifikasi
+                        layar kunci otomatis seperti WhatsApp secara gratis, buat APK melalui{' '}
+                        <strong>PWABuilder.com</strong> (menggunakan Chrome Engine) dari URL server aplikasi
+                        ini — pengguna tinggal install APK biasa tanpa setting Chrome manual.
                       </p>
                       <p className="text-[12px] opacity-85">
-                        Jika tetap memakai APK Median, aktifkan plugin native{' '}
-                        <strong>OneSignal</strong> atau <strong>Firebase Cloud Messaging</strong> di Median
-                        App Studio (bridge otomatis sudah aktif di aplikasi ini).
+                        Atau untuk mencoba langsung sekarang: ketuk <strong>Buka di Chrome</strong> di bawah,
+                        lalu jika tetap memakai APK Median aktifkan plugin <strong>OneSignal</strong>.
                       </p>
                     </div>
                   </div>

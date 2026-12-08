@@ -185,6 +185,88 @@ export async function sendPushNotificationToSubscription(
   }
 }
 
+export function hasOneSignalServerConfig(): boolean {
+  return Boolean(
+    process.env.ONESIGNAL_APP_ID?.trim() &&
+      process.env.ONESIGNAL_REST_API_KEY?.trim()
+  );
+}
+
+const ONESIGNAL_STATE_FILE = path.join(DATA_DIR, "onesignal-state.json");
+
+function readLastOneSignalSundayKey(): string | undefined {
+  if (!fs.existsSync(ONESIGNAL_STATE_FILE)) return undefined;
+  try {
+    const parsed = JSON.parse(
+      fs.readFileSync(ONESIGNAL_STATE_FILE, "utf8")
+    ) as { lastSentSundayKey?: string };
+    return parsed.lastSentSundayKey;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeLastOneSignalSundayKey(dateKey: string): void {
+  ensureDataDir();
+  fs.writeFileSync(
+    ONESIGNAL_STATE_FILE,
+    JSON.stringify({ lastSentSundayKey: dateKey }, null, 2),
+    { mode: 0o600 }
+  );
+}
+
+export async function sendOneSignalNotification(params: {
+  title: string;
+  body: string;
+  subscriptionId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const appId = process.env.ONESIGNAL_APP_ID?.trim();
+  const restKey = process.env.ONESIGNAL_REST_API_KEY?.trim();
+  if (!appId || !restKey) {
+    return {
+      ok: false,
+      error: "ONESIGNAL_APP_ID / ONESIGNAL_REST_API_KEY belum terpasang di server.",
+    };
+  }
+
+  const payload: Record<string, unknown> = {
+    app_id: appId,
+    headings: { en: params.title, id: params.title },
+    contents: { en: params.body, id: params.body },
+    priority: 10,
+  };
+
+  if (params.subscriptionId) {
+    payload.include_subscription_ids = [params.subscriptionId];
+  } else {
+    payload.included_segments = ["Subscribed Users"];
+  }
+
+  try {
+    const res = await fetch("https://api.onesignal.com/notifications", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Key ${restKey}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      return {
+        ok: false,
+        error: `OneSignal API error (${res.status}): ${errText.slice(0, 140)}`,
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Gagal menghubungi OneSignal API.",
+    };
+  }
+}
+
 export function startWeeklyPushScheduler(): NodeJS.Timeout {
   initWebPush();
 
@@ -214,6 +296,16 @@ export function startWeeklyPushScheduler(): NodeJS.Timeout {
 
     if (changed) {
       saveSubscriptions(subscriptions);
+    }
+
+    if (hasOneSignalServerConfig() && readLastOneSignalSundayKey() !== dateKey) {
+      const osRes = await sendOneSignalNotification({
+        title: PUSH_REMINDER_PAYLOAD.title,
+        body: PUSH_REMINDER_PAYLOAD.body,
+      });
+      if (osRes.ok) {
+        writeLastOneSignalSundayKey(dateKey);
+      }
     }
   };
 

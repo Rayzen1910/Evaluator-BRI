@@ -6,7 +6,7 @@ import os from "os";
 import path from "path";
 import crypto from "crypto";
 import multer from "multer";
-import { GoogleGenAI, MediaResolution, createPartFromUri } from "@google/genai";
+import { GoogleGenAI, MediaResolution, ThinkingLevel, createPartFromUri } from "@google/genai";
 import {
   isValidPushEndpointUrl,
   PUSH_REMINDER_PAYLOAD,
@@ -14,8 +14,10 @@ import {
 } from "./src/lib/pushSchedule";
 import {
   getVapidPublicKey,
+  hasOneSignalServerConfig,
   hasPushSubscription,
   removePushSubscriptionByEndpoint,
+  sendOneSignalNotification,
   sendPushNotificationToSubscription,
   startWeeklyPushScheduler,
   upsertPushSubscription,
@@ -72,7 +74,12 @@ ATURAN KHUSUS "whatsappLines":
 - Baris pertama adalah Nama Peserta / Cabang / Unit Kerja.
 - Baris berikutnya berisi poin temuan singkat format "MM:SS - Inti kesalahan/perbaikan".
 - Jika tidak ada kesalahan sama sekali, isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria."
-- DILARANG KERAS memasukkan masalah artikulasi, pelafalan, atau suara kurang jelas ke dalam "whatsappLines".`;
+- DILARANG KERAS memasukkan masalah artikulasi, pelafalan, atau suara kurang jelas ke dalam "whatsappLines".
+
+ATURAN KHUSUS VIDEO PANJANG (>3 MENIT / 5–15 MENIT):
+- Tetap tonton dan audit seluruh video dari awal (00:00) hingga akhir tanpa melewatkan temuan penting.
+- Pada array "transcript", rangkum menjadi maksimal 25–30 momen/dialog kunci yang merata dari awal sampai akhir (jangan menyalin kalimat basa-basi berulang agar JSON tetap lengkap dan tidak terpotong).
+- Pastikan seluruh JSON valid dan lengkap ditutup dengan kurung kurawal penutup.`;
 
 const VOCAL_ISOLATION_INSTRUCTION = `
 
@@ -81,8 +88,24 @@ ATURAN TAMBAHAN FOKUS SUARA PESERTA (SARING SUARA ADZAN & KEBISINGAN LATAR):
 - Konfirmasi Visual Gerak Bibir (Lip-Sync): Apabila di detik tertentu suara adzan atau kebisingan terdengar cukup keras menutupi audio, perhatikan gerakan bibir, ekspresi wajah, dan gestur tangan peserta di video. Jika gerak bibir dan gestur peserta jelas menunjukkan ia tetap mengucapkan salam, menyebut nama/KTP, atau menjelaskan prosedur sesuai skrip dengan lancar, nyatakan dialog tersebut TERUCAP / SESUAI dan JANGAN PERNAH menandai sebagai kesalahan maupun menyuruh peserta mengulang video hanya karena tertutup suara adzan/latar.`;
 
 const MODEL_CHAIN = [
-  { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen" },
-  { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash Lite" }
+  {
+    presetId: "gemini-4-hydrogen",
+    apiModel: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen",
+    thinkingLevel: ThinkingLevel.MEDIUM
+  },
+  {
+    presetId: "gemini-4-hydrogen-fast",
+    apiModel: "gemini-4-hydrogen",
+    label: "Gemini 4 Hydrogen (Cepat)",
+    thinkingLevel: ThinkingLevel.LOW
+  },
+  {
+    presetId: "gemini-3.1-flash-lite",
+    apiModel: "gemini-3.1-flash-lite",
+    label: "Gemini 3.1 Flash Lite",
+    thinkingLevel: undefined
+  }
 ] as const;
 
 interface JobRecord {
@@ -100,11 +123,43 @@ interface JobRecord {
 
 const jobs = new Map<string, JobRecord>();
 
+interface ChunkUploadSession {
+  uploadId: string;
+  originalFilename: string;
+  mimeType: string;
+  totalSize: number;
+  totalChunks: number;
+  partsDir: string;
+  receivedChunks: Set<number>;
+  receivedBytes: number;
+  createdAt: number;
+}
+
+const chunkUploads = new Map<string, ChunkUploadSession>();
+const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function cleanupPartsDir(dirPath: string): void {
+  try {
+    if (fs.existsSync(dirPath)) {
+      fs.rmSync(dirPath, { recursive: true, force: true });
+    }
+  } catch {
+    // ignore cleanup failure
+  }
+}
+
 setInterval(() => {
   const cutoff = Date.now() - 60 * 60 * 1000;
   for (const [id, job] of jobs.entries()) {
     if (job.createdAt < cutoff) {
       jobs.delete(id);
+    }
+  }
+  for (const [uploadId, session] of chunkUploads.entries()) {
+    if (session.createdAt < cutoff) {
+      cleanupPartsDir(session.partsDir);
+      chunkUploads.delete(uploadId);
     }
   }
 }, 10 * 60 * 1000).unref();
@@ -118,12 +173,19 @@ const upload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, uploadDir),
     filename: (_req, file, cb) => {
-      const ext = path.extname(file.originalname) || ".mp4";
+      const ext = path.extname(path.basename(file.originalname || "")) || ".mp4";
       cb(null, `${Date.now()}-${crypto.randomBytes(6).toString("hex")}${ext}`);
     }
   }),
   limits: {
-    fileSize: 500 * 1024 * 1024
+    fileSize: MAX_VIDEO_BYTES
+  }
+});
+
+const chunkUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: 10 * 1024 * 1024
   }
 });
 
@@ -149,6 +211,7 @@ function getGeminiClient(): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
+      timeout: 300_000,
       headers: {
         "User-Agent": "aistudio-build"
       }
@@ -156,8 +219,8 @@ function getGeminiClient(): GoogleGenAI {
   });
 }
 
-function buildFallbackChain(initialModel: string): Array<{ id: string; label: string }> {
-  const idx = MODEL_CHAIN.findIndex((m) => m.id === initialModel);
+function buildFallbackChain(initialModel: string): Array<(typeof MODEL_CHAIN)[number]> {
+  const idx = MODEL_CHAIN.findIndex((m) => m.presetId === initialModel);
   if (idx === -1) return [...MODEL_CHAIN];
   return MODEL_CHAIN.slice(idx);
 }
@@ -168,8 +231,51 @@ function getHttpStatusFromError(err: unknown): number | undefined {
   if (typeof record.status === "number") return record.status;
   if (typeof record.code === "number") return record.code;
   const msg = typeof record.message === "string" ? record.message : "";
-  const match = msg.match(/\b(400|401|403|404|429|500|503)\b/);
+  const match = msg.match(/\b(400|401|403|404|408|413|429|500|502|503|504)\b/);
   return match ? Number(match[1]) : undefined;
+}
+
+function isRetryableEvaluationError(err: unknown, status?: number): boolean {
+  if (status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return true;
+  }
+  const msg = (err instanceof Error ? err.message : String(err || "")).toLowerCase();
+  return (
+    msg.includes("timeout") ||
+    msg.includes("timed out") ||
+    msg.includes("deadline") ||
+    msg.includes("econnreset") ||
+    msg.includes("fetch failed") ||
+    msg.includes("socket") ||
+    msg.includes("unavailable") ||
+    msg.includes("resource_exhausted") ||
+    msg.includes("truncated_json") ||
+    msg.includes("empty_response")
+  );
+}
+
+function isValidEvalJsonResponse(rawText: string): boolean {
+  const cleaned = (rawText || "")
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  const candidates = [cleaned];
+  const first = cleaned.indexOf("{");
+  const last = cleaned.lastIndexOf("}");
+  if (first !== -1 && last > first) {
+    candidates.push(cleaned.slice(first, last + 1));
+  }
+  for (const candidate of candidates) {
+    if (!candidate.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object") return true;
+    } catch {
+      // try next
+    }
+  }
+  return false;
 }
 
 async function delayWithAbort(ms: number, jobId: string): Promise<void> {
@@ -192,8 +298,10 @@ async function processEvaluationJob(params: {
   initialModel: string;
   userPrompt: string;
   isolateVoice: boolean;
+  durationSeconds?: number;
 }): Promise<void> {
-  const { jobId, tempFilePath, originalFilename, mimeType, initialModel, userPrompt, isolateVoice } = params;
+  const { jobId, tempFilePath, originalFilename, mimeType, initialModel, userPrompt, isolateVoice, durationSeconds } =
+    params;
 
   const updateJob = (patch: Partial<JobRecord>) => {
     const existing = jobs.get(jobId);
@@ -226,20 +334,20 @@ async function processEvaluationJob(params: {
     let currentFile = uploadedFile;
     let attempts = 0;
     while (currentFile.state === "PROCESSING") {
-      if (++attempts > 80) {
-        throw new Error("Waktu tunggu pemrosesan video di Gemini habis.");
+      if (++attempts > 160) {
+        throw new Error("Waktu tunggu pemrosesan video di Gemini habis (>8 menit).");
       }
       updateJob({
         status: "uploading",
         statusText: "Memproses Video di Gemini...",
-        progress: Math.min(85, 45 + attempts * 2)
+        progress: Math.min(85, 45 + Math.round(attempts * 0.5))
       });
       await delayWithAbort(3000, jobId);
       currentFile = await ai.files.get({ name: currentFile.name! });
     }
 
     if (currentFile.state === "FAILED") {
-      throw new Error("Pemrosesan video di Gemini gagal.");
+      throw new Error("Pemrosesan file video di server Gemini gagal. Coba kompres atau ekspor ulang ke .mp4.");
     }
     if (!currentFile.uri) {
       throw new Error("URI file video Gemini tidak ditemukan.");
@@ -248,6 +356,11 @@ async function processEvaluationJob(params: {
     const systemInstruction = isolateVoice
       ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
       : SYSTEM_INSTRUCTION_V6;
+
+    const effectivePrompt =
+      durationSeconds && durationSeconds >= 180
+        ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 25 baris momen utama secara merata agar seluruh JSON selesai utuh.]`
+        : userPrompt;
 
     const chain = buildFallbackChain(initialModel);
     let lastErrorMessage = "";
@@ -265,40 +378,59 @@ async function processEvaluationJob(params: {
         status: isFallbackStep ? "fallback" : "analyzing",
         statusText: isFallbackStep ? `Fallback ke ${model.label}...` : `Menganalisis (${model.label})...`,
         progress: 90,
-        usedModel: model.id,
+        usedModel: model.presetId,
         didFallback: isFallbackStep
       });
 
-      const invokeModel = () =>
-        ai!.models.generateContent({
-          model: model.id,
+      const invokeModel = async (compactRetry = false): Promise<string> => {
+        const promptToSend = compactRetry
+          ? `${effectivePrompt}\n\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin saja dan "fullReport" ringkas maksimal 3 paragraf agar JSON tidak terpotong.]`
+          : effectivePrompt;
+
+        const config: Record<string, unknown> = {
+          systemInstruction,
+          mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
+          responseMimeType: "application/json"
+        };
+
+        if (model.thinkingLevel) {
+          config.thinkingConfig = {
+            thinkingLevel: compactRetry ? ThinkingLevel.LOW : model.thinkingLevel
+          };
+        }
+
+        const response = await ai!.models.generateContent({
+          model: model.apiModel,
           contents: [
             createPartFromUri(currentFile.uri!, currentFile.mimeType || mimeType),
-            userPrompt
+            promptToSend
           ],
-          config: {
-            systemInstruction,
-            mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
-            responseMimeType: "application/json"
-          }
+          config
         });
 
-      try {
-        const response = await invokeModel();
         const rawText = (response.text ?? "").trim();
         if (!rawText) {
-          throw new Error("Gemini tidak mengembalikan teks evaluasi.");
+          throw new Error("empty_response: Gemini tidak mengembalikan teks evaluasi.");
         }
+        if (!isValidEvalJsonResponse(rawText)) {
+          throw new Error("truncated_json: Hasil JSON dari AI terpotong karena respons terlalu panjang.");
+        }
+        return rawText;
+      };
+
+      try {
+        const rawText = await invokeModel(false);
         updateJob({
           status: "done",
           statusText: "Selesai",
           progress: 100,
-          usedModel: model.id,
+          usedModel: model.presetId,
           didFallback: isFallbackStep,
           rawText
         });
         return;
       } catch (err) {
+        console.error(`[Evaluator] Model ${model.presetId} attempt error:`, err);
         const status = getHttpStatusFromError(err);
         if (status === 400 || status === 401 || status === 403) {
           throw new Error(
@@ -306,16 +438,51 @@ async function processEvaluationJob(params: {
           );
         }
 
-        if (status === 429 || status === 503) {
-          lastErrorMessage = `Model ${model.label} sedang sibuk / kuota penuh (${status}).`;
+        const rawMsg = err instanceof Error ? err.message : String(err);
+
+        if (rawMsg.includes("truncated_json") || rawMsg.includes("empty_response")) {
+          lastErrorMessage = `Output ${model.label} terpotong/kosong pada video panjang.`;
+          try {
+            updateJob({
+              status: "fallback",
+              statusText: `Meringkas output ${model.label}...`,
+              progress: 92
+            });
+            const compactText = await invokeModel(true);
+            updateJob({
+              status: "done",
+              statusText: "Selesai",
+              progress: 100,
+              usedModel: model.presetId,
+              didFallback: isFallbackStep,
+              rawText: compactText
+            });
+            return;
+          } catch (compactErr) {
+            console.error(`[Evaluator] Compact retry on ${model.presetId} failed:`, compactErr);
+            if (i < chain.length - 1) {
+              continue;
+            }
+          }
+        }
+
+        if (isRetryableEvaluationError(err, status)) {
+          lastErrorMessage =
+            status === 429 || status === 503
+              ? `Model ${model.label} sedang sibuk / kuota penuh (${status}).`
+              : `Koneksi/waktu analisis ${model.label} terputus (${status || "timeout"}).`;
           if (i < chain.length - 1) {
             continue;
           }
 
-          for (let sec = 60; sec > 0; sec--) {
+          const cooldownSec = status === 429 || status === 503 ? 60 : 8;
+          for (let sec = cooldownSec; sec > 0; sec--) {
             updateJob({
               status: "fallback",
-              statusText: `Kuota penuh (${status}), cooldown ${sec} dtk...`,
+              statusText:
+                cooldownSec > 10
+                  ? `Kuota penuh (${status}), cooldown ${sec} dtk...`
+                  : `Koneksi sibuk, mencoba ulang ${sec} dtk...`,
               progress: 90
             });
             await delayWithAbort(1000, jobId);
@@ -327,16 +494,12 @@ async function processEvaluationJob(params: {
             progress: 95
           });
 
-          const retryRes = await invokeModel();
-          const retryText = (retryRes.text ?? "").trim();
-          if (!retryText) {
-            throw new Error("Gemini tidak mengembalikan teks evaluasi.");
-          }
+          const retryText = await invokeModel(true);
           updateJob({
             status: "done",
             statusText: "Selesai",
             progress: 100,
-            usedModel: model.id,
+            usedModel: model.presetId,
             didFallback: true,
             rawText: retryText
           });
@@ -349,6 +512,7 @@ async function processEvaluationJob(params: {
 
     throw new Error(lastErrorMessage || "Gagal mengevaluasi video.");
   } catch (err) {
+    console.error("[Evaluator] Job failed:", err);
     const message = err instanceof Error ? err.message : "Terjadi kesalahan saat mengevaluasi video.";
     updateJob({
       status: "error",
@@ -373,6 +537,176 @@ async function processEvaluationJob(params: {
   }
 }
 
+app.post("/api/evaluate/chunk-init", (req: Request, res: Response) => {
+  const rawName = typeof req.body?.filename === "string" ? path.basename(req.body.filename) : "video.mp4";
+  const mimeType = inferVideoMimeType(
+    rawName,
+    typeof req.body?.mimeType === "string" ? req.body.mimeType : undefined
+  );
+  const totalSize = Number(req.body?.totalSize ?? 0);
+  const totalChunks = Number(req.body?.totalChunks ?? 0);
+
+  if (!Number.isFinite(totalSize) || totalSize <= 0 || totalSize > MAX_VIDEO_BYTES) {
+    res.status(400).json({ error: "Ukuran video harus antara 1 byte hingga 500 MB." });
+    return;
+  }
+  if (!Number.isInteger(totalChunks) || totalChunks <= 0 || totalChunks > 250) {
+    res.status(400).json({ error: "Jumlah bagian unggahan video tidak valid." });
+    return;
+  }
+
+  if (!process.env.GEMINI_API_KEY) {
+    res.status(500).json({
+      error: "GEMINI_API_KEY belum terpasang di server. Silakan periksa konfigurasi pada panel Settings > Secrets."
+    });
+    return;
+  }
+
+  const uploadId = crypto.randomUUID();
+  const partsDir = path.join(uploadDir, `${uploadId}.parts`);
+  fs.mkdirSync(partsDir, { recursive: true });
+
+  chunkUploads.set(uploadId, {
+    uploadId,
+    originalFilename: rawName || "video.mp4",
+    mimeType,
+    totalSize,
+    totalChunks,
+    partsDir,
+    receivedChunks: new Set<number>(),
+    receivedBytes: 0,
+    createdAt: Date.now()
+  });
+
+  res.json({ uploadId });
+});
+
+app.post("/api/evaluate/chunk/:uploadId", chunkUpload.single("chunk"), (req: Request, res: Response) => {
+  const uploadId = String(req.params.uploadId || "");
+  if (!UUID_REGEX.test(uploadId)) {
+    res.status(400).json({ error: "ID unggahan tidak valid." });
+    return;
+  }
+
+  const session = chunkUploads.get(uploadId);
+  if (!session) {
+    res.status(404).json({ error: "Sesi unggahan tidak ditemukan atau sudah kedaluwarsa." });
+    return;
+  }
+
+  const chunkIndex = Number(req.body?.chunkIndex);
+  if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= session.totalChunks) {
+    res.status(400).json({ error: "Indeks bagian video tidak valid." });
+    return;
+  }
+
+  if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+    res.status(400).json({ error: "Data bagian video kosong." });
+    return;
+  }
+
+  const partPath = path.join(session.partsDir, `part-${String(chunkIndex).padStart(5, "0")}`);
+  if (!session.receivedChunks.has(chunkIndex)) {
+    if (session.receivedBytes + req.file.buffer.length > MAX_VIDEO_BYTES) {
+      cleanupPartsDir(session.partsDir);
+      chunkUploads.delete(uploadId);
+      res.status(413).json({ error: "Total ukuran video melebihi batas maksimum 500 MB." });
+      return;
+    }
+    session.receivedBytes += req.file.buffer.length;
+    session.receivedChunks.add(chunkIndex);
+  }
+
+  fs.writeFileSync(partPath, req.file.buffer);
+  res.json({ ok: true, received: session.receivedChunks.size, total: session.totalChunks });
+});
+
+app.post("/api/evaluate/chunk-complete/:uploadId", (req: Request, res: Response) => {
+  const uploadId = String(req.params.uploadId || "");
+  if (!UUID_REGEX.test(uploadId)) {
+    res.status(400).json({ error: "ID unggahan tidak valid." });
+    return;
+  }
+
+  const session = chunkUploads.get(uploadId);
+  if (!session) {
+    res.status(404).json({ error: "Sesi unggahan tidak ditemukan atau sudah kedaluwarsa." });
+    return;
+  }
+
+  if (session.receivedChunks.size !== session.totalChunks) {
+    res.status(400).json({
+      error: `Bagian video belum lengkap (${session.receivedChunks.size}/${session.totalChunks}).`
+    });
+    return;
+  }
+
+  const initialModel =
+    typeof req.body?.initialModel === "string" ? req.body.initialModel : "gemini-4-hydrogen";
+  const userPrompt = typeof req.body?.userPrompt === "string" ? req.body.userPrompt : "";
+  const isolateVoice = req.body?.isolateVoice === true || req.body?.isolateVoice === "true";
+  const rawDur = Number(req.body?.durationSeconds);
+  const durationSeconds = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : undefined;
+
+  if (!userPrompt.trim()) {
+    cleanupPartsDir(session.partsDir);
+    chunkUploads.delete(uploadId);
+    res.status(400).json({ error: "Panduan roleplay wajib disertakan." });
+    return;
+  }
+
+  const ext = path.extname(session.originalFilename) || ".mp4";
+  const assembledPath = path.join(uploadDir, `${uploadId}${ext}`);
+
+  try {
+    const fd = fs.openSync(assembledPath, "w");
+    try {
+      for (let i = 0; i < session.totalChunks; i++) {
+        const partPath = path.join(session.partsDir, `part-${String(i).padStart(5, "0")}`);
+        const buf = fs.readFileSync(partPath);
+        fs.writeSync(fd, buf);
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (err) {
+    cleanupPartsDir(session.partsDir);
+    chunkUploads.delete(uploadId);
+    if (fs.existsSync(assembledPath)) {
+      fs.unlinkSync(assembledPath);
+    }
+    const msg = err instanceof Error ? err.message : "Gagal menyatukan bagian video.";
+    res.status(500).json({ error: msg });
+    return;
+  }
+
+  cleanupPartsDir(session.partsDir);
+  chunkUploads.delete(uploadId);
+
+  const jobId = crypto.randomUUID();
+  jobs.set(jobId, {
+    id: jobId,
+    status: "uploading",
+    statusText: "Mengunggah video ke Gemini...",
+    progress: 38,
+    createdAt: Date.now(),
+    aborted: false
+  });
+
+  void processEvaluationJob({
+    jobId,
+    tempFilePath: assembledPath,
+    originalFilename: session.originalFilename,
+    mimeType: session.mimeType,
+    initialModel,
+    userPrompt,
+    isolateVoice,
+    durationSeconds
+  });
+
+  res.json({ jobId });
+});
+
 app.post("/api/evaluate/start", upload.single("video"), (req: Request, res: Response) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
@@ -395,6 +729,8 @@ app.post("/api/evaluate/start", upload.single("video"), (req: Request, res: Resp
       typeof req.body?.initialModel === "string" ? req.body.initialModel : "gemini-4-hydrogen";
     const userPrompt = typeof req.body?.userPrompt === "string" ? req.body.userPrompt : "";
     const isolateVoice = req.body?.isolateVoice === "true" || req.body?.isolateVoice === true;
+    const rawDur = Number(req.body?.durationSeconds);
+    const durationSeconds = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : undefined;
 
     if (!userPrompt.trim()) {
       if (fs.existsSync(req.file.path)) {
@@ -423,7 +759,8 @@ app.post("/api/evaluate/start", upload.single("video"), (req: Request, res: Resp
       mimeType,
       initialModel,
       userPrompt,
-      isolateVoice
+      isolateVoice,
+      durationSeconds
     });
 
     res.json({ jobId });
@@ -547,6 +884,82 @@ app.post("/api/push/test", async (req: Request, res: Response) => {
   }
 
   res.json({ ok: true, delivered: true });
+});
+
+app.post("/api/push/median-test", async (req: Request, res: Response) => {
+  if (!hasOneSignalServerConfig()) {
+    res.status(400).json({
+      ok: false,
+      error: "ONESIGNAL_APP_ID / ONESIGNAL_REST_API_KEY belum terpasang di server.",
+    });
+    return;
+  }
+
+  const rawId = typeof req.body?.subscriptionId === "string" ? req.body.subscriptionId.trim() : "";
+  if (rawId && !/^[a-zA-Z0-9_-]{8,128}$/.test(rawId)) {
+    res.status(400).json({ ok: false, error: "ID langganan OneSignal tidak valid." });
+    return;
+  }
+
+  const rawDelay = Number(req.body?.delaySeconds ?? 0);
+  const delaySeconds = Number.isFinite(rawDelay)
+    ? Math.max(0, Math.min(15, Math.round(rawDelay)))
+    : 0;
+
+  const title = "🔔 Evaluator Roleplay BRI";
+  const body =
+    delaySeconds > 0
+      ? "Notifikasi latar belakang aktif! Ini contoh pengingat otomatis Minggu pukul 21.00 WIB sebelum panduan terhapus."
+      : "Notifikasi APK aktif! Pengingat otomatis akan masuk setiap Minggu pukul 21.00 WIB.";
+
+  if (delaySeconds > 0) {
+    const timer = setTimeout(() => {
+      void sendOneSignalNotification({
+        title,
+        body,
+        subscriptionId: rawId || undefined,
+      });
+    }, delaySeconds * 1000);
+    timer.unref();
+    res.json({ ok: true, scheduled: true, delaySeconds });
+    return;
+  }
+
+  const result = await sendOneSignalNotification({
+    title,
+    body,
+    subscriptionId: rawId || undefined,
+  });
+  if (!result.ok) {
+    res.status(502).json({ ok: false, error: result.error });
+    return;
+  }
+  res.json({ ok: true, delivered: true });
+});
+
+app.get("/.well-known/assetlinks.json", (_req: Request, res: Response) => {
+  const pkg = (process.env.ANDROID_ASSETLINKS_PACKAGE || "").trim();
+  const shaRaw = (process.env.ANDROID_ASSETLINKS_SHA256 || "").trim();
+  const fingerprints = shaRaw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => /^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$/.test(s));
+
+  if (!/^[a-zA-Z0-9_.]+$/.test(pkg) || fingerprints.length === 0) {
+    res.type("application/json").json([]);
+    return;
+  }
+
+  res.type("application/json").json([
+    {
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: {
+        namespace: "android_app",
+        package_name: pkg,
+        sha256_cert_fingerprints: fingerprints,
+      },
+    },
+  ]);
 });
 
 app.use((err: unknown, _req: Request, res: Response, _next: express.NextFunction) => {
