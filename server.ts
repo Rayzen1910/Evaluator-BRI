@@ -186,15 +186,15 @@ const MODEL_CHAIN = [
     thinkingLevel: ThinkingLevel.MEDIUM
   },
   {
-    presetId: "gemini-4-hydrogen-fast",
-    apiModel: "gemini-4-hydrogen",
-    label: "Gemini 4 Hydrogen (Cepat)",
+    presetId: "gemini-3.8-flash",
+    apiModel: "gemini-3.8-flash",
+    label: "Gemini 3.8 Flash",
     thinkingLevel: ThinkingLevel.LOW
   },
   {
-    presetId: "gemini-3.1-flash-lite",
-    apiModel: "gemini-3.1-flash-lite",
-    label: "Gemini 3.1 Flash Lite",
+    presetId: "gemini-3.6-flash",
+    apiModel: "gemini-3.6-flash",
+    label: "Gemini 3.6 Flash",
     thinkingLevel: undefined
   }
 ] as const;
@@ -509,8 +509,56 @@ async function processEvaluationJob(params: {
         return rawText;
       };
 
+      const invokeWithBackoff = async (compactRetry = false): Promise<string> => {
+        const backoffDelaysSec = [5, 10, 20];
+        for (let attempt = 0; ; attempt++) {
+          const currentJob = jobs.get(jobId);
+          if (!currentJob || currentJob.aborted) {
+            throw new Error("Analisis dihentikan oleh pengguna.");
+          }
+          try {
+            return await invokeModel(compactRetry);
+          } catch (err) {
+            const status = getHttpStatusFromError(err);
+            if (status === 400 || status === 401 || status === 403) {
+              throw err;
+            }
+            const rawMsg = err instanceof Error ? err.message : String(err || "");
+            const isDailyLimit = /daily|per[\s_-]*day|rpd|day[\s_-]*limit|limit harian/i.test(rawMsg);
+            if (
+              !isDailyLimit &&
+              (status === 503 || status === 429 || status === 500) &&
+              attempt < backoffDelaysSec.length
+            ) {
+              const waitSec = backoffDelaysSec[attempt];
+              const reason =
+                status === 429
+                  ? "Kuota penuh (429)"
+                  : status === 500
+                    ? "Gangguan server (500)"
+                    : "Server sibuk (503)";
+              for (let sec = waitSec; sec >= 1; sec--) {
+                updateJob({
+                  status: isFallbackStep ? "fallback" : "analyzing",
+                  statusText: `${reason}, mencoba ulang otomatis (${attempt + 1}/3) dalam ${sec} dtk...`,
+                  progress: 90
+                });
+                await delayWithAbort(1000, jobId);
+              }
+              updateJob({
+                status: isFallbackStep ? "fallback" : "analyzing",
+                statusText: `Mencoba ulang ${model.label} (${attempt + 1}/3)...`,
+                progress: 90
+              });
+              continue;
+            }
+            throw err;
+          }
+        }
+      };
+
       try {
-        const rawText = await invokeModel(false);
+        const rawText = await invokeWithBackoff(false);
         updateJob({
           status: "done",
           statusText: "Selesai",

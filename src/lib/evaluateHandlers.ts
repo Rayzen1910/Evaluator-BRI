@@ -19,15 +19,15 @@ export const MODEL_CHAIN = [
     thinkingLevel: ThinkingLevel.MEDIUM,
   },
   {
-    presetId: "gemini-4-hydrogen-fast",
-    apiModel: "gemini-4-hydrogen",
-    label: "Gemini 4 Hydrogen (Cepat)",
+    presetId: "gemini-3.8-flash",
+    apiModel: "gemini-3.8-flash",
+    label: "Gemini 3.8 Flash",
     thinkingLevel: ThinkingLevel.LOW,
   },
   {
-    presetId: "gemini-3.1-flash-lite",
-    apiModel: "gemini-3.1-flash-lite",
-    label: "Gemini 3.1 Flash Lite",
+    presetId: "gemini-3.6-flash",
+    apiModel: "gemini-3.6-flash",
+    label: "Gemini 3.6 Flash",
     thinkingLevel: undefined,
   },
 ] as const;

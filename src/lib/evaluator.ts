@@ -287,8 +287,74 @@ class AnalyzeHttpError extends Error {
   }
 }
 
+const BACKOFF_DELAYS_SEC = [5, 10, 20] as const;
+
+function getAnalyzeErrorStatus(err: unknown): number | undefined {
+  if (err instanceof AnalyzeHttpError && typeof err.status === 'number') {
+    return err.status;
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const match = msg.match(/\b(400|401|403|408|429|500|502|503|504)\b/);
+  return match ? Number(match[1]) : undefined;
+}
+
+function isDailyQuotaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /daily|per[\s_-]*day|rpd|day[\s_-]*limit|limit harian/i.test(msg);
+}
+
+/**
+ * Menjalankan permintaan analisis dengan retry exponential backoff (5s, 10s, 20s)
+ * maksimal 3x pada model yang sama saat terjadi error HTTP 503, 429, atau 500.
+ */
+async function executeWithModelBackoffRetry(params: {
+  attemptFn: () => Promise<string>;
+  modelLabel: string;
+  onStatus: (status: string) => void;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const { attemptFn, modelLabel, onStatus, signal } = params;
+
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    try {
+      return await attemptFn();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+
+      const status = getAnalyzeErrorStatus(err);
+      if (status === 400 || status === 401 || status === 403 || isDailyQuotaError(err)) {
+        throw err;
+      }
+
+      if (
+        (status === 503 || status === 429 || status === 500) &&
+        attempt < BACKOFF_DELAYS_SEC.length
+      ) {
+        const waitSec = BACKOFF_DELAYS_SEC[attempt];
+        const reason =
+          status === 429
+            ? 'Kuota penuh (429)'
+            : status === 500
+              ? 'Gangguan server (500)'
+              : 'Server sibuk (503)';
+
+        for (let sec = waitSec; sec >= 1; sec--) {
+          if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          onStatus(`${reason}, mencoba ulang otomatis (${attempt + 1}/3) dalam ${sec} dtk...`);
+          await abortableDelay(1000, signal);
+        }
+        onStatus(`Mencoba ulang ${modelLabel} (${attempt + 1}/3)...`);
+        continue;
+      }
+
+      throw err;
+    }
+  }
+}
+
 function isRetryableClientError(err: unknown): boolean {
-  const status = err instanceof AnalyzeHttpError ? err.status : undefined;
+  const status = getAnalyzeErrorStatus(err);
   const code = err instanceof AnalyzeHttpError ? err.code : undefined;
   if (
     status === 408 ||
@@ -671,8 +737,8 @@ const DIRECT_MODEL_MAP: Record<
   { apiModel: string; thinkingLevel?: 'MEDIUM' | 'LOW' }
 > = {
   'gemini-4-hydrogen': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'MEDIUM' },
-  'gemini-4-hydrogen-fast': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'LOW' },
-  'gemini-3.1-flash-lite': { apiModel: 'gemini-3.1-flash-lite' },
+  'gemini-3.8-flash': { apiModel: 'gemini-3.8-flash', thinkingLevel: 'LOW' },
+  'gemini-3.6-flash': { apiModel: 'gemini-3.6-flash' },
 };
 
 function buildEffectivePromptForDuration(
@@ -681,14 +747,12 @@ function buildEffectivePromptForDuration(
   compactRetry = false
 ): string {
   let effective =
-    durationSeconds && durationSeconds >= 480
-      ? `${userPrompt}\n\n[CATATAN VIDEO SANGAT PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 20 baris momen paling penting secara merata dari awal sampai akhir agar seluruh JSON selesai cepat dan utuh tanpa terpotong.]`
-      : durationSeconds && durationSeconds >= 180
-        ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 25 baris momen utama secara merata agar seluruh JSON selesai utuh.]`
-        : userPrompt;
+    durationSeconds && durationSeconds >= 180
+      ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Tetap catat array "transcript" secara utuh dari awal (00:00) sampai akhir video dengan format [MM:SS], peran pembicara, dan isi ucapan lengkap. Jaga deskripsi gestur tetap ringkas agar seluruh JSON selesai utuh tanpa terpotong.]`
+      : userPrompt;
 
   if (compactRetry) {
-    effective = `${effective}\n\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin saja dan "fullReport" ringkas maksimal 3 paragraf agar JSON tidak terpotong.]`;
+    effective = `${effective}\n\n[PENTING: Gunakan deskripsi ringkas pada "fullReport" dan "findings", serta jaga catatan gestur singkat tanpa memotong dialog utama pada "transcript" agar JSON tidak terpotong.]`;
   }
   return effective;
 }
@@ -1012,15 +1076,21 @@ async function evaluateVideoDirect(params: {
       onProgress(90);
 
       try {
-        const rawText = await generateDirectContent({
-          apiKey,
-          fileUri: readyFile.uri!,
-          mimeType: readyFile.mimeType || file.type || 'video/mp4',
-          modelPresetId: modelId,
-          userPrompt,
-          isolateVoice,
-          durationSeconds,
-          compactRetry: false,
+        const rawText = await executeWithModelBackoffRetry({
+          attemptFn: () =>
+            generateDirectContent({
+              apiKey,
+              fileUri: readyFile.uri!,
+              mimeType: readyFile.mimeType || file.type || 'video/mp4',
+              modelPresetId: modelId,
+              userPrompt,
+              isolateVoice,
+              durationSeconds,
+              compactRetry: false,
+              signal,
+            }),
+          modelLabel,
+          onStatus,
           signal,
         });
         onProgress(100);
@@ -1029,7 +1099,7 @@ async function evaluateVideoDirect(params: {
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
 
-        const status = err instanceof AnalyzeHttpError ? err.status : undefined;
+        const status = getAnalyzeErrorStatus(err);
         const code = err instanceof AnalyzeHttpError ? err.code : undefined;
 
         if (status === 400 || status === 401 || status === 403) {
@@ -1084,7 +1154,7 @@ async function evaluateVideoDirect(params: {
       }
     }
 
-    const lowestModelId = chain[chain.length - 1] || 'gemini-3.1-flash-lite';
+    const lowestModelId = chain[chain.length - 1] || 'gemini-3.6-flash';
     const lowestLabel = FREE_GEMINI_MODELS.find((m) => m.id === lowestModelId)?.label || lowestModelId;
     onStageChange?.('fallback');
     onFallback?.(lowestModelId);
@@ -1202,15 +1272,21 @@ export async function evaluateVideoViaServer(params: {
       onProgress(90);
 
       try {
-        const rawText = await streamModelAnalysis({
-          fileUri: readyFile.uri!,
-          mimeType: readyFile.mimeType || file.type || 'video/mp4',
-          modelPresetId: modelId,
-          userPrompt,
-          isolateVoice,
-          durationSeconds,
-          compactRetry: false,
-          onProgress,
+        const rawText = await executeWithModelBackoffRetry({
+          attemptFn: () =>
+            streamModelAnalysis({
+              fileUri: readyFile.uri!,
+              mimeType: readyFile.mimeType || file.type || 'video/mp4',
+              modelPresetId: modelId,
+              userPrompt,
+              isolateVoice,
+              durationSeconds,
+              compactRetry: false,
+              onProgress,
+              signal,
+            }),
+          modelLabel,
+          onStatus,
           signal,
         });
         onProgress(100);
@@ -1219,7 +1295,7 @@ export async function evaluateVideoViaServer(params: {
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
 
-        const status = err instanceof AnalyzeHttpError ? err.status : undefined;
+        const status = getAnalyzeErrorStatus(err);
         const code = err instanceof AnalyzeHttpError ? err.code : undefined;
 
         if (status === 400 || status === 401 || status === 403) {

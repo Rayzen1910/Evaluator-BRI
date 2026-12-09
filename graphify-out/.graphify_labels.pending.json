@@ -533,5 +533,7 @@
   "531": "Python Version Management",
   "532": "2.2 Enough Time",
   "533": "Handling Deviations",
-  "534": "python-packaging/resources/implementation-playbook.md"
+  "534": "python-packaging/resources/implementation-playbook.md",
+  "535": "devDependencies",
+  "536": "PWAInstallButton.tsx"
 }

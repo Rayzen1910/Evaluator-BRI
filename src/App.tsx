@@ -355,6 +355,22 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, reminderAlertModalOpen, whatsNewModalOpen, mismatchReason]);
 
+  // Lock background page scroll while What's New modal is open
+  useEffect(() => {
+    if (!whatsNewModalOpen) return;
+
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [whatsNewModalOpen]);
+
   // Cleanup recording & evaluation resources on unmount
   useEffect(() => {
     return () => {
@@ -1041,9 +1057,9 @@ export default function App() {
           });
         }
 
-        // Jeda otomatis 8 detik sebelum lanjut ke video berikutnya
+        // Jeda wajib minimal 10 detik sebelum lanjut ke video berikutnya
         if (idx < snapshot.length - 1 && !controller.signal.aborted) {
-          for (let sec = 8; sec > 0; sec--) {
+          for (let sec = 10; sec > 0; sec--) {
             if (controller.signal.aborted) break;
             updateQueueItem(snapshot[idx + 1].id, {
               statusDetail: `Jeda antrean ${sec} dtk...`,
@@ -2648,20 +2664,105 @@ export default function App() {
 
                           {/* Sub-tab 3: Laporan Lengkap Evaluator AI */}
                           {resultTab === 'full' && (
-                            <div className="p-gutter-lg flex flex-col gap-gutter-md">
+                            <div className="p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-lg">
                               <header className="border-b border-outline-variant pb-gutter-sm">
                                 <h3 className="font-headline text-headline-sm text-primary">
                                   Laporan Lengkap Evaluator AI
                                 </h3>
                               </header>
-                              {displayedRecord.rawMarkdown ? (
-                                <pre className="text-body-md text-on-surface whitespace-pre-wrap break-words font-body max-h-[60vh] overflow-y-auto pr-1">
-                                  {displayedRecord.rawMarkdown}
+
+                              {/* Bagian 1: Rincian Perkataan / Transkrip Lengkap */}
+                              <section className="flex flex-col gap-gutter-sm">
+                                <h4 className="font-headline text-title-md text-on-surface border-b border-outline-variant pb-gutter-xs">
+                                  1. Rincian Perkataan / Transkrip Lengkap
+                                </h4>
+                                {displayedRecord.transcript && displayedRecord.transcript.length > 0 ? (
+                                  <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm max-h-[45vh] overflow-y-auto pr-1">
+                                    {displayedRecord.transcript.map((row, idx) => (
+                                      <div key={idx} className="flex items-start gap-gutter-sm">
+                                        <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
+                                          [{row.time}]
+                                        </span>
+                                        <p className="text-body-md text-on-surface-variant min-w-0 break-words">
+                                          <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
+                                        </p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-body-md text-on-surface-variant">
+                                    Transkrip dialog terstruktur tidak tersedia.
+                                  </p>
+                                )}
+                              </section>
+
+                              {/* Bagian 2: Catatan Kesalahan & Timestamp */}
+                              <section className="flex flex-col gap-gutter-sm">
+                                <h4 className="font-headline text-title-md text-on-surface border-b border-outline-variant pb-gutter-xs">
+                                  2. Catatan Kesalahan &amp; Timestamp
+                                </h4>
+                                {displayedRecord.findings && displayedRecord.findings.length > 0 ? (
+                                  <div className="flex flex-col gap-gutter-md">
+                                    {displayedRecord.findings.map((f, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
+                                      >
+                                        <div className="flex items-center gap-gutter-sm">
+                                          <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
+                                            Timestamp {f.time}
+                                          </span>
+                                        </div>
+                                        <div>
+                                          <p className="font-label text-label-md text-error">Salah karena apa?</p>
+                                          <p className="text-body-md text-on-surface mt-gutter-xs">{f.wrong}</p>
+                                        </div>
+                                        <div>
+                                          <p className="font-label text-label-md text-success">Seharusnya apa?</p>
+                                          <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
+                                        </div>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <div className="bg-success-container/40 border border-success/30 rounded p-gutter-md text-body-md text-on-success-container">
+                                    Tidak ada ketidaksesuaian script yang ditemukan — sudah sesuai kriteria utama.
+                                  </div>
+                                )}
+                              </section>
+
+                              {/* Bagian 3: Format Ringkasan Siap Kirim WhatsApp */}
+                              <section className="flex flex-col gap-gutter-sm">
+                                <div className="flex items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-xs">
+                                  <h4 className="font-headline text-title-md text-on-surface">
+                                    3. Format Ringkasan Siap Kirim WhatsApp
+                                  </h4>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
+                                    className="px-gutter-md py-gutter-xs rounded bg-success text-on-success font-label text-label-md flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.99] transition-all duration-state-change shrink-0"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                      {copiedToast ? 'check' : 'content_copy'}
+                                    </span>
+                                    <span>{copiedToast ? 'Tersalin ✓' : 'Salin WhatsApp'}</span>
+                                  </button>
+                                </div>
+                                <pre className="bg-surface-container-low border border-outline-variant rounded p-gutter-md font-mono text-mono-md text-on-surface whitespace-pre-wrap break-words">
+                                  {cleanWhatsAppText(displayedRecord.whatsappLines || []) ||
+                                    'Tidak ada revisi, sudah sesuai semua kriteria.'}
                                 </pre>
-                              ) : (
-                                <p className="text-body-md text-on-surface-variant">
-                                  Ini adalah data contoh. Laporan lengkap AI akan muncul setelah evaluasi video asli dijalankan.
-                                </p>
+                              </section>
+
+                              {displayedRecord.rawMarkdown && (
+                                <details className="border border-outline-variant rounded p-gutter-md bg-surface-container-low">
+                                  <summary className="cursor-pointer font-label text-label-md text-on-surface-variant">
+                                    Lihat Markdown Laporan Utuh (Raw)
+                                  </summary>
+                                  <pre className="mt-gutter-sm text-body-sm text-on-surface whitespace-pre-wrap break-words font-mono max-h-[45vh] overflow-y-auto pr-1">
+                                    {displayedRecord.rawMarkdown}
+                                  </pre>
+                                </details>
                               )}
                             </div>
                           )}
@@ -3448,7 +3549,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[88vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
+            className="w-full max-w-md max-h-[85vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
           >
             <header className="flex items-start justify-between gap-gutter-sm">
               <div className="flex flex-col gap-1.5">

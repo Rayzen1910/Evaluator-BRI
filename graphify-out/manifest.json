@@ -84,15 +84,15 @@
     "semantic_hash": ""
   },
   "server.ts": {
-    "mtime": 1796721551.9546375,
-    "seen": 1796724603.6816595,
-    "ast_hash": "cbbead640408183366de6c17e423b33f",
+    "mtime": 1796796929.405917,
+    "seen": 1796796958.977025,
+    "ast_hash": "86144795085deaa92dbdc9a6629e33f3",
     "semantic_hash": ""
   },
   "src/App.tsx": {
-    "mtime": 1796796655.4340813,
-    "seen": 1796796706.5314128,
-    "ast_hash": "b33164536e7ad893e63df4053f1bc626",
+    "mtime": 1796797047.6476722,
+    "seen": 1796797068.1804428,
+    "ast_hash": "f9d8a14cdcfa90664b396664ff722dd3",
     "semantic_hash": ""
   },
   "src/components/PWAInstallButton.tsx": {
@@ -126,9 +126,9 @@
     "semantic_hash": ""
   },
   "src/lib/evaluateHandlers.ts": {
-    "mtime": 1796723496.4391575,
-    "seen": 1796724603.6816595,
-    "ast_hash": "15a8acf5f38e27afb630ae91fdae5ff5",
+    "mtime": 1796796929.3884258,
+    "seen": 1796796958.977025,
+    "ast_hash": "6a55f2db860785ab08650d14e8e8644a",
     "semantic_hash": ""
   },
   "src/lib/evaluator.test.ts": {
@@ -138,15 +138,15 @@
     "semantic_hash": ""
   },
   "src/lib/evaluator.ts": {
-    "mtime": 1796723555.1435397,
-    "seen": 1796724603.6816595,
-    "ast_hash": "0ea55df8578d7d804fc135c7dfbee22d",
+    "mtime": 1796797047.629372,
+    "seen": 1796797068.1804428,
+    "ast_hash": "ce479a2848adaa777a9625c00a2ee36b",
     "semantic_hash": ""
   },
   "src/lib/evaluatorCore.ts": {
-    "mtime": 1796723496.392867,
-    "seen": 1796724603.6816595,
-    "ast_hash": "e4f7a191df10be71d963951eb87d48be",
+    "mtime": 1796797033.3017209,
+    "seen": 1796797068.1804428,
+    "ast_hash": "3b331268ca824581d1ae7e7995d655bb",
     "semantic_hash": ""
   },
   "src/lib/medianBridge.ts": {

@@ -47,6 +47,8 @@ ATURAN WAJIB EVALUASI:
    - Amati secara visual jenis kelamin/sosok pemeran nasabah di video (Bapak/Ibu/Mas/Mbak).
 
 2. Prinsip Penilaian Fleksibel & Substantif (Anti-Nitpicking):
+   - Toleransi Diksi, Sinonim & Urutan Kalimat: JANGAN menyalahkan perbedaan diksi ringan, variasi kata/sinonim, atau perbedaan urutan kalimat selama makna dan poin wajib skrip tersampaikan (seperti penyebutan/permintaan KTP, informasi antrean, edukasi produk, serta sapaan Bapak/Ibu/Mas/Mbak sesuai profil/sosok nasabah).
+   - Toleransi Audio Kurang Jelas & Aksen Daerah (Default): Pertimbangkan kondisi audio kurang jelas, kecepatan bicara, atau aksen/logat daerah secara default; jika konteks kalimat, alur percakapan, atau gerak bibir menunjukkan pegawai menyampaikan poin skrip dengan benar, anggap SAH/SESUAI dan jangan menandai ucapan benar sebagai kesalahan.
    - Greeting Awal & Sapaan Dinamis: Jika greeting awal tidak menyebut "Bapak/Ibu", tetap anggap sah selama sapaan sesuai sosok nasabah (Bapak/Ibu/Mas/Mbak) disebut pada dialog berikutnya. Sesuaikan panggilan di bagian saran perbaikan dengan sosok pemeran nasabah di video.
    - Penyebutan Nama Nasabah: Posisi penyebutan nama nasabah di awal, tengah, atau akhir kalimat maupun pengulangannya dianggap sah selama wajar dan sopan.
    - Urutan Info Pendukung: Informasi sisa antrean, edukasi produk, atau info tunggu boleh disampaikan di momen mana saja selama alur transaksi pokok tidak terbalik.
@@ -63,7 +65,7 @@ Kembalikan SATU objek JSON dengan struktur persis berikut:
   "slaStatus": "LULUS SLA / MELEBIHI SLA (durasi / batas maksimal)",
   "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
   "transcript": [
-    { "time": "MM:SS", "role": "Peran", "text": "(Catatan gestur jika ada) \\"Dialog\\"" }
+    { "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "(Catatan gestur singkat jika ada) \\"Isi ucapan lengkap sesuai dialog\\"" }
   ],
   "findings": [
     { "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah" }
@@ -75,15 +77,19 @@ Kembalikan SATU objek JSON dengan struktur persis berikut:
   "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia"
 }
 
+ATURAN KHUSUS "transcript" (WAJIB UTUH):
+- Array "transcript" WAJIB memuat seluruh dialog secara utuh dari awal (00:00) hingga akhir video tanpa memotong atau menghilangkan giliran bicara.
+- Setiap item wajib memakai format waktu [MM:SS], peran pembicara yang jelas (Satpam/GM, Teller, CS, atau Nasabah), dan isi ucapan lengkap.
+
 ATURAN KHUSUS "whatsappLines":
 - Baris pertama adalah Nama Peserta / Cabang / Unit Kerja.
 - Baris berikutnya berisi poin temuan singkat format "MM:SS - Inti kesalahan/perbaikan".
 - Jika tidak ada kesalahan sama sekali, isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria."
-- DILARANG KERAS memasukkan masalah artikulasi, pelafalan, atau suara kurang jelas ke dalam "whatsappLines".
+- DILARANG KERAS memasukkan masalah artikulasi, pelafalan, aksen daerah, atau suara kurang jelas ke dalam "whatsappLines".
 
 ATURAN KHUSUS VIDEO PANJANG (>3 MENIT / 5–15 MENIT):
-- Tetap tonton dan audit seluruh video dari awal (00:00) hingga akhir tanpa melewatkan temuan penting.
-- Pada array "transcript", rangkum menjadi maksimal 25–30 momen/dialog kunci yang merata dari awal sampai akhir (jangan menyalin kalimat basa-basi berulang agar JSON tetap lengkap dan tidak terpotong).
+- Tetap tonton dan audit seluruh video dari awal (00:00) hingga akhir tanpa melewatkan dialog maupun temuan penting.
+- Pada array "transcript", tetap catat seluruh dialog secara utuh dari awal sampai akhir video dengan format [MM:SS], peran pembicara (Satpam/GM, Teller, CS, Nasabah), dan isi ucapan (jaga catatan gestur tetap ringkas agar JSON tetap lengkap dan tidak terpotong).
 - Pastikan seluruh JSON valid dan lengkap ditutup dengan kurung kurawal penutup.`;
 
 export const VOCAL_ISOLATION_INSTRUCTION = `
@@ -117,7 +123,7 @@ export const AUTO_MODEL_OPTION: GeminiModelOption = {
   label: 'Auto (Direkomendasikan)',
   shortLabel: 'Auto',
   badge: 'Pintar & Hemat',
-  pros: 'Memilih model paling pas otomatis dari durasi video (<2 mnt: Flash Lite, ≥2 mnt: Gemini 4 Hydrogen) + cadangan otomatis jika penuh.',
+  pros: 'Memilih model paling pas otomatis dari durasi video (<2 mnt: 3.6 Flash, ≥2 mnt: Gemini 4 Hydrogen) + cadangan otomatis jika penuh.',
   cons: 'Model yang dipakai menyesuaikan panjang video agar tetap cepat dan hemat kuota.',
 };
 
@@ -128,22 +134,22 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
     shortLabel: '4 Hydrogen',
     badge: 'Rekomendasi',
     pros: 'Paling pintar & teliti membaca ucapan, gerakan tubuh, dan kecocokan skrip.',
-    cons: 'Prosesnya sedikit lebih lama dibanding mode cepat atau Flash Lite.',
+    cons: 'Prosesnya sedikit lebih lama dibanding model Flash.',
   },
   {
-    id: 'gemini-4-hydrogen-fast',
-    label: 'Gemini 4 Hydrogen (Cepat)',
-    shortLabel: '4 Hydrogen Cepat',
+    id: 'gemini-3.8-flash',
+    label: 'Gemini 3.8 Flash',
+    shortLabel: '3.8 Flash',
     badge: 'Seimbang',
-    pros: 'Memakai model Gemini 4 Hydrogen dengan mode berpikir ringan (Thinking Low) — jauh lebih akurat dari Flash Lite dan lebih stabil untuk video panjang.',
-    cons: 'Penalaran lebih ringkas dibanding mode Hydrogen standar untuk kasus yang sangat rumit.',
+    pros: 'Cepat dan stabil untuk video berdurasi panjang dengan akurasi tinggi.',
+    cons: 'Penalaran lebih ringkas dibanding Gemini 4 Hydrogen untuk kasus sangat rumit.',
   },
   {
-    id: 'gemini-3.1-flash-lite',
-    label: 'Gemini 3.1 Flash Lite',
-    shortLabel: '3.1 Flash-Lite',
+    id: 'gemini-3.6-flash',
+    label: 'Gemini 3.6 Flash',
+    shortLabel: '3.6 Flash',
     badge: 'Tercepat',
-    pros: 'Paling cepat selesai dan paling hemat kuota, cocok untuk video singkat.',
+    pros: 'Paling cepat selesai dan hemat kuota, cocok untuk video singkat atau cadangan akhir.',
     cons: 'Penilaiannya lebih ringkas, jadi bisa melewatkan detail kecil pada video yang panjang.',
   },
 ];
@@ -297,8 +303,8 @@ export function formatDuration(seconds: number | null | undefined): string {
 export function resolveInitialModel(selectedModel: string, durationSeconds: number | null): string {
   if (selectedModel !== 'auto') return selectedModel;
   if (durationSeconds === null) return 'gemini-4-hydrogen';
-  if (durationSeconds < 120) return 'gemini-3.1-flash-lite';
-  if (durationSeconds >= 420) return 'gemini-4-hydrogen-fast';
+  if (durationSeconds < 120) return 'gemini-3.6-flash';
+  if (durationSeconds >= 420) return 'gemini-3.8-flash';
   return 'gemini-4-hydrogen';
 }
 
@@ -385,6 +391,43 @@ export function detectScriptMismatch(rawText: string): string | null {
   return null;
 }
 
+export function formatFullReportMarkdown(params: {
+  transcript: TranscriptRow[];
+  findings: FindingItem[];
+  whatsappLines: string[];
+  narrativeSummary?: string;
+}): string {
+  const { transcript, findings, whatsappLines, narrativeSummary } = params;
+
+  const transcriptSection =
+    transcript.length > 0
+      ? transcript.map((row) => `- [${row.time}] ${row.role}: ${row.text}`).join('\n')
+      : '- Transkrip dialog tidak tersedia.';
+
+  const findingsSection =
+    findings.length > 0
+      ? findings
+          .map(
+            (f, idx) =>
+              `${idx + 1}. **Timestamp ${f.time}**\n   - Salah karena apa: ${f.wrong || '-'}\n   - Seharusnya apa: ${f.shouldBe || '-'}`
+          )
+          .join('\n\n')
+      : '- Tidak ada ketidaksesuaian yang ditemukan — sudah sesuai kriteria utama.';
+
+  const waText = cleanWhatsAppText(whatsappLines) || 'Tidak ada revisi, sudah sesuai semua kriteria.';
+
+  const parts = [
+    ...(narrativeSummary && narrativeSummary.trim()
+      ? [`### Ringkasan Evaluasi\n${narrativeSummary.trim()}`]
+      : []),
+    `### 1. Rincian Perkataan / Transkrip Lengkap\n${transcriptSection}`,
+    `### 2. Catatan Kesalahan & Timestamp\n${findingsSection}`,
+    `### 3. Format Ringkasan Siap Kirim WhatsApp\n\`\`\`\n${waText}\n\`\`\``,
+  ];
+
+  return parts.join('\n\n');
+}
+
 export function parseEvaluationMarkdown(
   rawText: string,
   fallbackParticipant: string,
@@ -406,7 +449,7 @@ export function parseEvaluationMarkdown(
       ? json.transcript
           .filter((r) => r && (r.text || r.role))
           .map((r) => ({
-            time: String(r.time || '00:00').trim(),
+            time: String(r.time || '00:00').replace(/^\[|\]$/g, '').trim(),
             role: String(r.role || 'Pembicara').replace(/[*`]/g, '').trim(),
             text: String(r.text || '').replace(/^\*+\s*/, '').replace(/\s*\*+$/, '').trim(),
           }))
@@ -416,7 +459,7 @@ export function parseEvaluationMarkdown(
       ? json.findings
           .filter((f) => f && (f.wrong || f.shouldBe))
           .map((f) => ({
-            time: String(f.time || '00:00').trim(),
+            time: String(f.time || '00:00').replace(/^\[|\]$/g, '').trim(),
             wrong: String(f.wrong || '').trim(),
             shouldBe: String(f.shouldBe || '').trim(),
           }))
@@ -448,7 +491,12 @@ export function parseEvaluationMarkdown(
       whatsappLines: waLines,
       transcript: transcript.length > 0 ? transcript : undefined,
       findings: findings.length > 0 ? findings : undefined,
-      rawMarkdown: (json.fullReport || '').trim() || rawText,
+      rawMarkdown: formatFullReportMarkdown({
+        transcript,
+        findings,
+        whatsappLines: waLines,
+        narrativeSummary: (json.fullReport || '').trim(),
+      }),
     };
   }
 
