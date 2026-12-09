@@ -1,17 +1,17 @@
 # Graph Report - Evaluator-BRI  (2026-12-09)
 
 ## Corpus Check
-- 477 files · ~508,405 words
+- 482 files · ~508,906 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 8 file(s) not represented in the graph (top: .zip 3, .template 2, .example 1)
 
 ## Summary
-- 8950 nodes · 9356 edges · 537 communities (533 shown, 4 thin omitted)
-- Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 40 edges (avg confidence: 0.82)
+- 8968 nodes · 9372 edges · 539 communities (534 shown, 5 thin omitted)
+- Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS · INFERRED: 43 edges (avg confidence: 0.82)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `9e5221fc`
+- Built from commit: `322569a5`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -551,8 +551,10 @@
 - 2.2 Enough Time
 - Handling Deviations
 - python-packaging/resources/implementation-playbook.md
-- devDependencies
-- PWAInstallButton.tsx
+- Role: API & Resilience Agent
+- Role: Chrome Extension MV3 Agent
+- Role: UI & UX Agent
+- rules.md
 
 ## God Nodes (most connected - your core abstractions)
 1. `App()` - 62 edges
@@ -567,57 +569,57 @@
 10. `Product` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Tugas & Aturan` --references--> `getModelFallbackChain()`  [INFERRED]
+  .agents/evaluator-prompt.md → src/lib/evaluatorCore.ts
+- `Tugas & Aturan` --references--> `buildBoundedGuidesText()`  [INFERRED]
+  .agents/evaluator-prompt.md → src/lib/evaluatorCore.ts
+- `Tugas & Aturan` --references--> `GeminiEvalJson`  [INFERRED]
+  .agents/evaluator-prompt.md → src/lib/evaluatorCore.ts
 - `handler()` --calls--> `sendNodeJson()`  [EXTRACTED]
   api/assetlinks.ts → src/lib/vercelPushHelper.ts
-- `handler()` --calls--> `readNodeJsonBody()`  [EXTRACTED]
-  api/push/median-test.ts → src/lib/vercelPushHelper.ts
-- `handler()` --calls--> `sendNodeJson()`  [EXTRACTED]
-  api/push/median-test.ts → src/lib/vercelPushHelper.ts
 - `handler()` --calls--> `hasPushSubscription()`  [EXTRACTED]
   api/push/status.ts → src/lib/pushService.ts
-- `handler()` --calls--> `sendPushNotificationToSubscription()`  [EXTRACTED]
-  api/push/test.ts → src/lib/pushService.ts
 
 ## Import Cycles
 - None detected.
 
-## Communities (537 total, 4 thin omitted)
+## Communities (539 total, 5 thin omitted)
 
 ### Community 0 - "pushService.ts"
-Cohesion: 0.28
-Nodes (14): handler(), handler(), handler(), handler(), handler(), handler(), isValidPushEndpointUrl(), PUSH_REMINDER_PAYLOAD (+6 more)
+Cohesion: 0.31
+Nodes (12): handler(), handler(), handler(), handler(), handler(), handler(), handler(), isValidPushEndpointUrl() (+4 more)
 
 ### Community 1 - "App.tsx"
 Cohesion: 0.13
-Nodes (33): handleDelayedLockscreenPushTest(), handleTestNotification(), handleToggleWeeklyReminder(), QueueItemStatus, VideoQueueItem, CHANGELOG_DATA, ChangelogEntry, CURRENT_APP_VERSION (+25 more)
+Nodes (32): handleDelayedLockscreenPushTest(), handleTestNotification(), handleToggleWeeklyReminder(), QueueItemStatus, VideoQueueItem, CHANGELOG_DATA, ChangelogEntry, CURRENT_APP_VERSION (+24 more)
 
 ### Community 2 - "evaluateHandlers.ts"
-Cohesion: 0.09
-Nodes (36): config, handler(), config, handler(), config, handler(), config, handler() (+28 more)
+Cohesion: 0.10
+Nodes (34): config, handler(), config, handler(), config, handler(), config, handler() (+26 more)
 
 ### Community 3 - "App"
-Cohesion: 0.10
-Nodes (25): App(), copyTextToClipboard(), handleConfirmClearLocalCache(), handleCopyAllWhatsApp(), handleCopyAppUrlForChrome(), handleCopySupportPhone(), handleCopyWhatsApp(), handleDismissWhatsNew() (+17 more)
+Cohesion: 0.09
+Nodes (31): App(), addVideosToQueue(), copyTextToClipboard(), handleCancelRecording(), handleConfirmClearLocalCache(), handleCopyAllWhatsApp(), handleCopyAppUrlForChrome(), handleCopySupportPhone() (+23 more)
 
 ### Community 4 - "evaluatorCore.ts"
-Cohesion: 0.14
-Nodes (22): handleStartQueueEvaluation(), persistGuides(), ALL_MODEL_OPTIONS, AUTO_MODEL_OPTION, buildBoundedGuidesText(), cleanWhatsAppText(), DEFAULT_GEMINI_MODEL, detectScriptMismatch() (+14 more)
+Cohesion: 0.09
+Nodes (31): Role: Evaluator & Prompt Agent, Scope File (Hanya Boleh Edit File Ini), Tugas & Aturan, handleStartQueueEvaluation(), updateQueueItem(), buildFallbackChain(), isValidEvalJsonResponse(), ALL_MODEL_OPTIONS (+23 more)
 
 ### Community 5 - "medianBridge.ts"
-Cohesion: 0.18
-Nodes (17): buildMedianExternalOpenUrl(), getBridgeNamespace(), getMedianCapabilities(), isMedianEnvironment(), isMedianUserAgent(), MedianCapabilities, MedianFcmBridge, MedianOneSignalBridge (+9 more)
+Cohesion: 0.12
+Nodes (24): react, OfflineIndicator(), PWAInstallButton(), PWAInstallButtonProps, BeforeInstallPromptEvent, useOnlineStatus(), usePWAInstall(), buildMedianExternalOpenUrl() (+16 more)
 
 ### Community 6 - "evaluator.ts"
-Cohesion: 0.13
-Nodes (30): handleGuideFilesChange(), processGuideFiles(), abortableDelay(), AnalyzeHttpError, BACKOFF_DELAYS_SEC, buildEffectivePromptForDuration(), DIRECT_MODEL_MAP, evaluateVideoDirect() (+22 more)
+Cohesion: 0.16
+Nodes (26): handleGuideFilesChange(), processGuideFiles(), abortableDelay(), AnalyzeHttpError, BACKOFF_DELAYS_SEC, buildEffectivePromptForDuration(), DIRECT_MODEL_MAP, evaluateVideoDirect() (+18 more)
 
 ### Community 7 - "package.json"
-Cohesion: 0.07
-Nodes (39): dependencies, dotenv@^17.2.3, express@^4.21.2, @google/genai@^3.7.0, lucide-react@^0.546.0, mammoth@^1.13.1, motion@^12.23.24, multer@^2.5.0 (+31 more)
+Cohesion: 0.05
+Nodes (57): dependencies, dotenv@^17.2.3, express@^4.21.2, @google/genai@^3.7.0, lucide-react@^0.546.0, mammoth@^1.13.1, motion@^12.23.24, multer@^2.5.0 (+49 more)
 
 ### Community 8 - "server.ts"
-Cohesion: 0.12
-Nodes (16): app, buildFallbackChain(), chunkUpload, chunkUploads, ChunkUploadSession, delayWithAbort(), getGeminiClient(), getHttpStatusFromError() (+8 more)
+Cohesion: 0.08
+Nodes (19): vite@^8.3.0, vite, app, buildFallbackChain(), chunkUpload, chunkUploads, ChunkUploadSession, delayWithAbort() (+11 more)
 
 ### Community 9 - "podSelector"
 Cohesion: 0.05
@@ -1116,8 +1118,8 @@ Cohesion: 0.08
 Nodes (23): 1. Payment Flows, 2. Webhooks, 3. Subscriptions, 4. Customer Management, Best Practices, Common Pitfalls, Core Concepts, Customer Management (+15 more)
 
 ### Community 134 - "pushService.ts"
-Cohesion: 0.11
-Nodes (27): handler(), startServer(), getWibDateParts(), isWibSundayReminderWindow(), ValidatedPushSubscription, DATA_DIR, ensureDataDir(), getVapidPublicKey() (+19 more)
+Cohesion: 0.12
+Nodes (28): getWibDateParts(), isWibSundayReminderWindow(), PUSH_REMINDER_PAYLOAD, ValidatedPushSubscription, WibDateParts, DATA_DIR, ensureDataDir(), getVapidPublicKey() (+20 more)
 
 ### Community 135 - "Angular Migration"
 Cohesion: 0.09
@@ -2560,8 +2562,8 @@ Cohesion: 0.40
 Nodes (5): Checkpoint Commit Content, How to Use Checkpoints, Verification Checkpoints, When to Create Checkpoints, Why Checkpoints Matter
 
 ### Community 497 - "audioFilter.ts"
-Cohesion: 0.24
-Nodes (9): addVideosToQueue(), handleCancelRecording(), handleStartTabRecording(), stopRecordingTracks(), connectVocalFilterChain(), createFilteredRecordingStream(), preprocessVideoVocalFilter(), VocalFilterChainNodes (+1 more)
+Cohesion: 0.60
+Nodes (4): connectVocalFilterChain(), createFilteredRecordingStream(), preprocessVideoVocalFilter(), VocalFilterChainNodes
 
 ### Community 498 - "Ponytail, lazy senior dev mode"
 Cohesion: 0.50
@@ -2707,33 +2709,37 @@ Nodes (3): 2.2.1 Timing Adjustable (Level A), 2.2.2 Pause, Stop, Hide (Level A),
 Cohesion: 0.67
 Nodes (3): Deviation Documentation Format, Handling Deviations, Types of Deviations
 
-### Community 535 - "devDependencies"
-Cohesion: 0.11
-Nodes (19): devDependencies, autoprefixer@^10.4.21, esbuild@^0.25.0, tailwindcss@^4.3.3, tsx@^4.21.0, @types/express@^4.17.21, @types/node@^22.14.0, @types/react@^19.3.0 (+11 more)
+### Community 535 - "Role: API & Resilience Agent"
+Cohesion: 0.50
+Nodes (3): Role: API & Resilience Agent, Scope File, Tugas & Aturan
 
-### Community 536 - "PWAInstallButton.tsx"
-Cohesion: 0.27
-Nodes (8): react@^19.0.1, react, OfflineIndicator(), PWAInstallButton(), PWAInstallButtonProps, BeforeInstallPromptEvent, useOnlineStatus(), usePWAInstall()
+### Community 536 - "Role: Chrome Extension MV3 Agent"
+Cohesion: 0.50
+Nodes (3): Role: Chrome Extension MV3 Agent, Scope File, Tugas & Aturan
+
+### Community 537 - "Role: UI & UX Agent"
+Cohesion: 0.50
+Nodes (3): Role: UI & UX Agent, Scope File (Hanya Boleh Edit File Ini), Tugas & Aturan
 
 ## Knowledge Gaps
 - **65 isolated node(s):** `Category`, `CategoryId`, `CreatedAt`, `Id`, `IsDeleted` (+60 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 6857 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 6869 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **5 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `selector` connect `ports` to `service-template.yaml`, `Service <app-name>-headless`?**
+- **Why does `BaseSpecification` connect `BaseSpecification` to `repository-template.cs`?**
   _High betweenness centrality (0.000) - this node is a cross-community bridge._
 - **What connects `Category`, `CategoryId`, `CreatedAt` to the rest of the system?**
   _65 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `App.tsx` be split into smaller, more focused modules?**
-  _Cohesion score 0.12912912912912913 - nodes in this community are weakly interconnected._
-- **Why does `Product` connect `Product` to `BaseSpecification`, `repository-template.cs`, `CancellationToken`?**
+  _Cohesion score 0.13333333333333333 - nodes in this community are weakly interconnected._
+- **Why does `containers` connect `containers` to `startupProbe`, `readinessProbe`, `spec`, `livenessProbe`, `securityContext`?**
   _High betweenness centrality (0.000) - this node is a cross-community bridge._
 - **Should `evaluateHandlers.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.09059233449477352 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.09743589743589744 - nodes in this community are weakly interconnected._
+- **Why does `ports` connect `ports` to `service-template.yaml`, `Service <app-name>-headless`, `Service external-db`?**
+  _High betweenness centrality (0.000) - this node is a cross-community bridge._
 - **Should `App` be split into smaller, more focused modules?**
-  _Cohesion score 0.09848484848484848 - nodes in this community are weakly interconnected._
-- **Should `evaluatorCore.ts` be split into smaller, more focused modules?**
-  _Cohesion score 0.14153846153846153 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.09041835357624832 - nodes in this community are weakly interconnected._

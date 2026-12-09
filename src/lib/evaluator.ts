@@ -737,6 +737,7 @@ const DIRECT_MODEL_MAP: Record<
   { apiModel: string; thinkingLevel?: 'MEDIUM' | 'LOW' }
 > = {
   'gemini-4-hydrogen': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'MEDIUM' },
+  'gemini-4-hydrogen-fast': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'LOW' },
   'gemini-3.8-flash': { apiModel: 'gemini-3.8-flash', thinkingLevel: 'LOW' },
   'gemini-3.6-flash': { apiModel: 'gemini-3.6-flash' },
 };

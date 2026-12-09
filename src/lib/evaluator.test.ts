@@ -89,22 +89,23 @@ test('push endpoint and subscription validation blocks SSRF and malformed keys',
 });
 
 test('resolveInitialModel routes Auto mode by video duration and respects manual mode', () => {
-  assert.equal(resolveInitialModel('auto', 90), 'gemini-3.1-flash-lite');
+  assert.equal(resolveInitialModel('auto', 90), 'gemini-3.6-flash');
   assert.equal(resolveInitialModel('auto', 150), 'gemini-4-hydrogen');
+  assert.equal(resolveInitialModel('auto', 480), 'gemini-3.8-flash');
   assert.equal(resolveInitialModel('auto', null), 'gemini-4-hydrogen');
-  assert.equal(resolveInitialModel('gemini-4-hydrogen-fast', 600), 'gemini-4-hydrogen-fast');
-  assert.equal(resolveInitialModel('gemini-3.1-flash-lite', 300), 'gemini-3.1-flash-lite');
+  assert.equal(resolveInitialModel('gemini-3.8-flash', 600), 'gemini-3.8-flash');
+  assert.equal(resolveInitialModel('gemini-3.6-flash', 300), 'gemini-3.6-flash');
   assert.deepEqual(getModelFallbackChain('gemini-4-hydrogen'), [
     'gemini-4-hydrogen',
-    'gemini-4-hydrogen-fast',
-    'gemini-3.1-flash-lite',
+    'gemini-3.8-flash',
+    'gemini-3.6-flash',
   ]);
 });
 
 test('formatModelRouteBadge and formatDuration display clean labels', () => {
   assert.equal(formatModelRouteBadge('auto', 'gemini-4-hydrogen', false), 'Auto -> 4 Hydrogen');
-  assert.equal(formatModelRouteBadge('gemini-4-hydrogen-fast', 'gemini-4-hydrogen-fast', false), '4 Hydrogen Cepat');
-  assert.equal(formatModelRouteBadge('auto', 'gemini-3.1-flash-lite', true), 'Auto -> Fallback 3.1 Flash-Lite');
+  assert.equal(formatModelRouteBadge('gemini-3.8-flash', 'gemini-3.8-flash', false), '3.8 Flash');
+  assert.equal(formatModelRouteBadge('auto', 'gemini-3.6-flash', true), 'Auto -> Fallback 3.6 Flash');
   assert.equal(formatDuration(125), '02:05');
   assert.equal(formatDuration(null), '--:--');
 });
@@ -226,7 +227,7 @@ test('stateless evaluateHandlers validates upload tokens, SSRF guards, JSON vali
   assert.equal(isValidEvalJsonResponse('{"isMismatch":false,"transcript":[{"time":"00:01"'), false);
 
   assert.deepEqual(
-    buildFallbackChain('gemini-4-hydrogen-fast').map((m) => m.presetId),
-    ['gemini-4-hydrogen-fast', 'gemini-3.1-flash-lite']
+    buildFallbackChain('gemini-3.8-flash').map((m) => m.presetId),
+    ['gemini-3.8-flash', 'gemini-3.6-flash']
   );
 });

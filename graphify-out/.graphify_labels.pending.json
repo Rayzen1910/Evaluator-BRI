@@ -534,6 +534,8 @@
   "532": "2.2 Enough Time",
   "533": "Handling Deviations",
   "534": "python-packaging/resources/implementation-playbook.md",
-  "535": "devDependencies",
-  "536": "PWAInstallButton.tsx"
+  "535": "Role: API & Resilience Agent",
+  "536": "Role: Chrome Extension MV3 Agent",
+  "537": "Role: UI & UX Agent",
+  "538": "rules.md"
 }

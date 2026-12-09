@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "src/App.tsx": {
-    "mtime": 1796797047.6476722,
-    "seen": 1796797068.1804428,
-    "ast_hash": "f9d8a14cdcfa90664b396664ff722dd3",
+    "mtime": 1796798652.120791,
+    "seen": 1796798670.529237,
+    "ast_hash": "0fe738454b56ef9d9f14015294dac24a",
     "semantic_hash": ""
   },
   "src/components/PWAInstallButton.tsx": {
@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/lib/evaluator.test.ts": {
-    "mtime": 1796721551.9891498,
-    "seen": 1796724603.6816595,
-    "ast_hash": "f6d45950b4623fd7482867ab1b88522b",
+    "mtime": 1796798652.0702646,
+    "seen": 1796798670.529237,
+    "ast_hash": "30ad83e21b1556bcf98fa8a3681e4226",
     "semantic_hash": ""
   },
   "src/lib/evaluator.ts": {
@@ -204,9 +204,9 @@
     "semantic_hash": ""
   },
   "vite.config.ts": {
-    "mtime": 1796721552.0248516,
-    "seen": 1796724603.6816595,
-    "ast_hash": "71500ca69050920361b8c9cf3ce1a6c0",
+    "mtime": 1796798652.1595376,
+    "seen": 1796798670.529237,
+    "ast_hash": "e5530e9ba64bd489ea4a5ad56448c108",
     "semantic_hash": ""
   },
   "design/Evaluator_Roleplay_BRI.html": {
@@ -2925,6 +2925,36 @@
     "mtime": 1796130020.0,
     "seen": 1796729033.0854137,
     "ast_hash": "f2e173e11927e50f9f1d37f8fbf0ce2e",
+    "semantic_hash": ""
+  },
+  ".agents/api-resilience.md": {
+    "mtime": 1796797756.9980195,
+    "seen": 1796798670.529237,
+    "ast_hash": "7d1fea33ba2c661efcd895cca85fdae7",
+    "semantic_hash": ""
+  },
+  ".agents/evaluator-prompt.md": {
+    "mtime": 1796797756.9873455,
+    "seen": 1796798670.529237,
+    "ast_hash": "1505f62f458cf5a34b0f38237168b51b",
+    "semantic_hash": ""
+  },
+  ".agents/extension-mv3.md": {
+    "mtime": 1796797757.0073552,
+    "seen": 1796798670.529237,
+    "ast_hash": "5b560e51699356789218587fff4ff736",
+    "semantic_hash": ""
+  },
+  ".agents/rules.md": {
+    "mtime": 1796797756.968012,
+    "seen": 1796798670.529237,
+    "ast_hash": "87b05dad20623901b2145403aa238fff",
+    "semantic_hash": ""
+  },
+  ".agents/ui-ux.md": {
+    "mtime": 1796797756.976048,
+    "seen": 1796798670.529237,
+    "ast_hash": "3afb56a5a3d72ffe75ee7c87e226b6ac",
     "semantic_hash": ""
   },
   "package-lock.json": {

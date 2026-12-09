@@ -3759,7 +3759,7 @@ export default function App() {
                 {
                   icon: 'smart_toy',
                   title: '3. Pilih Model AI Penilai (Default: Auto)',
-                  desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai durasi video (<2 mnt: Flash Lite, ≥2 mnt: Gemini 4 Hydrogen) dan otomatis pindah ke cadangan (atau tunggu 60 detik) jika kuota penuh. Pilihan manual juga tersedia.',
+                  desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai durasi video (<2 mnt: 3.6 Flash, 2–7 mnt: Gemini 4 Hydrogen, ≥7 mnt: 3.8 Flash) dan otomatis pindah ke cadangan (atau tunggu 60 detik) jika kuota penuh. Pilihan manual juga tersedia.',
                 },
                 {
                   icon: 'video_file',

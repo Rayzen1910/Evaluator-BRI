@@ -137,6 +137,14 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
     cons: 'Prosesnya sedikit lebih lama dibanding model Flash.',
   },
   {
+    id: 'gemini-4-hydrogen-fast',
+    label: 'Gemini 4 Hydrogen (Cepat)',
+    shortLabel: '4 Hydrogen Cepat',
+    badge: 'Cepat & Pintar',
+    pros: 'Kecerdasan Gemini 4 Hydrogen dengan penalaran lebih ringkas sehingga lebih cepat selesai.',
+    cons: 'Penalaran sedikit lebih ringkas dibanding Gemini 4 Hydrogen standar.',
+  },
+  {
     id: 'gemini-3.8-flash',
     label: 'Gemini 3.8 Flash',
     shortLabel: '3.8 Flash',
