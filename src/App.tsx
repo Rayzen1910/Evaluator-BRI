@@ -154,6 +154,7 @@ export default function App() {
   const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
   const [showAllChangelog, setShowAllChangelog] = useState(false);
+  const [extGuideOpen, setExtGuideOpen] = useState(false);
 
   const [videoQueue, setVideoQueue] = useState<VideoQueueItem[]>([]);
   const [queueWarning, setQueueWarning] = useState('');
@@ -1961,6 +1962,54 @@ export default function App() {
                       </span>
                     </p>
                   )}
+
+                  {/* Banner Ekstensi Chrome (Khusus Desktop, tersembunyi di HP) */}
+                  <div className="hidden md:flex flex-col gap-gutter-xs bg-primary-container/35 border border-primary/25 rounded-md p-gutter-md">
+                    <div className="flex items-center justify-between gap-gutter-sm">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="material-symbols-outlined text-[20px] text-primary shrink-0" aria-hidden="true">
+                          extension
+                        </span>
+                        <div className="min-w-0">
+                          <p className="font-label text-label-md text-on-surface">
+                            Baru! Ekstensi Chrome (One-Click Recorder &amp; Floating AI)
+                          </p>
+                          <p className="text-body-sm text-on-surface-variant">
+                            Rekam tab video dari mana saja tanpa bolak-balik website — hasil AI langsung muncul di layar!
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setExtGuideOpen((prev) => !prev)}
+                          aria-expanded={extGuideOpen}
+                          className="min-h-[36px] px-2.5 rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-label-md hover:bg-surface-container"
+                        >
+                          {extGuideOpen ? 'Tutup Cara' : 'Cara Pasang'}
+                        </button>
+                        <a
+                          href="/evaluator-bri-extension.zip"
+                          download="evaluator-bri-extension.zip"
+                          className="min-h-[36px] px-3 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center gap-1.5 hover:opacity-95"
+                        >
+                          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                            download
+                          </span>
+                          <span>Download Ekstensi (.zip)</span>
+                        </a>
+                      </div>
+                    </div>
+
+                    {extGuideOpen && (
+                      <ol className="mt-1 pt-2 border-t border-primary/15 text-body-sm text-on-surface-variant list-decimal pl-5 flex flex-col gap-1">
+                        <li>Unduh lalu ekstrak file <code>evaluator-bri-extension.zip</code> ke satu folder.</li>
+                        <li>Buka <code>chrome://extensions</code> di Chrome dan aktifkan <strong>Developer mode</strong> (pojok kanan atas).</li>
+                        <li>Klik <strong>Load unpacked</strong> lalu pilih folder hasil ekstrak tadi (pin ikon ekstensi di toolbar).</li>
+                        <li>Cukup buka halaman ini sekali setelah unggah skrip — panduan &amp; API Key otomatis tersinkron ke ekstensi.</li>
+                      </ol>
+                    )}
+                  </div>
 
                   {/* Indikator Sedang Merekam Tab */}
                   {isRecording && (

@@ -1,9 +1,9 @@
-# Graph Report - Evaluator-BRI  (2026-12-08)
+# Graph Report - Evaluator-BRI  (2026-12-09)
 
 ## Corpus Check
-- 477 files · ~507,090 words
+- 477 files · ~507,378 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 7 file(s) not represented in the graph (top: .template 2, .zip 2, .example 1)
+- Unclassified: 8 file(s) not represented in the graph (top: .zip 3, .template 2, .example 1)
 
 ## Summary
 - 8945 nodes · 9340 edges · 535 communities (531 shown, 4 thin omitted)
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `3b63e207`
+- Built from commit: `48af466b`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -557,11 +557,11 @@
 2. `Product` - 38 edges
 3. `Python Packaging` - 21 edges
 4. `UV Package Manager` - 20 edges
-5. `BaseSpecification` - 19 edges
-6. `Result` - 19 edges
-7. `Capabilities` - 18 edges
-8. `PostgreSQL Table Design` - 18 edges
-9. `Track Management` - 18 edges
+5. `Result` - 19 edges
+6. `BaseSpecification` - 19 edges
+7. `Track Management` - 18 edges
+8. `Capabilities` - 18 edges
+9. `PostgreSQL Table Design` - 18 edges
 10. `Product` - 17 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -2706,24 +2706,24 @@ Cohesion: 0.67
 Nodes (3): Deviation Documentation Format, Handling Deviations, Types of Deviations
 
 ## Knowledge Gaps
-- **65 isolated node(s):** `Products`, `Orders`, `Products`, `Orders`, `Criteria` (+60 more)
+- **65 isolated node(s):** `Category`, `CategoryId`, `CreatedAt`, `Id`, `IsDeleted` (+60 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 6856 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **4 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Product` connect `Product` to `BaseSpecification`, `repository-template.cs`, `CancellationToken`?**
+- **Why does `Product` connect `Result` to `repository-template.cs`?**
   _High betweenness centrality (0.000) - this node is a cross-community bridge._
-- **What connects `Products`, `Orders`, `Products` to the rest of the system?**
+- **What connects `Category`, `CategoryId`, `CreatedAt` to the rest of the system?**
   _65 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `App.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.13333333333333333 - nodes in this community are weakly interconnected._
-- **Why does `BaseSpecification` connect `BaseSpecification` to `repository-template.cs`?**
+- **Why does `Product` connect `Product` to `BaseSpecification`, `repository-template.cs`, `CancellationToken`?**
   _High betweenness centrality (0.000) - this node is a cross-community bridge._
 - **Should `evaluateHandlers.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.08787878787878788 - nodes in this community are weakly interconnected._
-- **Why does `PromptOptimizer` connect `PromptOptimizer` to `optimize-prompt.py`?**
+- **Why does `WCAG Audit Patterns Implementation Playbook` connect `WCAG Audit Patterns Implementation Playbook` to `1.2 Time-based Media`, `1.3 Adaptable`, `3.3 Input Assistance`, `Core Concepts`, `Remediation Patterns`, `1.4 Distinguishable`, `2.4 Navigable`, `3.2 Predictable`, `2.2 Enough Time`?**
   _High betweenness centrality (0.000) - this node is a cross-community bridge._
 - **Should `App` be split into smaller, more focused modules?**
   _Cohesion score 0.09246088193456614 - nodes in this community are weakly interconnected._

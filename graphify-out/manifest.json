@@ -90,9 +90,9 @@
     "semantic_hash": ""
   },
   "src/App.tsx": {
-    "mtime": 1796728904.9903936,
-    "seen": 1796729033.084418,
-    "ast_hash": "7b577fb7647d32c6b5c4dd9b5027a2f2",
+    "mtime": 1796796655.4340813,
+    "seen": 1796796706.5314128,
+    "ast_hash": "b33164536e7ad893e63df4053f1bc626",
     "semantic_hash": ""
   },
   "src/components/PWAInstallButton.tsx": {
@@ -120,9 +120,9 @@
     "semantic_hash": ""
   },
   "src/lib/changelog.ts": {
-    "mtime": 1796728904.8898733,
-    "seen": 1796729033.084418,
-    "ast_hash": "2ef6fe7a7cc0c298915d554ed305861e",
+    "mtime": 1796796655.6236157,
+    "seen": 1796796706.5314128,
+    "ast_hash": "4bf8d0bd09f69b1eb0f4d43ab74b05f2",
     "semantic_hash": ""
   },
   "src/lib/evaluateHandlers.ts": {

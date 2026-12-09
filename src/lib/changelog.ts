@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.3.0';
+export const CURRENT_APP_VERSION = '1.3.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.3.0',
-    title: 'v1.3.0 (Terbaru) — API Key Pribadi, Video 10 Menit & Push',
+    version: '1.3.1',
+    title: 'v1.3.1 (Terbaru) — Ekstensi Chrome Khusus Desktop',
     isLatest: true,
+    summary:
+      'Penambahan paket download & panduan instalasi Ekstensi Chrome (One-Click Recorder & Floating AI) khusus tampilan desktop/laptop, serta tombol Read more untuk meringkas riwayat versi lama di Settings.',
+    highlights: [
+      'Banner & tombol download Ekstensi Chrome (.zip) khusus desktop di tab Input & Panduan',
+      'Sinkronisasi otomatis skrip mingguan, model AI, dan API Key pribadi dari website ke ekstensi',
+      'Tombol Read more di Riwayat Update Settings agar halaman tetap ringkas',
+    ],
+  },
+  {
+    version: '1.3.0',
+    title: 'v1.3.0 — API Key Pribadi, Video 10 Menit & Push',
     summary:
       'Pemulihan input API Key Gemini pribadi (1 orang 1 kunci) beserta panduannya, perbaikan error upload/CORS (400 & Failed to fetch) untuk video durasi hingga 10 menit, optimasi mode Auto, serta dukungan Web Push & notifikasi APK.',
     highlights: [
