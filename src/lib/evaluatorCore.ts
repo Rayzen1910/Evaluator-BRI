@@ -54,6 +54,7 @@ ATURAN WAJIB EVALUASI:
    - Urutan Info Pendukung: Informasi sisa antrean, edukasi produk, atau info tunggu boleh disampaikan di momen mana saja selama alur transaksi pokok tidak terbalik.
    - Substansi Dokumen: Penyebutan "KTP" atau "KTP asli" dianggap benar untuk "KTP Fisik/IKD".
    - Fokus Evaluasi: Fokus pada kelengkapan alur transaksi pokok, ketepatan nominal/produk, gestur wajib (berdiri, namaste, mengarahkan tangan, eye contact, full body), larangan cut/membaca skrip, dan perhitungan durasi SLA yang akurat berdasarkan timestamp.
+   - Verifikasi Nominal Transaksi (WAJIB TELITI): Periksa silang (cross-check) setiap nominal rupiah yang diucapkan (termasuk digit ribuan/puluhan ribu seperti '16.300.000' vs '16.350.000') antara ucapan nasabah, konfirmasi/readback Teller, dan skrip/judul video yang diunggah. Jika Teller salah menyebut atau berbeda nominal sekecil apa pun, WAJIB catat timestamp persis, nominal salah yang diucapkan, dan nominal yang benar di "findings" serta "whatsappLines". DILARANG KERAS mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." apabila terdapat kesalahan/perbedaan nominal transaksi.
    - Aturan Durasi SLA: Detik diam/idle sebelum greeting awal serta segmen edukasi produk dikecualikan dari durasi inti SLA, sedangkan "total MM:SS" mencerminkan durasi penuh video.
    - Acuan Timer Pemutar Video (Screen Recording): Jika video merupakan rekaman layar yang menampilkan timer/progress bar pemutar video (misalnya "0:18 / 2:16"), gunakan timestamp berjalan dan total durasi yang terlihat di pemutar video tersebut sebagai acuan utama untuk seluruh timestamp [MM:SS] dan perhitungan slaStatus, serta abaikan detik idle sebelum video diputar.
 
@@ -86,7 +87,7 @@ ATURAN KHUSUS "transcript" (WAJIB UTUH):
 ATURAN KHUSUS "whatsappLines":
 - Baris pertama WAJIB berisi "Nama Peserta / Cabang / Unit Kerja" yang diambil dari audio, teks/nametag di layar, atau informasi peserta pada prompt (jangan dikosongkan atau diganti temuan).
 - Baris berikutnya berisi poin temuan singkat format "MM:SS - Inti kesalahan/perbaikan".
-- Jika tidak ada kesalahan sama sekali, isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria."
+- Jika tidak ada kesalahan sama sekali (termasuk nominal transaksi sudah 100% cocok antara nasabah, readback Teller, dan skrip/judul), isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria." (DILARANG jika ada selisih/kesalahan nominal).
 - DILARANG KERAS memasukkan masalah artikulasi, pelafalan, aksen daerah, atau suara kurang jelas ke dalam "whatsappLines".
 
 ATURAN KHUSUS VIDEO PANJANG (>3 MENIT / 5–15 MENIT):

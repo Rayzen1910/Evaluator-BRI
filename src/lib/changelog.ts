@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.4.0';
+export const CURRENT_APP_VERSION = '1.4.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.4.0',
-    title: 'v1.4.0 (Terbaru) — Akurasi Evaluasi, Player & Ekstensi',
+    version: '1.4.1',
+    title: 'v1.4.1 (Terbaru) — Verifikasi Ketat Nominal Transaksi Teller',
     isLatest: true,
+    summary:
+      'Pengetatan aturan evaluasi untuk mendeteksi selisih nominal rupiah pada roleplay Teller agar tidak terlewat.',
+    highlights: [
+      'Cross-check wajib nominal rupiah (termasuk digit ribuan/puluhan ribu) antara nasabah, readback Teller, dan skrip/judul video',
+      'Larangan keras output "Tidak ada revisi" jika terdapat kesalahan atau selisih nominal transaksi',
+    ],
+  },
+  {
+    version: '1.4.0',
+    title: 'v1.4.0 — Akurasi Evaluasi, Player & Ekstensi',
     summary:
       'Perbaikan pengecekan nama peserta, peningkatan akurasi durasi video player, penghapusan fitur notifikasi, serta pembaruan Ekstensi Chrome.',
     highlights: [
