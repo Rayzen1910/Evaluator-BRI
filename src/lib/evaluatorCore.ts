@@ -60,6 +60,11 @@ ATURAN WAJIB EVALUASI:
    - Aturan Durasi SLA: Detik diam/idle sebelum greeting awal serta seluruh segmen edukasi produk (baik yang disampaikan di tengah transaksi maupun saat closing) dikecualikan dari durasi inti SLA, sedangkan "total MM:SS" mencerminkan durasi penuh video.
    - Acuan Timer Pemutar Video (Screen Recording): Jika video merupakan rekaman layar yang menampilkan timer/progress bar pemutar video (misalnya "0:18 / 2:16"), gunakan timestamp berjalan dan total durasi yang terlihat di pemutar video tersebut sebagai acuan utama untuk seluruh timestamp [MM:SS] dan perhitungan slaStatus, serta abaikan detik idle sebelum video diputar.
 
+2A. TRANSKRIPSI AUDIO LITERAL BUTA (BLIND LITERAL AUDIO TRANSCRIPTION — WAJIB SEBELUM 2B):
+   - DILARANG AUTOKOREKSI DARI SKRIP/JUDUL: Saat menulis "transcript", DILARANG KERAS menyalin, menebak, atau mengoreksi angka nominal rupiah berdasarkan skrip panduan maupun judul/nama file video. Transkripsikan PERSIS kata/digit yang terdengar di audio (contoh: jika audio jelas menyebut "enam belas juta tiga ratus lima puluh ribu", tulis '16.350.000' pada "transcript" meskipun skrip tertulis '16.300.000').
+   - FOKUS MODIFIER ANGKA BELAKANG: Dengarkan dengan ekstra teliti akhiran angka bahasa Indonesia seperti *"lima puluh"*, *"dua puluh"*, *"lima ratus"*, dan *"lima ribu"* agar tidak terpotong atau berubah menjadi angka bulat skrip.
+   - VERIFIKASI MATEMATIKA PECAHAN LITERAL: Hitung ulang matematika pecahan yang terucap ('lembar × pecahan') langsung terhadap angka literal di "transcript" terlebih dahulu sebelum membandingkannya dengan skrip.
+
 2B. LANGKAH WAJIB SEBELUM MENULIS "findings" & "whatsappLines" (EVIDENCE-FIRST CROSS-CHECK):
    - Nominal & Digit: Bandingkan setiap nominal rupiah, pecahan uang, dan digit rekening yang diucapkan antara permintaan nasabah, readback petugas, dan skrip/judul video yang diunggah; catat setiap selisih sekecil apa pun sebagai temuan ber-timestamp.
    - Nama & Langkah Wajib Skrip: Pastikan apakah nama petugas/nasabah serta seluruh langkah alur wajib dalam skrip benar-benar terucap; DILARANG mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." jika ada nama wajib, nominal, atau langkah skrip yang terlewat/salah.
@@ -108,7 +113,8 @@ export const VOCAL_ISOLATION_INSTRUCTION = `
 
 ATURAN TAMBAHAN FOKUS SUARA PESERTA (SARING SUARA ADZAN & KEBISINGAN LATAR):
 - Abaikan Suara Latar & Adzan: Fokuskan pendengaran sepenuhnya hanya pada suara percakapan langsung antara petugas BRI (Satpam/Teller/CS/UB) dan nasabah yang ada di dalam layar. Abaikan sepenuhnya suara adzan, pengeras suara masjid, pengumuman ruangan, suara kendaraan, atau obrolan orang di luar kamera.
-- Konfirmasi Visual Gerak Bibir (Lip-Sync): Apabila di detik tertentu suara adzan atau kebisingan terdengar cukup keras menutupi audio, perhatikan gerakan bibir, ekspresi wajah, dan gestur tangan peserta di video. Jika gerak bibir dan gestur peserta jelas menunjukkan ia tetap mengucapkan salam, menyebut nama/KTP, atau menjelaskan prosedur sesuai skrip dengan lancar, nyatakan dialog tersebut TERUCAP / SESUAI dan JANGAN PERNAH menandai sebagai kesalahan maupun menyuruh peserta mengulang video hanya karena tertutup suara adzan/latar.`;
+- Konfirmasi Visual Gerak Bibir (Lip-Sync): Apabila di detik tertentu suara adzan atau kebisingan terdengar cukup keras menutupi audio, perhatikan gerakan bibir, ekspresi wajah, dan gestur tangan peserta di video. Jika gerak bibir dan gestur peserta jelas menunjukkan ia tetap mengucapkan salam, menyebut nama/KTP, atau menjelaskan prosedur sesuai skrip dengan lancar, nyatakan dialog tersebut TERUCAP / SESUAI dan JANGAN PERNAH menandai sebagai kesalahan maupun menyuruh peserta mengulang video hanya karena tertutup suara adzan/latar.
+- Transkripsi Nominal Tetap Literal: Saat menyaring suara latar, tetap transkripsikan nominal rupiah dan akhiran angka (*"lima puluh"*, *"dua puluh"*, *"lima ratus"*, *"lima ribu"*) secara literal sesuai yang benar-benar terucap di audio tanpa autokoreksi dari skrip.`;
 
 export const STORAGE_KEYS = {
   CUSTOM_API_KEY: 'custom_gemini_api_key',

@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.4.3';
+export const CURRENT_APP_VERSION = '1.4.4';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.4.3',
-    title: 'v1.4.3 (Terbaru) — Hardening Prompt Evaluasi (Audio, Oklusi, SLA & Sinkronisasi Output)',
+    version: '1.4.4',
+    title: 'v1.4.4 (Terbaru) — Blind Literal Audio Transcription & Modifier Guard',
     isLatest: true,
+    summary:
+      'Penambahan aturan Blind Literal Audio Transcription pada SYSTEM_INSTRUCTION_V6 dan VOCAL_ISOLATION_INSTRUCTION untuk mencegah autokoreksi nominal rupiah mengikuti skrip.',
+    highlights: [
+      'Blind Literal Audio Transcription: wajib transkripsi angka persis sesuai audio tanpa autokoreksi dari skrip/judul',
+      'Modifier & Math Guard: fokus akhiran angka ("lima puluh", "dua puluh", "lima ratus", "lima ribu") dan verifikasi lembar × pecahan terhadap transkrip literal',
+    ],
+  },
+  {
+    version: '1.4.3',
+    title: 'v1.4.3 — Hardening Prompt Evaluasi (Audio, Oklusi, SLA & Sinkronisasi Output)',
     summary:
       'Penyempurnaan SYSTEM_INSTRUCTION_V6 untuk mencegah temuan palsu akibat oklusi/buffering, memverifikasi matematika pecahan, fleksibilitas edukasi SLA, pencocokan sheet Excel, dan sinkronisasi ketat whatsappLines.',
     highlights: [
