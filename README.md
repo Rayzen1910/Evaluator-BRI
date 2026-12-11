@@ -1,26 +1,41 @@
+<div align="center">
+
+<img src="./design/banner.jpg" alt="Evaluator Roleplay BRI Banner" width="100%" />
+
 # Evaluator Roleplay BRI
 
-Aplikasi web dan ekstensi Chrome untuk mengevaluasi video roleplay layanan nasabah BRI (**Satpam/GM**, **Teller**, **Customer Service**, dan **Universal Banker**) secara otomatis menggunakan Gemini AI.
+**Audit otomatis video roleplay layanan nasabah BRI berbasis Gemini AI — lengkap dengan cek nominal, nama skrip, gestur, SLA, transkrip `[MM:SS]`, dan ringkasan siap kirim WhatsApp.**
 
-🌐 **Live App:** [evaluatorbri.vercel.app](https://evaluatorbri.vercel.app)
+[[https://img.shields.io/badge/Live_App-evaluatorbri.vercel.app-00529C?style=for-the-badge&logo=vercel&logoColor=white]](https://evaluatorbri.vercel.app)
+[[https://img.shields.io/badge/Version-v1.4.2-0f766e?style=for-the-badge]](https://github.com/Rayzen1910/Evaluator-BRI/releases)
+[[https://img.shields.io/badge/Chrome_Extension-MV3-f59e0b?style=for-the-badge&logo=googlechrome&logoColor=white]](#-ekstensi-chrome-one-click-recorder)
 
-## Fitur Utama
+[Buka Aplikasi](https://evaluatorbri.vercel.app) · [Panduan Penggunaan](#-cara-pakai) · [Arsitektur](#-arsitektur--alur-evaluasi) · [Laporkan Bug](https://github.com/Rayzen1910/Evaluator-BRI/issues)
 
-- **Panduan Mingguan Lokal:** Unggah skrip roleplay mingguan (`.xlsx`, `.xls`, `.pdf`, `.docx`) yang tersimpan otomatis di browser (`IndexedDB`) dengan periode aktif Senin–Minggu.
-- **Evaluasi Multi-Video & Rekam Layar:** Analisis hingga 5 video sekaligus atau rekam langsung dari tab/layar browser menggunakan **Ekstensi Chrome (One-Click Recorder & Floating Overlay)**.
-- **Evidence-First AI Cross-Check:** Pemeriksaan silang nominal transaksi, penyebutan nama sesuai skrip, gestur & postur, alur layanan, serta hitungan SLA (durasi inti vs total durasi).
-- **Output Siap Kirim:** Menghasilkan ringkasan siap salin ke WhatsApp, daftar temuan ketidaksesuaian dengan timestamp `[MM:SS]`, dan transkrip lengkap per pembicara.
-- **Multi-Model & BYOK:** Mendukung mode **Auto**, **Gemini 4 Hydrogen**, **Gemini 4 Hydrogen (Cepat)**, **Gemini 3.8 Flash**, dan **Gemini 3.6 Flash** menggunakan **Gemini API Key pribadi (BYOK)** di browser.
-- **Fokus Suara Peserta:** Filter audio (*Web Audio API*) untuk memperjelas vokal dan meredam kebisingan latar.
+</div>
 
-## Tech Stack
+---
 
-- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4
-- **Backend / API:** Express (`server.ts`) & Vercel Functions (`api/evaluate/*`)
-- **AI & Parser:** `@google/genai`, `xlsx`, `pdfjs-dist`, `mammoth`
+> [!IMPORTANT]
+> **BYOK (Bring Your Own Key):** Aplikasi ini berjalan dengan **Gemini API Key pribadi** yang dimasukkan langsung melalui menu **Settings** di browser (`localStorage`), sehingga kuota dan privasi tetap terpisah per pengguna.
 
-## Menjalankan Secara Lokal
+## ✨ Fitur Utama
 
-```bash
-npm install
-npm run dev
+| Modul | Kemampuan | Detail |
+| :--- | :--- | :--- |
+| **Panduan Mingguan Lokal** | Multi-format skrip (`.xlsx`, `.xls`, `.pdf`, `.docx`) | Tersimpan otomatis di `IndexedDB` dengan reset mingguan (Senin–Minggu) |
+| **Evidence-First AI Audit** | Satpam/GM, Teller, CS, dan Universal Banker | Cek silang nominal rupiah, nama sesuai skrip, gestur/postur, & hitungan SLA |
+| **Multi-Video & Filter Audio** | Batch hingga 5 video + *Web Audio API* | Meredam kebisingan latar agar suara peserta lebih jelas |
+| **Ekstensi Chrome (MV3)** | *One-Click Recorder* & *Floating Overlay* | Rekam langsung tab dashboard QA tanpa unduh video manual |
+| **Output Siap Kirim** | Ringkasan WA, Temuan, & Transkrip `[MM:SS]` | Satu klik salin ke WhatsApp + timestamp video yang bisa diklik |
+
+## 🔄 Arsitektur & Alur Evaluasi
+
+```mermaid
+flowchart LR
+    A[Upload Skrip Mingguan<br/>Excel / PDF / DOCX] --> B[(IndexedDB<br/>weekly_guides)]
+    C[Video Roleplay<br/>Upload / Rekam Ekstensi] --> D[Audio Vocal Filter<br/>Web Audio API]
+    B --> E[Evaluator Core<br/>Evidence-First Cross-Check]
+    D --> E
+    E --> F{Model AI<br/>BYOK / Auto Fallback}
+    F --> G[Ringkasan WA + Temuan<br/>& Transkrip MM:SS]
