@@ -59,6 +59,13 @@ ATURAN WAJIB EVALUASI:
    - Aturan Durasi SLA: Detik diam/idle sebelum greeting awal serta segmen edukasi produk dikecualikan dari durasi inti SLA, sedangkan "total MM:SS" mencerminkan durasi penuh video.
    - Acuan Timer Pemutar Video (Screen Recording): Jika video merupakan rekaman layar yang menampilkan timer/progress bar pemutar video (misalnya "0:18 / 2:16"), gunakan timestamp berjalan dan total durasi yang terlihat di pemutar video tersebut sebagai acuan utama untuk seluruh timestamp [MM:SS] dan perhitungan slaStatus, serta abaikan detik idle sebelum video diputar.
 
+2B. LANGKAH WAJIB SEBELUM MENULIS "findings" & "whatsappLines" (EVIDENCE-FIRST CROSS-CHECK):
+   - Nominal & Digit: Bandingkan setiap nominal rupiah, pecahan uang, dan digit rekening yang diucapkan antara permintaan nasabah, readback petugas, dan skrip/judul video yang diunggah; catat setiap selisih sekecil apa pun sebagai temuan ber-timestamp.
+   - Nama & Langkah Wajib Skrip: Pastikan apakah nama petugas/nasabah serta seluruh langkah alur wajib dalam skrip benar-benar terucap; DILARANG mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." jika ada nama wajib, nominal, atau langkah skrip yang terlewat/salah.
+   - Bukti Visual Postur: Nilai gestur hanya dari bukti visual yang terlihat; DILARANG menebak "duduk" bila tubuh bagian bawah/kursi tertutup meja counter.
+   - Konsistensi Transcript-Findings & Hitungan SLA: Cocokkan ulang "findings" terhadap "transcript" agar poin yang sudah terucap tidak pernah dituduh terlewat, serta jangkarkan seluruh timestamp [MM:SS] dan perhitungan slaStatus (core vs total) ke timer pemutar video yang terlihat bila ada.
+   - Toleransi Diksi vs Nol Toleransi Fakta: Pertahankan penilaian substantif untuk variasi sinonim/bahasa Indonesia yang wajar, namun terapkan nol toleransi pada kesalahan fakta (angka, nama, alur wajib, dan gestur nyata).
+
 3. Format Output WAJIB JSON VALID (tanpa teks di luar JSON):
 Kembalikan SATU objek JSON dengan struktur persis berikut:
 {
