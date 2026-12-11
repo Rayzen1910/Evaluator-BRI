@@ -7,18 +7,18 @@
 <p><strong>Platform audit otomatis video roleplay layanan nasabah BRI berbasis Gemini AI — dilengkapi <em>Evidence-First Cross-Check</em>, filter vokal <em>Web Audio API</em>, antrean multi-video, serta Ekstensi Chrome MV3 untuk rekam &amp; analisis langsung dari tab dashboard QA.</strong></p>
 
 <p>
-  <a href="https://evaluatorbri.vercel.app"><strong>🌐 Live App (evaluatorbri.vercel.app)</strong></a> &nbsp;·&nbsp;
-  <strong>🏷️ v1.4.2</strong> &nbsp;·&nbsp;
-  <a href="#-ekstensi-chrome-one-click-recorder"><strong>🧩 Chrome Extension (MV3)</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/Rayzen1910/Evaluator-BRI/issues"><strong>🐛 Laporkan Bug</strong></a>
+  <a href="https://evaluatorbri.vercel.app"><kbd> 🌐 &nbsp;Live App: evaluatorbri.vercel.app </kbd></a> &nbsp;
+  <kbd> 🏷️ &nbsp;v1.4.2 </kbd> &nbsp;
+  <a href="#-ekstensi-chrome-one-click-recorder"><kbd> 🧩 &nbsp;Chrome Extension MV3 </kbd></a> &nbsp;
+  <a href="https://github.com/Rayzen1910/Evaluator-BRI/issues"><kbd> 🐛 &nbsp;Laporkan Bug </kbd></a>
 </p>
 
 <p>
-  <a href="#-peran-yang-diaudit">Peran Audit</a> ·
-  <a href="#-evidence-first-ai-engine">Mesin AI</a> ·
-  <a href="#-arsitektur--alur-data">Arsitektur</a> ·
-  <a href="#-model-ai--ketahanan-api">Model &amp; Resilience</a> ·
-  <a href="#-struktur-proyek">Struktur Proyek</a> ·
+  <a href="#-peran-yang-diaudit">Peran Audit</a> &nbsp;·&nbsp;
+  <a href="#-evidence-first-ai-engine">Mesin AI</a> &nbsp;·&nbsp;
+  <a href="#-arsitektur--alur-data">Arsitektur</a> &nbsp;·&nbsp;
+  <a href="#-model-ai--ketahanan-api">Model &amp; Resilience</a> &nbsp;·&nbsp;
+  <a href="#-struktur-proyek">Struktur Proyek</a> &nbsp;·&nbsp;
   <a href="#-cara-pakai--pengembangan">Cara Pakai</a>
 </p>
 
@@ -124,7 +124,16 @@ Evaluator-BRI/
 
 ## 🛠️ Tech Stack
 
-`React 19` · `TypeScript` · `Vite 8` · `Tailwind CSS v4` · `Google Gemini AI (@google/genai)` · `Express` · `Vercel Functions` · `XLSX` · `PDF.js` · `Mammoth` · `Chrome Extension MV3`
+<p>
+  <kbd> ⚛️ React 19 </kbd> &nbsp;
+  <kbd> 📘 TypeScript </kbd> &nbsp;
+  <kbd> ⚡ Vite 8 </kbd> &nbsp;
+  <kbd> 🎨 Tailwind CSS v4 </kbd> &nbsp;
+  <kbd> ✨ Google Gemini AI </kbd> &nbsp;
+  <kbd> ▲ Vercel </kbd> &nbsp;
+  <kbd> 🚂 Express </kbd> &nbsp;
+  <kbd> 🧩 Chrome MV3 </kbd>
+</p>
 
 ## 🚀 Cara Pakai & Pengembangan
 
