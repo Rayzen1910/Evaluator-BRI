@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./design/banner.jpg" alt="Evaluator Roleplay BRI Banner" width="100%" />
+<img src="./design/banner.jpeg" alt="Evaluator Roleplay BRI Banner" width="100%" />
 
 # Evaluator Roleplay BRI
 
