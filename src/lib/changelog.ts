@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.4.1';
+export const CURRENT_APP_VERSION = '1.4.2';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.4.1',
-    title: 'v1.4.1 (Terbaru) — Verifikasi Ketat Nominal Transaksi Teller',
+    version: '1.4.2',
+    title: 'v1.4.2 (Terbaru) — Aturan Bukti Postur Berdiri/Duduk Teller',
     isLatest: true,
+    summary:
+      'Pencegahan temuan palsu "duduk" saat tubuh bagian bawah Teller tertutup meja counter tanpa bukti visual yang jelas.',
+    highlights: [
+      'Larangan menandai Teller "duduk" jika tubuh bawah/kursi terhalang meja counter tanpa bukti visual jelas',
+      'Jika postur atas normal/tegak saat terhalang counter, postur berdiri dianggap patuh dan tidak dicatat sebagai kesalahan',
+    ],
+  },
+  {
+    version: '1.4.1',
+    title: 'v1.4.1 — Verifikasi Ketat Nominal Transaksi Teller',
     summary:
       'Pengetatan aturan evaluasi untuk mendeteksi selisih nominal rupiah pada roleplay Teller agar tidak terlewat.',
     highlights: [
