@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.3.1';
+export const CURRENT_APP_VERSION = '1.4.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.3.1',
-    title: 'v1.3.1 (Terbaru) — Ekstensi Chrome Khusus Desktop',
+    version: '1.4.0',
+    title: 'v1.4.0 (Terbaru) — Akurasi Evaluasi, Player & Ekstensi',
     isLatest: true,
+    summary:
+      'Perbaikan pengecekan nama peserta, peningkatan akurasi durasi video player, penghapusan fitur notifikasi, serta pembaruan Ekstensi Chrome.',
+    highlights: [
+      'Perbaikan pengecekan nama peserta agar lebih akurat sesuai data roleplay',
+      'Peningkatan akurasi pembacaan & tampilan durasi pada video player',
+      'Penghapusan fitur notifikasi pengingat agar antarmuka lebih ringkas',
+      'Pembaruan paket & sinkronisasi Ekstensi Chrome',
+    ],
+  },
+  {
+    version: '1.3.1',
+    title: 'v1.3.1 — Ekstensi Chrome Khusus Desktop',
     summary:
       'Penambahan paket download & panduan instalasi Ekstensi Chrome (One-Click Recorder & Floating AI) khusus tampilan desktop/laptop, serta tombol Read more untuk meringkas riwayat versi lama di Settings.',
     highlights: [
