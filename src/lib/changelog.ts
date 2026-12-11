@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.4.2';
+export const CURRENT_APP_VERSION = '1.4.3';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.4.2',
-    title: 'v1.4.2 (Terbaru) — Aturan Bukti Postur Berdiri/Duduk Teller',
+    version: '1.4.3',
+    title: 'v1.4.3 (Terbaru) — Hardening Prompt Evaluasi (Audio, Oklusi, SLA & Sinkronisasi Output)',
     isLatest: true,
+    summary:
+      'Penyempurnaan SYSTEM_INSTRUCTION_V6 untuk mencegah temuan palsu akibat oklusi/buffering, memverifikasi matematika pecahan, fleksibilitas edukasi SLA, pencocokan sheet Excel, dan sinkronisasi ketat whatsappLines.',
+    highlights: [
+      'Audio & Math Guard: verifikasi matematika pecahan uang dan toleransi suara nasabah pelan/off-camera',
+      'Occlusion & Lag Guard: larangan menandai gestur terhalang tubuh nasabah atau buffering singkat sebagai cut',
+      'Edukasi SLA & Sheet Matching: pengecualian edukasi di tengah/akhir transaksi serta pencocokan sheet QMS/NON QMS & WIC/Existing',
+      'Strict Output Sync: whatsappLines wajib sinkron dengan findings/technicalStatus dan fallback nama dari filename/judul',
+    ],
+  },
+  {
+    version: '1.4.2',
+    title: 'v1.4.2 — Aturan Bukti Postur Berdiri/Duduk Teller',
     summary:
       'Pencegahan temuan palsu "duduk" saat tubuh bagian bawah Teller tertutup meja counter tanpa bukti visual yang jelas.',
     highlights: [
