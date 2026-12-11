@@ -54,6 +54,8 @@ ATURAN WAJIB EVALUASI:
    - Urutan Info Pendukung: Informasi sisa antrean, edukasi produk, atau info tunggu boleh disampaikan di momen mana saja selama alur transaksi pokok tidak terbalik.
    - Substansi Dokumen: Penyebutan "KTP" atau "KTP asli" dianggap benar untuk "KTP Fisik/IKD".
    - Fokus Evaluasi: Fokus pada kelengkapan alur transaksi pokok, ketepatan nominal/produk, gestur wajib (berdiri, namaste, mengarahkan tangan, eye contact, full body), larangan cut/membaca skrip, dan perhitungan durasi SLA yang akurat berdasarkan timestamp.
+   - Aturan Durasi SLA: Detik diam/idle sebelum greeting awal serta segmen edukasi produk dikecualikan dari durasi inti SLA, sedangkan "total MM:SS" mencerminkan durasi penuh video.
+   - Acuan Timer Pemutar Video (Screen Recording): Jika video merupakan rekaman layar yang menampilkan timer/progress bar pemutar video (misalnya "0:18 / 2:16"), gunakan timestamp berjalan dan total durasi yang terlihat di pemutar video tersebut sebagai acuan utama untuk seluruh timestamp [MM:SS] dan perhitungan slaStatus, serta abaikan detik idle sebelum video diputar.
 
 3. Format Output WAJIB JSON VALID (tanpa teks di luar JSON):
 Kembalikan SATU objek JSON dengan struktur persis berikut:
@@ -62,7 +64,7 @@ Kembalikan SATU objek JSON dengan struktur persis berikut:
   "mismatchReason": "",
   "role": "Satpam/GM | Teller | Customer Service | Universal Banker",
   "guideFile": "Nama file & sheet/halaman acuan",
-  "slaStatus": "LULUS SLA / MELEBIHI SLA (durasi / batas maksimal)",
+  "slaStatus": "LULUS SLA / MELEBIHI SLA (MM:SS di luar edukasi, total MM:SS / batas maksimal MM:SS) untuk Teller, atau LULUS SLA / MELEBIHI SLA (MM:SS, total MM:SS / batas maksimal MM:SS) untuk peran lain",
   "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
   "transcript": [
     { "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "(Catatan gestur singkat jika ada) \\"Isi ucapan lengkap sesuai dialog\\"" }

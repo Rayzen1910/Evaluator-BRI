@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.vercel/
+.git/
+.agents/skills/
+.claude/
+.gemini/
+.planning/cache/
+graphify-out/
+*.log
