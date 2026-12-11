@@ -2,34 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
 import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
-import { usePWAInstall } from './hooks/usePWAInstall';
-import {
-  getMedianCapabilities,
-  MedianCapabilities,
-  MedianPushProvider,
-  openUrlInExternalBrowser,
-  registerMedianNativePush,
-  waitForMedianBridgeReady,
-} from './lib/medianBridge';
-import {
-  BrowserNotifPermission,
-  getBrowserNotifPermission,
-  getCurrentPushSubscription,
-  getLocalDateKey,
-  isPushSupported,
-  isSundayReminderWindow,
-  loadReminderEnabled,
-  registerReminderServiceWorker,
-  REMINDER_NOTIFICATION,
-  REMINDER_STORAGE_KEYS,
-  saveReminderEnabled,
-  sendServerPushTest,
-  subscribeDeviceToWebPush,
-  syncWebPushOnStartup,
-  triggerInAppReminderFeedback,
-  triggerWeeklyNotification,
-  unsubscribeDeviceFromWebPush,
-} from './lib/notifications';
 import {
   abortableDelay,
   ALL_MODEL_OPTIONS,
@@ -103,24 +75,6 @@ export default function App() {
   const [confirmCacheResetOpen, setConfirmCacheResetOpen] = useState(false);
   const [cacheClearedMsg, setCacheClearedMsg] = useState('');
   const [phoneCopiedToast, setPhoneCopiedToast] = useState(false);
-
-  // Weekly Reminder Notification states (Minggu, 21.00 WIB + Real Web Push + Median Bridge)
-  const { isInstalled, isIOS, isInIframe, isMedian } = usePWAInstall();
-  const [medianCaps, setMedianCaps] = useState<MedianCapabilities>(() => getMedianCapabilities());
-  const [medianPushProvider, setMedianPushProvider] = useState<MedianPushProvider>('none');
-  const [medianPushActive, setMedianPushActive] = useState(false);
-  const [medianLinkCopied, setMedianLinkCopied] = useState(false);
-  const [weeklyReminderEnabled, setWeeklyReminderEnabled] = useState<boolean>(() => loadReminderEnabled());
-  const [notifPermission, setNotifPermission] = useState<BrowserNotifPermission>(() =>
-    getBrowserNotifPermission()
-  );
-  const [pushSubscribed, setPushSubscribed] = useState(false);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [delayedPushSec, setDelayedPushSec] = useState<number | null>(null);
-  const [sundayBannerVisible, setSundayBannerVisible] = useState(false);
-  const [sundayBannerDismissed, setSundayBannerDismissed] = useState(false);
-  const [testNotifFeedback, setTestNotifFeedback] = useState('');
-  const [reminderAlertModalOpen, setReminderAlertModalOpen] = useState(false);
   const [whatsNewModalOpen, setWhatsNewModalOpen] = useState(false);
 
   const [selectedModel, setSelectedModel] = useState<string>(() => {
@@ -155,6 +109,36 @@ export default function App() {
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
   const [showAllChangelog, setShowAllChangelog] = useState(false);
   const [extGuideOpen, setExtGuideOpen] = useState(false);
+  const EXT_LATEST_VERSION = '1.0.1';
+  const [briExtVersion, setBriExtVersion] = useState<string>(() => {
+    if (typeof document === 'undefined') return '';
+    return document.documentElement.dataset.briExtVersion || '';
+  });
+
+  useEffect(() => {
+    const existing = document.documentElement.dataset.briExtVersion;
+    if (existing) setBriExtVersion(existing);
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === 'BRI_EXT_VERSION' && typeof event.data.version === 'string') {
+        setBriExtVersion(event.data.version);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
+  const isOlderExtVersion = (installed: string, latest: string): boolean => {
+    const a = installed.split('.').map((n) => Number.parseInt(n, 10) || 0);
+    const b = latest.split('.').map((n) => Number.parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      const av = a[i] ?? 0;
+      const bv = b[i] ?? 0;
+      if (av !== bv) return av < bv;
+    }
+    return false;
+  };
+  const extNeedsUpdate = Boolean(briExtVersion) && isOlderExtVersion(briExtVersion, EXT_LATEST_VERSION);
 
   const [videoQueue, setVideoQueue] = useState<VideoQueueItem[]>([]);
   const [queueWarning, setQueueWarning] = useState('');
@@ -276,69 +260,6 @@ export default function App() {
     };
   }, []);
 
-  // Register Service Worker, sync Web Push subscription / Median Bridge, & check Sunday 21:00-23:59 weekly reminder
-  useEffect(() => {
-    void (async () => {
-      const caps = await waitForMedianBridgeReady(1500);
-      setMedianCaps(caps);
-
-      if (caps.isMedian && (caps.hasOneSignal || caps.hasFcm) && weeklyReminderEnabled) {
-        const res = await registerMedianNativePush();
-        setMedianPushProvider(res.provider);
-        setMedianPushActive(res.subscribed);
-      }
-
-      await registerReminderServiceWorker();
-      const synced = await syncWebPushOnStartup(weeklyReminderEnabled);
-      const sub = await getCurrentPushSubscription();
-      setPushSubscribed(Boolean(sub) || synced);
-    })();
-
-    const evaluateReminderSchedule = async () => {
-      setNotifPermission(getBrowserNotifPermission());
-      if (!weeklyReminderEnabled) {
-        setSundayBannerVisible(false);
-        return;
-      }
-
-      const now = new Date();
-      if (isSundayReminderWindow(now)) {
-        setSundayBannerVisible(true);
-        const todayKey = getLocalDateKey(now);
-        const lastNotified = safeGetItem(REMINDER_STORAGE_KEYS.LAST_NOTIFIED_SUNDAY);
-        if (lastNotified !== todayKey) {
-          safeSetItem(REMINDER_STORAGE_KEYS.LAST_NOTIFIED_SUNDAY, todayKey);
-          triggerInAppReminderFeedback();
-          setReminderAlertModalOpen(true);
-          if (getBrowserNotifPermission() === 'granted') {
-            void triggerWeeklyNotification();
-          }
-        }
-      } else {
-        setSundayBannerVisible(false);
-      }
-    };
-
-    void evaluateReminderSchedule();
-    const intervalId = window.setInterval(() => {
-      void evaluateReminderSchedule();
-    }, 30_000);
-
-    const onWake = () => {
-      if (document.visibilityState === 'visible') {
-        void evaluateReminderSchedule();
-      }
-    };
-    window.addEventListener('focus', onWake);
-    document.addEventListener('visibilitychange', onWake);
-
-    return () => {
-      window.clearInterval(intervalId);
-      window.removeEventListener('focus', onWake);
-      document.removeEventListener('visibilitychange', onWake);
-    };
-  }, [weeklyReminderEnabled]);
-
   // Close modals on Escape key
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -346,14 +267,13 @@ export default function App() {
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
         if (guideModalOpen) setGuideModalOpen(false);
         if (confirmCacheResetOpen) setConfirmCacheResetOpen(false);
-        if (reminderAlertModalOpen) setReminderAlertModalOpen(false);
         if (whatsNewModalOpen) handleDismissWhatsNew();
         if (mismatchReason) setMismatchReason(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, reminderAlertModalOpen, whatsNewModalOpen, mismatchReason]);
+  }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, whatsNewModalOpen, mismatchReason]);
 
   // Lock background page scroll while What's New modal is open
   useEffect(() => {
@@ -460,344 +380,9 @@ export default function App() {
     setTimeout(() => setPhoneCopiedToast(false), 2200);
   };
 
-  const handleCopyAppUrlForChrome = async () => {
-    if (typeof window === 'undefined') return;
-    await copyTextToClipboard(window.location.href);
-    setMedianLinkCopied(true);
-    setTimeout(() => setMedianLinkCopied(false), 2500);
-  };
-
-  const handleOpenInChromeForPush = () => {
-    const opened = openUrlInExternalBrowser();
-    if (!opened) {
-      void handleCopyAppUrlForChrome();
-      setTestNotifFeedback(
-        'Link aplikasi disalin! Buka Chrome di HP lalu tempel (Paste) link tersebut untuk memasang versi PWA dengan notifikasi asli.'
-      );
-      setTimeout(() => setTestNotifFeedback(''), 5000);
-    }
-  };
-
-  const handleToggleWeeklyReminder = async () => {
-    const nextEnabled = !weeklyReminderEnabled;
-    if (nextEnabled) {
-      setPushBusy(true);
-      setTestNotifFeedback('');
-      const caps = await waitForMedianBridgeReady(800);
-      setMedianCaps(caps);
-
-      if (caps.isMedian) {
-        saveReminderEnabled(true);
-        setWeeklyReminderEnabled(true);
-        setSundayBannerDismissed(false);
-
-        if (caps.hasOneSignal || caps.hasFcm) {
-          const medianRes = await registerMedianNativePush();
-          setMedianPushProvider(medianRes.provider);
-          setMedianPushActive(medianRes.subscribed);
-          setTestNotifFeedback(
-            medianRes.subscribed
-              ? `Push Native Median (${medianRes.provider.toUpperCase()}) aktif!`
-              : medianRes.error ||
-                  'Bridge Median ditemukan, namun izin notifikasi HP atau akun push belum aktif.'
-          );
-          setTimeout(() => setTestNotifFeedback(''), 5000);
-          setPushBusy(false);
-          return;
-        }
-
-        setTestNotifFeedback(
-          'Pengingat dalam aplikasi aktif. Karena dibuka lewat Median WebView (tanpa plugin OneSignal/FCM), ketuk "Buka di Chrome (Notif Asli)" agar notifikasi bisa masuk ke bar HP seperti WhatsApp.'
-        );
-        setTimeout(() => setTestNotifFeedback(''), 6000);
-        setPushBusy(false);
-        return;
-      }
-
-      let perm: BrowserNotifPermission = getBrowserNotifPermission();
-      if (typeof window !== 'undefined' && 'Notification' in window) {
-        if (Notification.permission === 'default') {
-          try {
-            perm = await Notification.requestPermission();
-            setNotifPermission(perm);
-          } catch {
-            perm = getBrowserNotifPermission();
-            setNotifPermission(perm);
-          }
-        } else {
-          perm = Notification.permission;
-          setNotifPermission(perm);
-        }
-      }
-      saveReminderEnabled(true);
-      setWeeklyReminderEnabled(true);
-      setSundayBannerDismissed(false);
-
-      if (perm === 'granted' && isPushSupported()) {
-        const pushRes = await subscribeDeviceToWebPush();
-        setPushSubscribed(pushRes.ok);
-        if (pushRes.ok) {
-          setTestNotifFeedback(
-            'Push notifikasi HP aktif! Pengingat otomatis akan muncul tiap Minggu pukul 21.00 WIB walau aplikasi ditutup.'
-          );
-          setTimeout(() => setTestNotifFeedback(''), 4500);
-        } else if (pushRes.error) {
-          setTestNotifFeedback(`Pengingat aktif, namun push latar belakang belum tersambung: ${pushRes.error}`);
-          setTimeout(() => setTestNotifFeedback(''), 4500);
-        }
-      }
-      setPushBusy(false);
-    } else {
-      saveReminderEnabled(false);
-      setWeeklyReminderEnabled(false);
-      setSundayBannerVisible(false);
-      setPushSubscribed(false);
-      setMedianPushActive(false);
-      void unsubscribeDeviceFromWebPush();
-    }
-  };
-
   const handleDismissWhatsNew = () => {
     safeSetItem(LAST_SEEN_VERSION_KEY, CURRENT_APP_VERSION);
     setWhatsNewModalOpen(false);
-  };
-
-  const handleTestNotification = async () => {
-    setTestNotifFeedback('');
-    if (isMedian) {
-      triggerInAppReminderFeedback();
-      setSundayBannerVisible(true);
-      setSundayBannerDismissed(false);
-      setReminderAlertModalOpen(true);
-
-      if (medianCaps.hasOneSignal || medianCaps.hasFcm) {
-        const res = await registerMedianNativePush();
-        setMedianPushProvider(res.provider);
-        setMedianPushActive(res.subscribed);
-
-        if (res.provider === 'onesignal') {
-          try {
-            const apiRes = await fetch('/api/push/median-test', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                subscriptionId: res.subscriptionId || undefined,
-                delaySeconds: 0,
-              }),
-            });
-            const data = (await apiRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-            if (apiRes.ok && data.ok) {
-              setTestNotifFeedback('Push Native OneSignal berhasil dikirim ke perangkat Anda!');
-              setTimeout(() => setTestNotifFeedback(''), 5000);
-              return;
-            }
-          } catch {
-            // Fall through to status hint below
-          }
-        }
-
-        setTestNotifFeedback(
-          res.subscribed
-            ? `Bridge Native Median (${res.provider.toUpperCase()}) aktif & siap menerima push dari dashboard Median/OneSignal Anda!`
-            : res.error || 'Tes dalam aplikasi aktif. Cek izin notifikasi aplikasi di Pengaturan HP Android Anda.'
-        );
-      } else {
-        setTestNotifFeedback(
-          'Tes dalam aplikasi (Pop-up + Getar HP) jalan! Untuk notifikasi latar belakang di bar HP pada file APK, buat APK gratis via PWABuilder.com atau buka link di Chrome.'
-        );
-      }
-      setTimeout(() => setTestNotifFeedback(''), 6000);
-      return;
-    }
-
-    const supportsWebNotif = typeof window !== 'undefined' && 'Notification' in window;
-
-    if (!supportsWebNotif) {
-      triggerInAppReminderFeedback();
-      setSundayBannerVisible(true);
-      setSundayBannerDismissed(false);
-      setReminderAlertModalOpen(true);
-      setTestNotifFeedback(
-        isIOS && !isInstalled
-          ? 'Di iPhone, pasang dulu lewat Share → Tambah ke Layar Utama agar notifikasi muncul seperti WhatsApp.'
-          : 'Tes pengingat dalam aplikasi (Pop-up + Getar HP) berhasil dijalankan!'
-      );
-      setTimeout(() => setTestNotifFeedback(''), 4500);
-      return;
-    }
-
-    let perm = Notification.permission;
-    if (perm === 'default') {
-      try {
-        perm = await Notification.requestPermission();
-        setNotifPermission(perm);
-      } catch {
-        setNotifPermission(getBrowserNotifPermission());
-      }
-    }
-
-    if (perm !== 'granted') {
-      triggerInAppReminderFeedback();
-      setSundayBannerVisible(true);
-      setSundayBannerDismissed(false);
-      setReminderAlertModalOpen(true);
-      setTestNotifFeedback(
-        isInIframe
-          ? 'Browser memblokir notifikasi di dalam preview frame. Buka aplikasi di Tab Browser Penuh agar notif HP bisa muncul!'
-          : 'Izin notifikasi browser ditolak — menampilkan tes pengingat dalam aplikasi.'
-      );
-      setTimeout(() => setTestNotifFeedback(''), 5000);
-      return;
-    }
-
-    setPushBusy(true);
-    triggerInAppReminderFeedback();
-
-    let pushSent = false;
-    if (isPushSupported()) {
-      const serverRes = await sendServerPushTest(0);
-      pushSent = serverRes.ok;
-      if (pushSent) {
-        setPushSubscribed(true);
-        saveReminderEnabled(true);
-        setWeeklyReminderEnabled(true);
-      }
-    }
-
-    if (!pushSent) {
-      await triggerWeeklyNotification();
-    }
-
-    setPushBusy(false);
-    setReminderAlertModalOpen(true);
-    setTestNotifFeedback(
-      pushSent
-        ? 'Push notifikasi real berhasil dikirim ke HP/perangkat Anda!'
-        : 'Notifikasi sistem & pengingat dalam aplikasi berhasil dikirim!'
-    );
-    setTimeout(() => setTestNotifFeedback(''), 4000);
-  };
-
-  const handleDelayedLockscreenPushTest = async () => {
-    setTestNotifFeedback('');
-    if (isMedian) {
-      if (medianCaps.hasOneSignal || medianCaps.hasFcm) {
-        const res = await registerMedianNativePush();
-        setMedianPushProvider(res.provider);
-        setMedianPushActive(res.subscribed);
-
-        if (res.provider === 'onesignal') {
-          setPushBusy(true);
-          try {
-            const apiRes = await fetch('/api/push/median-test', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                subscriptionId: res.subscriptionId || undefined,
-                delaySeconds: 5,
-              }),
-            });
-            const data = (await apiRes.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-            setPushBusy(false);
-            if (apiRes.ok && data.ok) {
-              setDelayedPushSec(5);
-              const timer = window.setInterval(() => {
-                setDelayedPushSec((prev) => {
-                  if (prev === null || prev <= 1) {
-                    window.clearInterval(timer);
-                    return null;
-                  }
-                  return prev - 1;
-                });
-              }, 1000);
-              setTestNotifFeedback(
-                'Push OneSignal dijadwalkan! Kunci layar HP sekarang — notifikasi masuk dalam 5 detik.'
-              );
-              setTimeout(() => setTestNotifFeedback(''), 7000);
-              return;
-            }
-            if (data.error) {
-              setTestNotifFeedback(data.error);
-              setTimeout(() => setTestNotifFeedback(''), 6500);
-              return;
-            }
-          } catch {
-            setPushBusy(false);
-          }
-        }
-
-        setTestNotifFeedback(
-          `Perangkat Median (${res.provider.toUpperCase()}) sudah terdaftar. Kirim uji push latar belakang dari dashboard OneSignal / Firebase Anda.`
-        );
-      } else {
-        setTestNotifFeedback(
-          'Gagal karena APK Median WebView tidak mendukung Web Push tanpa plugin berbayar. Untuk membagikan APK dengan notifikasi otomatis, generate APK gratis di PWABuilder.com dari URL server aplikasi ini.'
-        );
-      }
-      setTimeout(() => setTestNotifFeedback(''), 6500);
-      return;
-    }
-
-    if (typeof window === 'undefined' || !('Notification' in window) || !isPushSupported()) {
-      setTestNotifFeedback(
-        isIOS && !isInstalled
-          ? 'Di iPhone, pasang dulu ke Layar Utama (Share → Tambah ke Layar Utama) lalu buka dari ikon Layar Utama.'
-          : 'Browser ini belum mendukung Web Push latar belakang. Gunakan Chrome/Edge di Android atau Safari PWA di iPhone.'
-      );
-      setTimeout(() => setTestNotifFeedback(''), 5000);
-      return;
-    }
-
-    let perm: BrowserNotifPermission = Notification.permission;
-    if (perm === 'default') {
-      try {
-        perm = await Notification.requestPermission();
-        setNotifPermission(perm);
-      } catch {
-        perm = getBrowserNotifPermission();
-        setNotifPermission(perm);
-      }
-    }
-
-    if (perm !== 'granted') {
-      setTestNotifFeedback(
-        isInIframe
-          ? 'Buka dulu di Tab Browser Penuh (bukan preview iframe) lalu izinkan Notifikasi.'
-          : 'Izinkan Notifikasi browser terlebih dahulu agar notifikasi bisa muncul saat layar terkunci.'
-      );
-      setTimeout(() => setTestNotifFeedback(''), 5000);
-      return;
-    }
-
-    setPushBusy(true);
-    const res = await sendServerPushTest(5);
-    setPushBusy(false);
-
-    if (!res.ok) {
-      setTestNotifFeedback(res.error || 'Gagal menjadwalkan tes push 5 detik.');
-      setTimeout(() => setTestNotifFeedback(''), 4500);
-      return;
-    }
-
-    setPushSubscribed(true);
-    saveReminderEnabled(true);
-    setWeeklyReminderEnabled(true);
-    setDelayedPushSec(5);
-
-    const timer = window.setInterval(() => {
-      setDelayedPushSec((prev) => {
-        if (prev === null || prev <= 1) {
-          window.clearInterval(timer);
-          return null;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    setTestNotifFeedback(
-      'Tes Push dijadwalkan! Sekarang keluar ke Home Screen atau kunci layar HP — notif masuk dalam 5 detik.'
-    );
-    setTimeout(() => setTestNotifFeedback(''), 7000);
   };
 
   const processGuideFiles = async (files: File[]) => {
@@ -1496,41 +1081,6 @@ export default function App() {
       <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl pt-3 sm:pt-gutter-xl pb-24">
         {/* VIEW 1: EVALUASI (State selalu terjaga dengan hidden/block saat pindah ke Settings) */}
         <div className={activeBottomTab === 'evaluasi' ? 'block' : 'hidden'}>
-        {/* In-App Banner Reminder (Hari Minggu pukul 21.00 - 23.59 saat pengingat aktif) */}
-        {weeklyReminderEnabled && sundayBannerVisible && !sundayBannerDismissed && (
-          <div
-            role="alert"
-            className="mb-gutter-md bg-warning-container border border-warning/40 rounded-md p-gutter-md flex items-start justify-between gap-gutter-sm"
-          >
-            <div className="flex items-start gap-gutter-sm">
-              <span
-                className="material-symbols-outlined text-[22px] text-warning shrink-0 mt-0.5"
-                aria-hidden="true"
-              >
-                notifications_active
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <p className="font-label text-label-md text-on-warning-container">
-                  {REMINDER_NOTIFICATION.title}
-                </p>
-                <p className="text-body-sm text-on-warning-container/90">
-                  {REMINDER_NOTIFICATION.body}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSundayBannerDismissed(true)}
-              aria-label="Tutup pengingat"
-              className="w-7 h-7 rounded flex items-center justify-center text-on-warning-container hover:bg-warning/15 shrink-0"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                close
-              </span>
-            </button>
-          </div>
-        )}
-
         {weeklyResetBanner && (
           <div
             role="status"
@@ -2016,6 +1566,20 @@ export default function App() {
                         </a>
                       </div>
                     </div>
+
+                    {extNeedsUpdate && (
+                      <div
+                        role="status"
+                        className="mt-1 px-2.5 py-1.5 rounded bg-amber-500/15 border border-amber-500/35 text-body-sm text-on-surface flex items-center gap-2"
+                      >
+                        <span className="material-symbols-outlined text-[17px] text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true">
+                          warning
+                        </span>
+                        <span>
+                          Versi ekstensi lama (<code>v{briExtVersion}</code> &rarr; <code>v{EXT_LATEST_VERSION}</code>). Unduh ulang zip, timpa folder lama, lalu klik <strong>Reload (&#8635;)</strong> di <code>chrome://extensions</code>.
+                        </span>
+                      </div>
+                    )}
 
                     {extGuideOpen && (
                       <ol className="mt-1 pt-2 border-t border-primary/15 text-body-sm text-on-surface-variant list-decimal pl-5 flex flex-col gap-1">
@@ -2785,7 +2349,7 @@ export default function App() {
               <div>
                 <h2 className="font-headline text-headline-md text-on-surface">Pengaturan &amp; Bantuan</h2>
                 <p className="text-body-sm text-on-surface-variant">
-                  Kelola API Key Gemini, notifikasi pengingat, penyimpanan lokal, riwayat update, dan bantuan QA
+                  Kelola API Key Gemini, penyimpanan lokal, riwayat update, dan bantuan QA
                 </p>
               </div>
               <span className="px-gutter-sm py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
@@ -2904,229 +2468,6 @@ export default function App() {
                   </button>
                 </div>
               </form>
-            </section>
-
-            {/* Kartu 1: Pengaturan Notifikasi Pengingat */}
-            <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md">
-              <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
-                <div className="flex items-center gap-gutter-sm">
-                  <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
-                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                      notifications_active
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="font-headline text-headline-sm text-on-surface">
-                      Pengaturan Notifikasi Pengingat
-                    </h3>
-                    <p className="text-body-sm text-on-surface-variant">
-                      Pengingat Mingguan (Setiap Minggu, 21.00 WIB)
-                    </p>
-                  </div>
-                </div>
-
-                {medianPushActive ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-                    Push Native Median ({medianPushProvider === 'onesignal' ? 'OneSignal' : 'FCM'})
-                  </span>
-                ) : isMedian ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" />
-                    APK Median (WebView)
-                  </span>
-                ) : pushSubscribed && notifPermission === 'granted' ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-                    Push HP Aktif (Latar Belakang)
-                  </span>
-                ) : notifPermission === 'granted' ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
-                    Notif Browser Aktif
-                  </span>
-                ) : notifPermission === 'denied' ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-error" aria-hidden="true" />
-                    Diblokir Browser
-                  </span>
-                ) : isIOS && !isInstalled ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" />
-                    Perlu Add to Home Screen
-                  </span>
-                ) : weeklyReminderEnabled ? (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-                    Aktif (Dalam Aplikasi)
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant font-label text-[11px]">
-                    <span className="w-2 h-2 rounded-full bg-outline" aria-hidden="true" />
-                    Nonaktif
-                  </span>
-                )}
-              </header>
-
-              {isMedian && !medianPushActive && (
-                <div
-                  role="region"
-                  aria-label="Informasi Aplikasi Median"
-                  className="bg-warning-container/80 border border-warning/40 rounded-md p-gutter-md flex flex-col gap-gutter-sm"
-                >
-                  <div className="flex items-start gap-2">
-                    <span
-                      className="material-symbols-outlined text-[20px] text-warning shrink-0 mt-0.5"
-                      aria-hidden="true"
-                    >
-                      android
-                    </span>
-                    <div className="flex flex-col gap-1 text-body-sm text-on-warning-container">
-                      <p className="font-label text-label-md">
-                        Terdeteksi Dibuka Melalui Aplikasi Median (WebView)
-                      </p>
-                      <p>
-                        Pembungkus APK Median standar memblokir Web Push browser di Android/iPhone. Jika
-                        ingin membagikan file <strong>.apk</strong> ke banyak pengguna dengan notifikasi
-                        layar kunci otomatis seperti WhatsApp secara gratis, buat APK melalui{' '}
-                        <strong>PWABuilder.com</strong> (menggunakan Chrome Engine) dari URL server aplikasi
-                        ini — pengguna tinggal install APK biasa tanpa setting Chrome manual.
-                      </p>
-                      <p className="text-[12px] opacity-85">
-                        Atau untuk mencoba langsung sekarang: ketuk <strong>Buka di Chrome</strong> di bawah,
-                        lalu jika tetap memakai APK Median aktifkan plugin <strong>OneSignal</strong>.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-gutter-sm pt-1">
-                    <button
-                      type="button"
-                      onClick={handleOpenInChromeForPush}
-                      className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
-                    >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        open_in_new
-                      </span>
-                      <span>Buka di Chrome (Notif Asli)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyAppUrlForChrome()}
-                      className="min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all"
-                    >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        {medianLinkCopied ? 'check' : 'content_copy'}
-                      </span>
-                      <span>{medianLinkCopied ? 'Link Tersalin!' : 'Salin Link Web'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {isInIframe && !isMedian && (
-                <div className="bg-primary-container/70 border border-primary/30 rounded-md p-gutter-md flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
-                  <div className="text-body-sm text-on-primary-container">
-                    <p className="font-label text-label-md">Agar Notifikasi Masuk ke Layar HP Seperti WhatsApp:</p>
-                    <p className="mt-0.5">
-                      Saat ini aplikasi terbuka di dalam preview frame. Buka langsung di tab Chrome/Safari HP lalu izinkan notifikasi atau pasang ke Layar Utama.
-                    </p>
-                  </div>
-                  <a
-                    href={typeof window !== 'undefined' ? window.location.href : '/'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95"
-                  >
-                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                      open_in_new
-                    </span>
-                    <span>Buka di Tab Browser</span>
-                  </a>
-                </div>
-              )}
-
-              <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex items-center justify-between gap-gutter-md">
-                <div className="flex flex-col gap-0.5 min-w-0">
-                  <span className="font-label text-label-md text-on-surface">
-                    Ingatkan Setiap Minggu Pukul 21.00 WIB
-                  </span>
-                  <span className="text-body-sm text-on-surface-variant">
-                    Push otomatis masuk ke bar notifikasi HP walau aplikasi ditutup (H-3 jam sebelum reset Senin).
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  disabled={pushBusy}
-                  aria-checked={weeklyReminderEnabled}
-                  aria-label="Aktifkan pengingat mingguan setiap Minggu pukul 21.00"
-                  onClick={handleToggleWeeklyReminder}
-                  className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors duration-200 disabled:opacity-60 ${
-                    weeklyReminderEnabled ? 'bg-primary' : 'bg-outline/40'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform duration-200 ${
-                      weeklyReminderEnabled ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              {!isInstalled && !isInIframe && !isMedian && (
-                <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-xs">
-                  <p className="font-label text-label-md text-on-surface">
-                    Pasang ke Layar Utama HP (Disarankan untuk Android &amp; iPhone)
-                  </p>
-                  <p className="text-body-sm text-on-surface-variant">
-                    {isIOS
-                      ? 'Di iPhone, notifikasi seperti WhatsApp hanya aktif jika aplikasi dipasang via Share → Add to Home Screen lalu dibuka dari ikon tersebut.'
-                      : 'Pasang sebagai aplikasi di HP agar notifikasi muncul penuh dengan ikon BRI dan suara di layar kunci.'}
-                  </p>
-                  <PWAInstallButton variant="card" />
-                </div>
-              )}
-
-              {notifPermission === 'denied' && !isInIframe && !isMedian && (
-                <div role="alert" className="bg-error-container/60 border border-error/25 rounded p-gutter-sm text-body-sm text-on-error-container">
-                  Izin notifikasi diblokir oleh browser. Untuk mengaktifkannya di HP: ketuk ikon gembok / pengaturan situs di sebelah alamat URL browser → pilih <strong>Izin / Permissions</strong> → ubah <strong>Notifikasi</strong> menjadi <strong>Izinkan (Allow)</strong>.
-                </div>
-              )}
-
-              {testNotifFeedback && (
-                <div role="status" className="bg-primary-container/60 text-on-primary-container rounded p-gutter-sm text-body-sm">
-                  {testNotifFeedback}
-                </div>
-              )}
-
-              <div className="flex flex-col sm:flex-row justify-end gap-gutter-sm">
-                <button
-                  type="button"
-                  disabled={pushBusy || delayedPushSec !== null}
-                  onClick={handleDelayedLockscreenPushTest}
-                  className="w-full sm:w-auto min-h-[40px] px-gutter-md rounded border border-primary/40 bg-primary-container/60 text-on-primary-container font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-primary-container active:scale-[0.98] transition-all disabled:opacity-60"
-                >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    screen_lock_portrait
-                  </span>
-                  <span>
-                    {delayedPushSec !== null
-                      ? `Tutup / Kunci Layar (${delayedPushSec} dtk)...`
-                      : 'Tes Push 5 Detik (Kunci Layar)'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={pushBusy}
-                  onClick={handleTestNotification}
-                  className="w-full sm:w-auto min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-primary-container active:scale-[0.98] transition-all disabled:opacity-60"
-                >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    send
-                  </span>
-                  <span>Tes Notifikasi Sekarang</span>
-                </button>
-              </div>
             </section>
 
             {/* Kartu 2: Panduan Singkat & Manajemen Penyimpanan */}
@@ -3463,75 +2804,6 @@ export default function App() {
                 className="min-h-[40px] px-gutter-md rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
               >
                 Ya, Hapus Cache
-              </button>
-            </footer>
-          </div>
-        </div>
-      )}
-
-      {/* Pop-up Modal Pengingat Mingguan (APK WebView & Desktop) */}
-      {reminderAlertModalOpen && (
-        <div
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="reminder-modal-title"
-          onClick={() => setReminderAlertModalOpen(false)}
-          className="fixed inset-0 z-[75] bg-on-surface/60 flex items-center justify-center p-3 sm:p-gutter-lg"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-surface-container-lowest border-2 border-tertiary rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
-          >
-            <header className="flex items-start gap-gutter-sm">
-              <div className="w-11 h-11 rounded-full bg-warning-container text-warning flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
-                  notifications_active
-                </span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <span className="inline-block px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container font-label text-[11px] mb-1">
-                  Pengingat Minggu 21.00 WIB
-                </span>
-                <h2 id="reminder-modal-title" className="font-headline text-headline-sm sm:text-headline-md text-on-surface">
-                  {REMINDER_NOTIFICATION.title}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReminderAlertModalOpen(false)}
-                aria-label="Tutup pengingat"
-                className="w-9 h-9 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
-              >
-                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </header>
-
-            <div className="bg-warning-container/60 border border-warning/30 rounded-md p-gutter-md text-body-md text-on-warning-container leading-relaxed">
-              {REMINDER_NOTIFICATION.body}
-            </div>
-
-            <footer className="flex flex-col sm:flex-row gap-gutter-sm">
-              <button
-                type="button"
-                onClick={() => {
-                  setReminderAlertModalOpen(false);
-                  setActiveBottomTab('evaluasi');
-                }}
-                className="w-full sm:flex-1 min-h-[44px] px-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95"
-              >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  play_circle
-                </span>
-                <span>Buka Evaluasi Sekarang</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setReminderAlertModalOpen(false)}
-                className="w-full sm:w-auto min-h-[44px] px-gutter-md rounded border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container"
-              >
-                Mengerti
               </button>
             </footer>
           </div>
