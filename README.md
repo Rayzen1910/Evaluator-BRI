@@ -7,16 +7,16 @@
 <p><strong>Audit otomatis video roleplay layanan nasabah BRI berbasis Gemini AI — lengkap dengan cek nominal, nama skrip, gestur, SLA, transkrip <code>[MM:SS]</code>, dan ringkasan siap kirim WhatsApp.</strong></p>
 
 <p>
-  <a href="[https://evaluatorbri.vercel.app](https://evaluatorbri.vercel.app)"><img src="[https://img.shields.io/badge/Live_App-evaluatorbri.vercel.app-00529C?style=for-the-badge&logo=vercel&logoColor=white](https://img.shields.io/badge/Live_App-evaluatorbri.vercel.app-00529C?style=for-the-badge&logo=vercel&logoColor=white)" alt="Live App" /></a>
-  <a href="[https://github.com/Rayzen1910/Evaluator-BRI/releases](https://github.com/Rayzen1910/Evaluator-BRI/releases)"><img src="[https://img.shields.io/badge/Version-v1.4.2-0f766e?style=for-the-badge](https://img.shields.io/badge/Version-v1.4.2-0f766e?style=for-the-badge)" alt="Version" /></a>
-  <a href="#-ekstensi-chrome-one-click-recorder"><img src="[https://img.shields.io/badge/Chrome_Extension-MV3-f59e0b?style=for-the-badge&logo=googlechrome&logoColor=white](https://img.shields.io/badge/Chrome_Extension-MV3-f59e0b?style=for-the-badge&logo=googlechrome&logoColor=white)" alt="Chrome Extension" /></a>
+  <a href="https://evaluatorbri.vercel.app"><img src="https://img.shields.io/badge/Live_App-evaluatorbri.vercel.app-00529C?style=for-the-badge&logo=vercel&logoColor=white" alt="Live App" /></a>
+  <a href="https://github.com/Rayzen1910/Evaluator-BRI/releases"><img src="https://img.shields.io/badge/Version-v1.4.2-0f766e?style=for-the-badge" alt="Version" /></a>
+  <a href="#-ekstensi-chrome-one-click-recorder"><img src="https://img.shields.io/badge/Chrome_Extension-MV3-f59e0b?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Chrome Extension" /></a>
 </p>
 
 <p>
-  <a href="[https://evaluatorbri.vercel.app](https://evaluatorbri.vercel.app)">Buka Aplikasi</a> ·
+  <a href="https://evaluatorbri.vercel.app">Buka Aplikasi</a> ·
   <a href="#-cara-pakai">Panduan Penggunaan</a> ·
   <a href="#-arsitektur--alur-evaluasi">Arsitektur</a> ·
-  <a href="[https://github.com/Rayzen1910/Evaluator-BRI/issues](https://github.com/Rayzen1910/Evaluator-BRI/issues)">Laporkan Bug</a>
+  <a href="https://github.com/Rayzen1910/Evaluator-BRI/issues">Laporkan Bug</a>
 </p>
 
 </div>
@@ -51,12 +51,12 @@ flowchart LR
 ## 🛠️ Tech Stack
 
 <p>
-  <img src="[https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB](https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)" alt="React 19" />
-  <img src="[https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)" alt="TypeScript" />
-  <img src="[https://img.shields.io/badge/Vite_8-646CFF?style=for-the-badge&logo=vite&logoColor=white](https://img.shields.io/badge/Vite_8-646CFF?style=for-the-badge&logo=vite&logoColor=white)" alt="Vite 8" />
-  <img src="[https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white](https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white)" alt="Tailwind CSS" />
-  <img src="[https://www.google.com/search?q=https://img.shields.io/badge/Google_Gemini_AI-4285F4%3Fstyle%3Dfor-the-badge%26logo%3Dgooglegemini%26logoColor%3Dwhite](https://www.google.com/search?q=https://img.shields.io/badge/Google_Gemini_AI-4285F4%3Fstyle%3Dfor-the-badge%26logo%3Dgooglegemini%26logoColor%3Dwhite)" alt="Gemini AI" />
-  <img src="[https://img.shields.io/badge/Vercel-000000?style=for-the-badge&amp;logo=vercel&amp;logoColor=white](https://img.shields.io/badge/Vercel-000000?style=for-the-badge&amp;logo=vercel&amp;logoColor=white)" alt="Vercel" />
+  <img src="https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React 19" />
+  <img src="https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Vite_8-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite 8" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/Google_Gemini_AI-4285F4?style=for-the-badge&logo=googlegemini&logoColor=white" alt="Gemini AI" />
+  <img src="https://img.shields.io/badge/Vercel-000000?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel" />
 </p>
 
 ## 🚀 Cara Pakai
@@ -80,7 +80,7 @@ flowchart LR
 <summary><b>💻 Menjalankan Secara Lokal (Development)</b></summary>
 
 ```bash
-git clone https://github.com/Rayzen1910/Evaluator-BRI.git
+git clone [https://github.com/Rayzen1910/Evaluator-BRI.git](https://github.com/Rayzen1910/Evaluator-BRI.git)
 cd Evaluator-BRI
 npm install
 npm run dev
