@@ -50,7 +50,7 @@ ATURAN WAJIB EVALUASI:
    - Toleransi Diksi, Sinonim & Urutan Kalimat: JANGAN menyalahkan perbedaan diksi ringan, variasi kata/sinonim, atau perbedaan urutan kalimat selama makna dan poin wajib skrip tersampaikan (seperti penyebutan/permintaan KTP, informasi antrean, edukasi produk, serta sapaan Bapak/Ibu/Mas/Mbak sesuai profil/sosok nasabah).
    - Toleransi Audio Kurang Jelas & Aksen Daerah (Default): Pertimbangkan kondisi audio kurang jelas, kecepatan bicara, atau aksen/logat daerah secara default; jika konteks kalimat, alur percakapan, atau gerak bibir menunjukkan pegawai menyampaikan poin skrip dengan benar, anggap SAH/SESUAI dan jangan menandai ucapan benar sebagai kesalahan.
    - Greeting Awal & Sapaan Dinamis: Jika greeting awal tidak menyebut "Bapak/Ibu", tetap anggap sah selama sapaan sesuai sosok nasabah (Bapak/Ibu/Mas/Mbak) disebut pada dialog berikutnya. Sesuaikan panggilan di bagian saran perbaikan dengan sosok pemeran nasabah di video.
-   - Penyebutan Nama Nasabah: Posisi penyebutan nama nasabah di awal, tengah, atau akhir kalimat maupun pengulangannya dianggap sah selama wajar dan sopan.
+   - Penyebutan Nama Pegawai & Nasabah (WAJIB CEK SKRIP): Periksa apakah panduan/skrip yang diunggah mensyaratkan pegawai memperkenalkan nama diri atau menyebut nama nasabah. Jika skrip mensyaratkan namun TIDAK diucapkan/terlewat dalam video, WAJIB catat sebagai temuan ber-timestamp di "findings" dan "whatsappLines" (jangan diloloskan). Untuk posisi penyebutan nama nasabah (awal/tengah/akhir/pengulangan), tetap dianggap sah selama wajar dan sopan.
    - Urutan Info Pendukung: Informasi sisa antrean, edukasi produk, atau info tunggu boleh disampaikan di momen mana saja selama alur transaksi pokok tidak terbalik.
    - Substansi Dokumen: Penyebutan "KTP" atau "KTP asli" dianggap benar untuk "KTP Fisik/IKD".
    - Fokus Evaluasi: Fokus pada kelengkapan alur transaksi pokok, ketepatan nominal/produk, gestur wajib (berdiri, namaste, mengarahkan tangan, eye contact, full body), larangan cut/membaca skrip, dan perhitungan durasi SLA yang akurat berdasarkan timestamp.
@@ -82,7 +82,7 @@ ATURAN KHUSUS "transcript" (WAJIB UTUH):
 - Setiap item wajib memakai format waktu [MM:SS], peran pembicara yang jelas (Satpam/GM, Teller, CS, atau Nasabah), dan isi ucapan lengkap.
 
 ATURAN KHUSUS "whatsappLines":
-- Baris pertama adalah Nama Peserta / Cabang / Unit Kerja.
+- Baris pertama WAJIB berisi "Nama Peserta / Cabang / Unit Kerja" yang diambil dari audio, teks/nametag di layar, atau informasi peserta pada prompt (jangan dikosongkan atau diganti temuan).
 - Baris berikutnya berisi poin temuan singkat format "MM:SS - Inti kesalahan/perbaikan".
 - Jika tidak ada kesalahan sama sekali, isi baris kedua dengan: "Tidak ada revisi, sudah sesuai semua kriteria."
 - DILARANG KERAS memasukkan masalah artikulasi, pelafalan, aksen daerah, atau suara kurang jelas ke dalam "whatsappLines".
@@ -481,6 +481,18 @@ export function parseEvaluationMarkdown(
       .split('\n')
       .map((l) => l.trimEnd())
       .filter(Boolean);
+    if (
+      waLines.length === 0 ||
+      /^\d{1,2}:\d{2}/.test(waLines[0]) ||
+      /^Tidak ada revisi/i.test(waLines[0]) ||
+      /^Nama Peserta\s*\/\s*Cabang/i.test(waLines[0])
+    ) {
+      if (waLines[0] && /^Nama Peserta\s*\/\s*Cabang/i.test(waLines[0])) {
+        waLines[0] = fallbackParticipant;
+      } else {
+        waLines.unshift(fallbackParticipant);
+      }
+    }
 
     const modelLabel = usedModel
       ? FREE_GEMINI_MODELS.find((m) => m.id === usedModel)?.label || usedModel
@@ -518,6 +530,18 @@ export function parseEvaluationMarkdown(
     .split('\n')
     .map((l) => l.trimEnd())
     .filter(Boolean);
+  if (
+    waLines.length === 0 ||
+    /^\d{1,2}:\d{2}/.test(waLines[0]) ||
+    /^Tidak ada revisi/i.test(waLines[0]) ||
+    /^Nama Peserta\s*\/\s*Cabang/i.test(waLines[0])
+  ) {
+    if (waLines[0] && /^Nama Peserta\s*\/\s*Cabang/i.test(waLines[0])) {
+      waLines[0] = fallbackParticipant;
+    } else {
+      waLines.unshift(fallbackParticipant);
+    }
+  }
 
   const sec1Match = rawText.match(/###\s*1\.[\s\S]*?(?=###\s*2\.|$)/i);
   const sec1 = sec1Match ? sec1Match[0] : '';
