@@ -13,6 +13,8 @@ import {
   StoredGuidesPayload,
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
+  buildPass1ObservePrompt,
+  buildPass2AuditPrompt,
 } from './evaluatorCore';
 
 export * from './evaluatorCore';
@@ -619,6 +621,7 @@ async function streamModelAnalysis(params: {
   durationSeconds?: number | null;
   compactRetry: boolean;
   onProgress: (pct: number) => void;
+  onStatus?: (status: string) => void;
   signal?: AbortSignal;
 }): Promise<string> {
   const {
@@ -630,6 +633,7 @@ async function streamModelAnalysis(params: {
     durationSeconds,
     compactRetry,
     onProgress,
+    onStatus,
     signal,
   } = params;
 
@@ -698,6 +702,8 @@ async function streamModelAnalysis(params: {
         error?: string;
         status?: number;
         code?: string;
+        stage?: string;
+        message?: string;
       };
       try {
         parsed = JSON.parse(dataLines.join('\n')) as typeof parsed;
@@ -706,6 +712,7 @@ async function streamModelAnalysis(params: {
       }
 
       if (parsed.type === 'progress') {
+        if (parsed.message) onStatus?.(parsed.message);
         const chars = Number(parsed.chars ?? 0);
         const pct = Math.min(98, 90 + Math.floor(chars / 700));
         onProgress(pct);
@@ -734,29 +741,13 @@ async function streamModelAnalysis(params: {
 
 const DIRECT_MODEL_MAP: Record<
   string,
-  { apiModel: string; thinkingLevel?: 'MEDIUM' | 'LOW' }
+  { apiModel: string; thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW' }
 > = {
-  'gemini-4-hydrogen': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'MEDIUM' },
-  'gemini-4-hydrogen-fast': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'LOW' },
+  'gemini-4-hydrogen': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'HIGH' },
+  'gemini-4-hydrogen-fast': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'MEDIUM' },
   'gemini-3.8-flash': { apiModel: 'gemini-3.8-flash', thinkingLevel: 'LOW' },
   'gemini-3.6-flash': { apiModel: 'gemini-3.6-flash' },
 };
-
-function buildEffectivePromptForDuration(
-  userPrompt: string,
-  durationSeconds?: number | null,
-  compactRetry = false
-): string {
-  let effective =
-    durationSeconds && durationSeconds >= 180
-      ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Tetap catat array "transcript" secara utuh dari awal (00:00) sampai akhir video dengan format [MM:SS], peran pembicara, dan isi ucapan lengkap. Jaga deskripsi gestur tetap ringkas agar seluruh JSON selesai utuh tanpa terpotong.]`
-      : userPrompt;
-
-  if (compactRetry) {
-    effective = `${effective}\n\n[PENTING: Gunakan deskripsi ringkas pada "fullReport" dan "findings", serta jaga catatan gestur singkat tanpa memotong dialog utama pada "transcript" agar JSON tidak terpotong.]`;
-  }
-  return effective;
-}
 
 async function uploadDirectWithApiKey(params: {
   file: File;
@@ -911,6 +902,8 @@ async function generateDirectContent(params: {
   isolateVoice: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
+  onStatus?: (status: string) => void;
+  onProgress?: (pct: number) => void;
   signal?: AbortSignal;
 }): Promise<string> {
   const {
@@ -922,6 +915,8 @@ async function generateDirectContent(params: {
     isolateVoice,
     durationSeconds,
     compactRetry,
+    onStatus,
+    onProgress,
     signal,
   } = params;
 
@@ -929,84 +924,184 @@ async function generateDirectContent(params: {
   const systemText = isolateVoice
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
     : SYSTEM_INSTRUCTION_V6;
-  const effectivePrompt = buildEffectivePromptForDuration(
-    userPrompt,
-    durationSeconds,
-    compactRetry
-  );
+  const thinkingLevel: 'HIGH' | 'MEDIUM' | 'LOW' | undefined = spec.thinkingLevel
+    ? compactRetry
+      ? 'LOW'
+      : spec.thinkingLevel
+    : undefined;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    spec.apiModel
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
 
-  const generationConfig: Record<string, unknown> = {
-    responseMimeType: 'application/json',
-    mediaResolution: 'MEDIA_RESOLUTION_LOW',
-  };
-  if (spec.thinkingLevel) {
-    generationConfig.thinkingConfig = {
-      thinkingLevel: compactRetry ? 'LOW' : spec.thinkingLevel,
-    };
-  }
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      spec.apiModel
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      signal,
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemText }],
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { fileData: { fileUri, mimeType } },
-              { text: effectivePrompt },
-            ],
-          },
-        ],
+  const callGemini = async (options: {
+    contents: unknown[];
+    systemInstruction?: string;
+    mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
+    responseMimeType?: string;
+    temperature: number;
+  }): Promise<string> => {
+    const buildBody = (
+      mediaResolution: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
+      thinking: 'HIGH' | 'MEDIUM' | 'LOW' | undefined
+    ) => {
+      const generationConfig: Record<string, unknown> = {
+        temperature: options.temperature,
+      };
+      if (options.responseMimeType) {
+        generationConfig.responseMimeType = options.responseMimeType;
+      }
+      if (mediaResolution) {
+        generationConfig.mediaResolution = `MEDIA_RESOLUTION_${mediaResolution}`;
+      }
+      if (thinking) {
+        generationConfig.thinkingConfig = { thinkingLevel: thinking };
+      }
+      return JSON.stringify({
+        ...(options.systemInstruction
+          ? { systemInstruction: { parts: [{ text: options.systemInstruction }] } }
+          : {}),
+        contents: options.contents,
         generationConfig,
-      }),
+      });
+    };
+
+    const request = async (body: string): Promise<string> => {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '');
+        throw new AnalyzeHttpError(
+          errBody.slice(0, 180) || `Gemini API Error (${res.status})`,
+          res.status
+        );
+      }
+
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          finishReason?: string;
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const candidate = data.candidates?.[0];
+      const rawText = (candidate?.content?.parts || [])
+        .map((p) => p.text || '')
+        .join('')
+        .trim();
+
+      if (!rawText) {
+        throw new AnalyzeHttpError(
+          'empty_response: AI mengembalikan respons kosong.',
+          502,
+          'empty_response'
+        );
+      }
+      if (candidate?.finishReason === 'MAX_TOKENS') {
+        throw new AnalyzeHttpError(
+          'truncated_json: Hasil JSON dari AI terpotong karena respons terlalu panjang.',
+          502,
+          'truncated_json'
+        );
+      }
+      return rawText;
+    };
+
+    // Fallback aman bertahap: mediaResolution HIGH -> MEDIUM -> LOW dan thinking HIGH -> MEDIUM -> (tanpa thinking).
+    let curMedia = options.mediaResolution;
+    let curThinking = thinkingLevel;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await request(buildBody(curMedia, curThinking));
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        const status = getAnalyzeErrorStatus(err);
+        if (status !== 400 && status !== 404) throw err;
+        const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+        let degraded = false;
+        const mediaIssue =
+          Boolean(curMedia) && (msg.includes('media') || msg.includes('resolution'));
+        if (mediaIssue) {
+          if (curMedia === 'HIGH') {
+            curMedia = 'MEDIUM';
+            degraded = true;
+          } else if (curMedia === 'MEDIUM') {
+            curMedia = 'LOW';
+            degraded = true;
+          }
+        }
+        const thinkingIssue =
+          Boolean(curThinking) &&
+          (msg.includes('thinking') || msg.includes('invalid argument'));
+        if (thinkingIssue) {
+          if (curThinking === 'HIGH') {
+            curThinking = 'MEDIUM';
+            degraded = true;
+          } else if (curThinking === 'MEDIUM') {
+            curThinking = undefined;
+            degraded = true;
+          }
+        }
+        if (!degraded || attempt >= 3) throw err;
+      }
     }
-  );
-
-  if (!res.ok) {
-    const errBody = await res.text().catch(() => '');
-    throw new AnalyzeHttpError(
-      errBody.slice(0, 180) || `Gemini API Error (${res.status})`,
-      res.status
-    );
-  }
-
-  const data = (await res.json()) as {
-    candidates?: Array<{
-      finishReason?: string;
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
   };
-  const candidate = data.candidates?.[0];
-  const rawText = (candidate?.content?.parts || [])
-    .map((p) => p.text || '')
-    .join('')
-    .trim();
 
-  if (!rawText) {
+  // PASS 1 — observasi video/audio murni tanpa skrip (fileData sebelum prompt teks).
+  onStatus?.('Tahap 1/2: Menyusun transkrip audio & visual...');
+  const pass1Text = (
+    await callGemini({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { fileData: { fileUri, mimeType } },
+            { text: buildPass1ObservePrompt({ isolateVoice, durationSeconds }) },
+          ],
+        },
+      ],
+      mediaResolution: 'HIGH',
+      temperature: 0.1,
+    })
+  ).trim();
+
+  if (!pass1Text) {
     throw new AnalyzeHttpError(
-      'empty_response: AI mengembalikan respons kosong.',
+      'empty_response: Tahap 1 (observasi video) tidak menghasilkan transkrip.',
       502,
       'empty_response'
     );
   }
 
-  if (candidate?.finishReason === 'MAX_TOKENS') {
-    throw new AnalyzeHttpError(
-      'truncated_json: Hasil JSON dari AI terpotong karena respons terlalu panjang.',
-      502,
-      'truncated_json'
-    );
-  }
+  // PASS 2 — audit skrip berbasis teks saja (observasi Pass 1 + panduan resmi).
+  onStatus?.('Tahap 2/2: Mengaudit kesesuaian skrip...');
+  onProgress?.(92);
 
+  const rawText = (
+    await callGemini({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: buildPass2AuditPrompt(pass1Text, userPrompt, {
+                durationSeconds,
+                compact: compactRetry,
+              }),
+            },
+          ],
+        },
+      ],
+      systemInstruction: systemText,
+      responseMimeType: 'application/json',
+      temperature: 0.1,
+    })
+  ).trim();
+
+  onProgress?.(98);
   return rawText;
 }
 
@@ -1088,6 +1183,8 @@ async function evaluateVideoDirect(params: {
               isolateVoice,
               durationSeconds,
               compactRetry: false,
+              onStatus,
+              onProgress,
               signal,
             }),
           modelLabel,
@@ -1130,6 +1227,8 @@ async function evaluateVideoDirect(params: {
               isolateVoice,
               durationSeconds,
               compactRetry: true,
+              onStatus,
+              onProgress,
               signal,
             });
             onProgress(100);
@@ -1177,6 +1276,8 @@ async function evaluateVideoDirect(params: {
       isolateVoice,
       durationSeconds,
       compactRetry: true,
+      onStatus,
+      onProgress,
       signal,
     });
     onProgress(100);
@@ -1284,6 +1385,7 @@ export async function evaluateVideoViaServer(params: {
               durationSeconds,
               compactRetry: false,
               onProgress,
+              onStatus,
               signal,
             }),
           modelLabel,
@@ -1327,6 +1429,7 @@ export async function evaluateVideoViaServer(params: {
               durationSeconds,
               compactRetry: true,
               onProgress,
+              onStatus,
               signal,
             });
             onProgress(100);
@@ -1374,6 +1477,7 @@ export async function evaluateVideoViaServer(params: {
             durationSeconds,
             compactRetry: true,
             onProgress,
+            onStatus,
             signal,
           });
           onProgress(100);

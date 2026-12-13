@@ -136,6 +136,107 @@ ATURAN TAMBAHAN FOKUS SUARA PESERTA (SARING SUARA ADZAN & KEBISINGAN LATAR):
 - Konfirmasi Visual Gerak Bibir (Lip-Sync): Apabila di detik tertentu suara adzan atau kebisingan terdengar cukup keras menutupi audio, perhatikan gerakan bibir, ekspresi wajah, dan gestur tangan peserta di video. Jika gerak bibir dan gestur peserta jelas menunjukkan ia tetap mengucapkan salam, menyebut nama/KTP, atau menjelaskan prosedur sesuai skrip dengan lancar, nyatakan dialog tersebut TERUCAP / SESUAI dan JANGAN PERNAH menandai sebagai kesalahan maupun menyuruh peserta mengulang video hanya karena tertutup suara adzan/latar. Catatan: penilaian lip-sync ini HANYA untuk bagian penilaian/findings; untuk array "transcript" tetap tulis hanya kata yang benar-benar terdengar (atau "(tidak terdengar jelas)"), jangan mengarang isi dialog dari skrip.
 - Transkripsi Nominal Tetap Literal: Saat menyaring suara latar, tetap transkripsikan nominal rupiah dan akhiran angka (*"lima puluh"*, *"dua puluh"*, *"lima ratus"*, *"lima ribu"*) secara literal sesuai yang benar-benar terucap di audio tanpa autokoreksi dari skrip.`;
 
+export interface Pass1ObserveOptions {
+  isolateVoice?: boolean;
+  durationSeconds?: number | null;
+}
+
+export interface Pass2AuditOptions {
+  durationSeconds?: number | null;
+  compact?: boolean;
+}
+
+/**
+ * PASS 1 — Observasi video/audio murni TANPA skrip/panduan.
+ * Dipakai sebagai prompt teks (video dilampirkan sebagai part pertama) agar model
+ * menulis transkrip audio verbatim + observasi visual sebelum audit skrip.
+ */
+export function buildPass1ObservePrompt(options: Pass1ObserveOptions = {}): string {
+  const { isolateVoice = true, durationSeconds } = options;
+  const longNote =
+    durationSeconds && durationSeconds >= 180
+      ? `\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Telusuri video dari 00:00 hingga akhir tanpa melewatkan dialog. Tulis transkrip secara utuh dan berurutan; jangan meringkas bagian tengah/akhir meskipun video panjang.]`
+      : '';
+  const vocalNote = isolateVoice ? VOCAL_ISOLATION_INSTRUCTION : '';
+
+  return `TAHAP 1 DARI 2 — OBSERVASI VIDEO MURNI (TANPA SKRIP/PANDUAN).
+Anda adalah pengamat audio-visual roleplay layanan Bank Rakyat Indonesia (BRI).
+Pada tahap ini TIDAK ADA file panduan/skrip yang dilampirkan. Anda DILARANG menebak, mengarang, menyalin dari ingatan, atau menambal dialog berdasarkan dugaan skrip. Tugas Anda HANYA mengamati dan mendengarkan video yang dilampirkan apa adanya.
+
+OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON) dengan dua bagian berikut:
+
+## 1. TRANSKRIP AUDIO VERBATIM (KRONOLOGIS)
+- Tulis SELURUH ucapan yang benar-benar terdengar dari 00:00 sampai akhir video, setiap baris diawali timestamp [MM:SS].
+- Format tiap baris: [MM:SS] Peran: "isi ucapan persis yang terdengar".
+- Label peran pembicara: Satpam/GM, Teller, CS, Universal Banker, atau Nasabah (sertakan sapaan Bapak/Ibu/Mas/Mbak bila terdengar).
+- Transkripsikan PERSIS kata, angka, nama, nominal rupiah, dan digit yang terdengar. DILARANG KERAS mengautokoreksi angka/nama dari dugaan alur atau ekspektasi skrip.
+- Dengarkan ekstra teliti akhiran angka bahasa Indonesia seperti "lima puluh", "dua puluh", "lima ratus", dan "lima ribu".
+- Jika suatu segmen benar-benar tidak dapat didengar (tertutup bising/adzan/terputus), tulis "(tidak terdengar jelas)" pada timestamp tersebut. Jangan mengarang kata/kalimat.
+- Istilah khas BRI (BRImo, IKD, Form WIC, Simpedes, BritAma, QRIS, KUR, Kupedes, Satpam/GM, Teller, CS, Universal Banker) hanya untuk memetakan kata yang memang terdengar jelas, BUKAN untuk menambah kata yang tidak diucapkan.
+
+## 2. OBSERVASI VISUAL & TIMING
+- Gestur & postur: berdiri/duduk, namaste/salam, mengarahkan tangan, eye contact, full body, posisi di counter.
+- Dokumen/objek: KTP/IKD fisik, buku tabungan, uang, formulir, tiket antrean/QMS, nametag, seragam.
+- Kepatuhan teknis: ada/tidak cut-edit, membaca skrip/teks, gestur terhalang tubuh nasabah (oklusi), frame drop/buffering singkat.
+- Timestamp SLA: detik idle sebelum greeting awal, awal & akhir segmen inti transaksi, segmen edukasi produk, serta total durasi video. Jika tampak timer/progress bar pemutar video (mis. "0:18 / 2:16"), catat angka yang terlihat.
+- Bila ada momen visual yang tidak jelas/terhalang, tulis apa adanya; DILARANG menebak.
+
+ATURAN TAHAP 1:
+- Jangan menilai benar/salah, jangan menyebut skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terlihat dan terdengar.
+- Pastikan seluruh video dari awal sampai akhir tercakup, termasuk penutup/salam terakhir.${longNote}${vocalNote}`;
+}
+
+/**
+ * PASS 2 — Audit skrip berbasis teks: observasi Pass 1 + panduan/skrip resmi.
+ * Tidak mengirim video lagi; menghasilkan GeminiEvalJson final.
+ */
+export function buildPass2AuditPrompt(
+  pass1Output: string,
+  guidesText: string,
+  options: Pass2AuditOptions = {}
+): string {
+  const { durationSeconds, compact = false } = options;
+  const observation = pass1Output || '';
+  const longNote =
+    durationSeconds && durationSeconds >= 180
+      ? `\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Jaga seluruh dialog penting pada "transcript" tetap utuh dari awal sampai akhir; ringkas hanya catatan gestur agar JSON selesai dan tidak terpotong.]`
+      : '';
+  const compactNote = compact
+    ? `\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin, "findings" to the point, dan "fullReport" maksimal 3 paragraf agar JSON tidak terpotong.]`
+    : '';
+
+  return `TAHAP 2 DARI 2 — AUDIT KESESUAIAN SKRIP (TEKS SAJA, TANPA VIDEO).
+Anda menerima (A) hasil observasi video murni dari Tahap 1 dan (B) kumpulan file panduan/skrip resmi. Lakukan audit skrip HANYA berdasarkan kedua bahan ini, dengan mengikuti SELURUH aturan evaluasi pada system instruction.
+
+ATURAN WAJIB TAHAP 2:
+- Hasil observasi Tahap 1 adalah SATU-SATUNYA sumber kebenaran isi video. DILARANG menambah, mengarang, atau "memperbaiki" dialog yang tidak ada pada observasi.
+- Bandingkan setiap poin wajib skrip (langkah alur, nama, KTP/IKD, info antrean/produk, nominal, gestur, larangan cut/membaca skrip, SLA) terhadap observasi secara titik per titik.
+- Gunakan "transcript" dari observasi Tahap 1 (rapikan format [MM:SS] + peran) dan tambahkan temuan ber-timestamp yang benar-benar didukung bukti observasi.
+- Terapkan penilaian substantif/anti-nitpicking sesuai aturan: toleransi diksi/sinonim/urutan selama poin wajib tersampaikan, dan toleransi audio kurang jelas/aksen daerah.
+- Jika video/roleplay tidak cocok dengan panduan yang diunggah, set "isMismatch": true dan isi "mismatchReason".
+- JANGAN mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." bila masih ada nama/nominal/langkah wajib yang terlewat atau salah.
+
+FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field persis berikut:
+{
+  "isMismatch": false,
+  "mismatchReason": "",
+  "role": "Satpam/GM | Teller | Customer Service | Universal Banker",
+  "guideFile": "Nama file & sheet/halaman acuan",
+  "slaStatus": "LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)",
+  "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
+  "transcript": [{ "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "Isi ucapan lengkap sesuai observasi" }],
+  "findings": [{ "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah" }],
+  "whatsappLines": ["Nama Peserta / Cabang / Unit Kerja", "MM:SS - Inti kesalahan/perbaikan"],
+  "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia"
+}
+
+[A] HASIL OBSERVASI VIDEO TAHAP 1 (SUMBER KEBENARAN AUDIO/VISUAL):
+${observation.trim() || '(observasi kosong)'}
+
+[B] KUMPULAN FILE PANDUAN / SKRIP RESMI:
+${guidesText.trim() || '(tidak ada file panduan yang dilampirkan)'}${longNote}${compactNote}`;
+}
+
 export const STORAGE_KEYS = {
   CUSTOM_API_KEY: 'custom_gemini_api_key',
   API_KEY: 'bri_eval_gemini_key',
@@ -402,7 +503,7 @@ export function cleanWhatsAppText(lines: string[]): string {
     .trim();
 }
 
-interface GeminiEvalJson {
+export interface GeminiEvalJson {
   isMismatch?: boolean;
   mismatchReason?: string;
   role?: string;

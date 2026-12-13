@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.6.1';
+export const CURRENT_APP_VERSION = '1.7.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.6.1',
-    title: 'v1.6.1 (Terbaru) — Fokus Suara Peserta Selalu Aktif',
+    version: '1.7.0',
+    title: 'v1.7.0 (Terbaru) — Two-Pass: Observasi Video Murni + Audit Skrip',
     isLatest: true,
+    summary:
+      'Evaluasi kini berjalan dua tahap: Tahap 1 mendengarkan video tanpa skrip untuk menyusun transkrip verbatim dan observasi visual, lalu Tahap 2 mengaudit kesesuaian skrip secara teks untuk menghasilkan JSON final.',
+    highlights: [
+      'Tahap 1 menempatkan video sebelum prompt tanpa panduan/skrip, memakai mediaResolution HIGH (fallback aman bila tidak didukung)',
+      'Tahap 2 mengirim hasil observasi + panduan resmi + SYSTEM_INSTRUCTION_V6 secara teks saja dengan temperature 0.1',
+      'Progres UI menampilkan "Tahap 1/2: Mendengarkan audio & menyusun transkrip..." lalu "Tahap 2/2: Mengaudit kesesuaian skrip..."',
+      'Fallback 1 Auto + 4 model, retry/backoff 5s/10s/20s, jeda antrean 10 detik, dan format ringkasan WhatsApp tetap sama',
+    ],
+  },
+  {
+    version: '1.6.1',
+    title: 'v1.6.1 — Fokus Suara Peserta Selalu Aktif',
     summary:
       'Opsi "Fokus Suara Peserta" tidak lagi berupa centang manual. Penyaringan suara latar (adzan & kebisingan) kini otomatis aktif pada setiap evaluasi.',
     highlights: [

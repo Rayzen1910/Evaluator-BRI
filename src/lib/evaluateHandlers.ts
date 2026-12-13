@@ -3,10 +3,13 @@ import {
   MediaResolution,
   ThinkingLevel,
   createPartFromUri,
+  type ContentListUnion,
 } from "@google/genai/web";
 import {
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
+  buildPass1ObservePrompt,
+  buildPass2AuditPrompt,
 } from "./evaluatorCore";
 
 export { SYSTEM_INSTRUCTION_V6, VOCAL_ISOLATION_INSTRUCTION };
@@ -155,6 +158,13 @@ function isThinkingLevelUnsupported(err: unknown): boolean {
   if (status !== 400 && status !== 404) return false;
   const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
   return !msg || msg.includes("thinking") || msg.includes("invalid argument");
+}
+
+function isMediaResolutionUnsupported(err: unknown): boolean {
+  const status = getHttpStatusFromError(err);
+  if (status !== 400 && status !== 404) return false;
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  return msg.includes("media") || msg.includes("resolution") || msg.includes("invalid argument");
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -547,16 +557,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
     : SYSTEM_INSTRUCTION_V6;
 
-  let effectivePrompt =
-    durationSeconds && durationSeconds >= 480
-      ? `${userPrompt}\n\n[CATATAN VIDEO SANGAT PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 20 baris momen paling penting secara merata dari awal sampai akhir agar seluruh JSON selesai cepat dan utuh tanpa terpotong.]`
-      : durationSeconds && durationSeconds >= 180
-        ? `${userPrompt}\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Rangkum array "transcript" menjadi maksimal 25 baris momen utama secara merata agar seluruh JSON selesai utuh.]`
-        : userPrompt;
-
-  if (compactRetry) {
-    effectivePrompt = `${effectivePrompt}\n\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin saja dan "fullReport" ringkas maksimal 3 paragraf agar JSON tidak terpotong.]`;
-  }
+  const pass1Prompt = buildPass1ObservePrompt({ isolateVoice, durationSeconds });
 
   const encoder = new TextEncoder();
 
@@ -593,51 +594,138 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             : modelSpec.thinkingLevel
           : undefined;
 
-        const startStream = (thinkingLevel: ThinkingLevel | undefined) => {
-          const config: Record<string, unknown> = {
-            systemInstruction,
-            mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
-            responseMimeType: "application/json",
-            temperature: 0.1,
-            abortSignal: req.signal,
+        const streamPass = async (options: {
+          contents: ContentListUnion;
+          systemInstruction?: string;
+          mediaResolution?: MediaResolution;
+          responseMimeType?: string;
+          temperature: number;
+          onDelta?: (text: string) => void;
+        }): Promise<string> => {
+          const buildConfig = (
+            mediaResolution: MediaResolution | undefined,
+            thinkingLevel: ThinkingLevel | undefined
+          ) => {
+            const config: Record<string, unknown> = {
+              temperature: options.temperature,
+              abortSignal: req.signal,
+            };
+            if (options.systemInstruction) {
+              config.systemInstruction = options.systemInstruction;
+            }
+            if (options.responseMimeType) {
+              config.responseMimeType = options.responseMimeType;
+            }
+            if (mediaResolution) {
+              config.mediaResolution = mediaResolution;
+            }
+            if (thinkingLevel) {
+              config.thinkingConfig = { thinkingLevel };
+            }
+            return config;
           };
-          if (thinkingLevel) {
-            config.thinkingConfig = { thinkingLevel };
+
+          const startStream = (
+            mediaResolution: MediaResolution | undefined,
+            thinkingLevel: ThinkingLevel | undefined
+          ) =>
+            ai.models.generateContentStream({
+              model: modelSpec.apiModel,
+              contents: options.contents,
+              config: buildConfig(mediaResolution, thinkingLevel),
+            });
+
+          let streamResp;
+          {
+            // Fallback aman bertahap: mediaResolution HIGH -> MEDIUM -> LOW dan thinking HIGH -> MEDIUM -> (tanpa thinking).
+            let curMedia = options.mediaResolution;
+            let curThinking = requestedThinking;
+            for (let attempt = 0; ; attempt++) {
+              try {
+                streamResp = await startStream(curMedia, curThinking);
+                break;
+              } catch (err) {
+                let degraded = false;
+                if (curMedia && isMediaResolutionUnsupported(err)) {
+                  if (curMedia === MediaResolution.MEDIA_RESOLUTION_HIGH) {
+                    curMedia = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
+                    degraded = true;
+                  } else if (curMedia === MediaResolution.MEDIA_RESOLUTION_MEDIUM) {
+                    curMedia = MediaResolution.MEDIA_RESOLUTION_LOW;
+                    degraded = true;
+                  }
+                }
+                if (curThinking && isThinkingLevelUnsupported(err)) {
+                  if (curThinking === ThinkingLevel.HIGH) {
+                    curThinking = ThinkingLevel.MEDIUM;
+                    degraded = true;
+                  } else if (curThinking === ThinkingLevel.MEDIUM) {
+                    curThinking = undefined;
+                    degraded = true;
+                  }
+                }
+                if (!degraded || attempt >= 3) throw err;
+              }
+            }
           }
-          return ai.models.generateContentStream({
-            model: modelSpec.apiModel,
-            contents: [createPartFromUri(fileUri, mimeType), effectivePrompt],
-            config,
-          });
+
+          let text = "";
+          for await (const chunk of streamResp) {
+            if (req.signal?.aborted) break;
+            const piece = chunk.text ?? "";
+            if (!piece) continue;
+            text += piece;
+            options.onDelta?.(text);
+          }
+          return text;
         };
 
-        let streamResp;
-        try {
-          streamResp = await startStream(requestedThinking);
-        } catch (err) {
-          // Tier yang tidak mendukung HIGH: turunkan sekali ke MEDIUM, jangan putus rantai fallback.
-          if (requestedThinking === ThinkingLevel.HIGH && isThinkingLevelUnsupported(err)) {
-            streamResp = await startStream(ThinkingLevel.MEDIUM);
-          } else {
-            throw err;
-          }
+        // PASS 1 — observasi video/audio murni tanpa skrip (fileData WAJIB sebelum prompt teks).
+        safeSend({
+          type: "progress",
+          stage: "pass1",
+          message: "Tahap 1/2: Menyusun transkrip audio & visual...",
+          chars: 0,
+        });
+        const pass1Text = (
+          await streamPass({
+            contents: [createPartFromUri(fileUri, mimeType), pass1Prompt],
+            mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
+            temperature: 0.1,
+          })
+        ).trim();
+
+        if (!pass1Text) {
+          throw new Error("empty_response: Tahap 1 (observasi video) tidak menghasilkan transkrip.");
         }
 
-        let fullText = "";
-        let lastProgressSentAt = 0;
+        // PASS 2 — audit skrip berbasis teks saja (observasi Pass 1 + panduan resmi).
+        safeSend({
+          type: "progress",
+          stage: "pass2",
+          message: "Tahap 2/2: Mengaudit kesesuaian skrip...",
+          chars: 0,
+        });
 
-        for await (const chunk of streamResp) {
-          if (req.signal?.aborted) break;
-          const piece = chunk.text ?? "";
-          if (piece) {
-            fullText += piece;
+        let lastProgressSentAt = 0;
+        const pass2Prompt = buildPass2AuditPrompt(pass1Text, userPrompt, {
+          durationSeconds,
+          compact: compactRetry,
+        });
+
+        const fullText = await streamPass({
+          contents: [{ role: "user", parts: [{ text: pass2Prompt }] }],
+          systemInstruction,
+          responseMimeType: "application/json",
+          temperature: 0.1,
+          onDelta: (text) => {
             const now = Date.now();
             if (now - lastProgressSentAt >= 1800) {
               lastProgressSentAt = now;
-              safeSend({ type: "progress", chars: fullText.length });
+              safeSend({ type: "progress", stage: "pass2", chars: text.length });
             }
-          }
-        }
+          },
+        });
 
         const trimmed = fullText.trim();
         if (!trimmed) {
