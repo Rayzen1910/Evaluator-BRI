@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.6.0';
+export const CURRENT_APP_VERSION = '1.6.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.6.0',
-    title: 'v1.6.0 (Terbaru) — Tampilan Upload & Hasil Lebih Bersih',
+    version: '1.6.1',
+    title: 'v1.6.1 (Terbaru) — Fokus Suara Peserta Selalu Aktif',
     isLatest: true,
+    summary:
+      'Opsi "Fokus Suara Peserta" tidak lagi berupa centang manual. Penyaringan suara latar (adzan & kebisingan) kini otomatis aktif pada setiap evaluasi.',
+    highlights: [
+      'Kartu centang "Fokus Suara Peserta (Saring Suara Adzan & Kebisingan Latar)" dihapus dari tab Evaluasi',
+      'Filter vokal dan instruksi AI untuk mengabaikan suara latar selalu berjalan tanpa perlu diaktifkan',
+      'Alur upload, antrean video, dan tampilan hasil tidak berubah',
+    ],
+  },
+  {
+    version: '1.6.0',
+    title: 'v1.6.0 — Tampilan Upload & Hasil Lebih Bersih',
     summary:
       'Pemutar pratinjau video inline dihapus agar alur upload, antrean, dan hasil evaluasi tetap ringkas. Timestamp [MM:SS] kini tampil sebagai badge statis yang rapi.',
     highlights: [

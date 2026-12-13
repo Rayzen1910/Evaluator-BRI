@@ -143,7 +143,7 @@ export default function App() {
   const [videoQueue, setVideoQueue] = useState<VideoQueueItem[]>([]);
   const [queueWarning, setQueueWarning] = useState('');
   const [isDragging, setIsDragging] = useState(false);
-  const [isolateVoice, setIsolateVoice] = useState(true);
+  const isolateVoice = true; // always filter background noise
   const [isEvaluating, setIsEvaluating] = useState(false);
   const [evalError, setEvalError] = useState('');
   const [mismatchReason, setMismatchReason] = useState<string | null>(null);
@@ -1746,25 +1746,6 @@ export default function App() {
                       {evalError}
                     </div>
                   )}
-
-                  {/* Toggle Fokus Suara Peserta */}
-                  <label className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-sm flex items-start gap-gutter-sm cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={isolateVoice}
-                      disabled={isEvaluating || isRecording}
-                      onChange={(e) => setIsolateVoice(e.target.checked)}
-                      className="mt-1 h-4 w-4 rounded border-outline text-primary focus:ring-primary shrink-0"
-                    />
-                    <div className="flex flex-col gap-0.5 min-w-0">
-                      <span className="font-label text-label-md text-on-surface">
-                        Fokus Suara Peserta (Saring Suara Adzan &amp; Kebisingan Latar)
-                      </span>
-                      <span className="text-body-sm text-on-surface-variant">
-                        Menjernihkan vokal percakapan petugas &amp; nasabah serta menginstruksikan AI mengabaikan suara adzan/latar saat menilai.
-                      </span>
-                    </div>
-                  </label>
 
                   <div className="mt-auto pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
                     <button
