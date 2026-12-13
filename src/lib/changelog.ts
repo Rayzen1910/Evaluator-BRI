@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.1';
+export const CURRENT_APP_VERSION = '1.8.2';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.1',
-    title: 'v1.8.1 (Terbaru) — Meter Akurasi AI, Badge Confidence & Catatan Khusus Auditor',
+    version: '1.8.2',
+    title: 'v1.8.2 (Terbaru) — Perbaikan White-Screen Saat Aplikasi Dibuka',
     isLatest: true,
+    summary:
+      'Memperbaiki crash layar putih (Cannot read properties of null (reading \'file\')) saat aplikasi pertama kali dibuka dengan antrean kosong: sumber file cek audio kini hanya dibaca bila item antrean aktif dan hasil yang ditampilkan benar-benar ada, dan seluruh akses .file pada item antrean dijaga optional chaining serta null-check.',
+    highlights: [
+      'recheckSourceFile tidak lagi membaca activeQueueItem.file saat activeQueueItem/displayedRecord null (undefined === undefined sebelumnya memicu crash pada render pertama)',
+      'Semua akses .file pada item antrean (durasi, filter vokal, unggah) memakai ?.file + null-check sebelum memanggil getVideoDurationSeconds/preprocessVideoVocalFilter/recheckAudioSegment',
+      'Riwayat tersimpan di localStorage difilter dari entri null saat dimuat',
+    ],
+  },
+  {
+    version: '1.8.1',
+    title: 'v1.8.1 — Meter Akurasi AI, Badge Confidence & Catatan Khusus Auditor',
     summary:
       'UI hasil evaluasi kini menampilkan meter Akurasi Analisis AI 1–100% (hijau ≥85, kuning 65–84, merah <65) beserta alasan satu kalimatnya, badge Terverifikasi/Perlu Cek pada setiap temuan dengan tombol Cek Audio yang disorot pada temuan Perlu Cek, dan input Catatan Khusus Auditor yang collapsible serta tersimpan otomatis di perangkat (localStorage bri_auditor_notes) untuk diteruskan ke evaluasi berikutnya sebagai auditorNotes.',
     highlights: [

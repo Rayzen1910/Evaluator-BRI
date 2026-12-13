@@ -251,7 +251,7 @@ export default function App() {
       const raw = safeGetItem(STORAGE_KEYS.HISTORY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return parsed.filter(Boolean);
       }
       return [];
     } catch {
@@ -543,7 +543,9 @@ export default function App() {
 
     // Baca durasi tiap video secara asinkron via <video> tersembunyi (loadedmetadata)
     newItems.forEach((item) => {
-      void getVideoDurationSeconds(item.file).then((dur) => {
+      const file = item?.file;
+      if (!file) return;
+      void getVideoDurationSeconds(file).then((dur) => {
         setVideoQueue((prev) =>
           prev.map((q) => (q.id === item.id ? { ...q, durationSeconds: dur } : q))
         );
@@ -612,6 +614,8 @@ export default function App() {
       for (let idx = 0; idx < snapshot.length; idx++) {
         if (controller.signal.aborted) break;
         const item = snapshot[idx];
+        const itemFile = item?.file;
+        if (!item || !itemFile) continue;
         if (item.status === 'done' && item.result) continue;
 
         setActiveVideoTabIndex(idx);
@@ -620,7 +624,7 @@ export default function App() {
           // Pastikan durasi sudah terbaca untuk routing Auto
           let dur = item.durationSeconds;
           if (dur === null) {
-            dur = await getVideoDurationSeconds(item.file);
+            dur = await getVideoDurationSeconds(itemFile);
             updateQueueItem(item.id, { durationSeconds: dur });
           }
 
@@ -639,12 +643,12 @@ export default function App() {
           const fileForUpload =
             isolateVoice && !item.alreadyFiltered
               ? await preprocessVideoVocalFilter(
-                  item.file,
+                  itemFile,
                   (detail) => updateQueueItem(item.id, { statusDetail: detail }),
                   controller.signal,
                   dur
                 )
-              : item.file;
+              : itemFile;
 
           const displayParticipant = `Video ${idx + 1} — ${item.name.replace(/\.[^.]+$/, '')}`;
 
@@ -959,8 +963,8 @@ export default function App() {
 
   // File sumber audio: file antrean aktif, atau file yang dipilih ulang untuk hasil Riwayat lama.
   const recheckSourceFile =
-    (!standaloneResult && activeQueueItem?.result?.id === displayedRecord?.id
-      ? activeQueueItem.file
+    (!standaloneResult && activeQueueItem && displayedRecord && activeQueueItem?.result?.id === displayedRecord.id
+      ? activeQueueItem?.file
       : null) ||
     reselectedVideoFile;
 
