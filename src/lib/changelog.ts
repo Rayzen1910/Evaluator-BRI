@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.3';
+export const CURRENT_APP_VERSION = '1.8.4';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.3',
-    title: 'v1.8.3 (Terbaru) — Teks Info Update Tidak Melebar ke Samping',
+    version: '1.8.4',
+    title: 'v1.8.4 (Terbaru) — Panduan Adaptif: Roleplay, Inspeksi Fisik, dan Foto Checklist',
     isLatest: true,
+    summary:
+      'Pipeline evaluasi kini menyesuaikan diri dengan panduan yang diunggah: Stage 1 mengklasifikasikan panduan menjadi roleplay, inspeksi visual, atau hybrid dan menandai bukti yang dibutuhkan tiap poin (visual, audio, keduanya, atau non-video). Pada mode inspeksi, pemeriksaan frame-demi-frame diutamakan, dialog/SLA tidak dihukum bila audio hanya musik latar, poin non-video yang tidak terlihat di video ditandai jujur tanpa mengurangi skor akurasi AI, dan panduan foto (JPG/PNG/WebP) dapat dilampirkan langsung sebagai gambar.',
+    highlights: [
+      'Stage 1: auditMode (roleplay | visual_inspection | hybrid) + evidenceType per poin checklist (VISUAL | AUDIO | VISUAL+AUDIO | NON_VIDEO) pada prompt dan skema JSON Stage 6',
+      'Mode visual_inspection: Stage 3-4 memprioritaskan bukti fisik terlihat; Stage 5 mencatat musik latar tanpa narasi apa adanya; poin NON_VIDEO yang tidak ditunjukkan ditandai "Tidak dapat diverifikasi dari video" tanpa findings, baris WhatsApp, re-verify, atau penalti aiAccuracyScore',
+      'Panduan gambar image/jpeg|png|webp diteruskan evaluateVideoDirect sebagai inlineData ke audit Stage 6 (parseImageFile + buildGuideImageParts), berdampingan dengan panduan teks',
+    ],
+  },
+  {
+    version: '1.8.3',
+    title: 'v1.8.3 — Teks Info Update Tidak Melebar ke Samping',
     summary:
       'Perbaikan tampilan pop-up "Apa yang Baru?" dan daftar Riwayat Update di Pengaturan: teks yang panjang kini turun ke baris berikutnya dengan rapi, tidak lagi mendorong modal melebar ke samping sampai teks terpotong.',
     highlights: [

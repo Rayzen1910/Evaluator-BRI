@@ -4,7 +4,10 @@ import {
   ALL_MODEL_OPTIONS,
   buildAudioTranscriptPrompt,
   buildBoundedGuidesText,
+  buildGuideImageParts,
   buildPass2AuditPrompt,
+  buildVisualMovementPrompt,
+  classifyGuideAuditMode,
   extractScriptKeywords,
   postValidateEvaluationResult,
   cleanWhatsAppText,
@@ -293,6 +296,72 @@ test('postValidate clamps timestamps/SLA math, tags confidence, and scores accur
   );
   assert.equal(clean.findings?.[0]?.confidence, 'verified');
   assert.equal(clean.aiAccuracyScore, 100);
+});
+
+test('classifyGuideAuditMode separates roleplay, visual inspection, and hybrid guides generically', () => {
+  assert.equal(
+    classifyGuideAuditMode('Roleplay Teller: pegawai mengucapkan sapaan pembuka, nasabah berkata selamat pagi, lalu dialog transaksi dan closing.'),
+    'roleplay'
+  );
+  assert.equal(
+    classifyGuideAuditMode('Inspeksi ATM: periksa kondisi fisik dan kebersihan mesin, segel utuh, suhu AC ruangan, bau area, pencahayaan, CCTV, dan uji kunci terkunci secara fisik.'),
+    'visual_inspection'
+  );
+  assert.equal(
+    classifyGuideAuditMode('Inspeksi ruangan: cek kondisi fisik dan kebersihan. Petugas mengucapkan sapaan pembuka dan dialog closing kepada nasabah.'),
+    'hybrid'
+  );
+  assert.equal(classifyGuideAuditMode('', true), 'visual_inspection');
+  assert.equal(classifyGuideAuditMode('', false), 'roleplay');
+});
+
+test('visual_inspection prompts prioritize frames and tolerate music-only audio; image guides become inlineData', () => {
+  assert.ok(buildVisualMovementPrompt({ auditMode: 'visual_inspection' }).includes('MODE VISUAL_INSPECTION'));
+  assert.ok(
+    buildAudioTranscriptPrompt('panduan inspeksi', { auditMode: 'visual_inspection' }).includes('hanya musik latar')
+  );
+  const pass2 = buildPass2AuditPrompt('obs', 'panduan', { auditMode: 'visual_inspection' });
+  assert.ok(pass2.includes('auditMode'));
+  assert.ok(pass2.includes('evidenceType'));
+  assert.ok(pass2.includes('Tidak dapat diverifikasi dari video'));
+
+  const parts = buildGuideImageParts([
+    { id: '1', name: 'a.jpg', type: 'image', meta: 'image/jpeg', text: '', image: { mimeType: 'image/jpeg', data: 'data:image/jpeg;base64,QUJD' } },
+    { id: '2', name: 'b.png', type: 'image', meta: 'image/png', text: '', image: { mimeType: 'image/png', data: 'QUJD-_==' } },
+    // @ts-expect-error mime di luar whitelist harus ditolak
+    { id: '3', name: 'c.gif', type: 'image', meta: 'image/gif', text: '', image: { mimeType: 'image/gif', data: 'QUJD' } },
+    { id: '4', name: 'd.pdf', type: 'pdf', meta: '1 hal', text: 'teks panduan' },
+  ]);
+  assert.deepEqual(parts, [
+    { inlineData: { mimeType: 'image/jpeg', data: 'QUJD' } },
+    { inlineData: { mimeType: 'image/png', data: 'QUJD+/==' } },
+  ]);
+  assert.ok(buildBoundedGuidesText([{ id: '5', name: 'foto.jpg', type: 'image', meta: 'image/jpeg', text: '', image: { mimeType: 'image/jpeg', data: 'QUJD' } }]).includes('dilampirkan sebagai gambar'));
+});
+
+test('postValidate marks unshown NON_VIDEO honestly without whatsapp line or accuracy penalty', () => {
+  const out = postValidateEvaluationResult(
+    {
+      auditMode: 'visual_inspection',
+      isMismatch: false,
+      slaStatus: 'TIDAK ADA BATAS SLA DI PANDUAN (total 01:00)',
+      technicalStatus: 'Baik',
+      scriptChecklist: [
+        { point: 'Suhu AC ruangan 22°C', evidenceType: 'NON_VIDEO', met: false, timestamp: '00:10', evidence: 'tidak terlihat jelas di video' },
+        { point: 'Segel pintu ATM utuh', evidenceType: 'VISUAL', met: true, timestamp: '00:05', evidence: 'Segel terlihat utuh' },
+      ],
+      transcript: [{ time: '00:00', role: 'Peserta', text: '(hanya musik latar, tanpa narasi/dialog)' }],
+      findings: [],
+      whatsappLines: ['Peserta'],
+      fullReport: 'Laporan inspeksi.',
+    },
+    60
+  );
+  assert.equal(out.auditMode, 'visual_inspection');
+  assert.equal(out.scriptChecklist?.[0]?.evidence, 'Tidak dapat diverifikasi dari video');
+  assert.equal(out.scriptChecklist?.[0]?.timestamp, '');
+  assert.deepEqual(out.whatsappLines, ['Peserta', 'Tidak ada revisi, sudah sesuai semua kriteria.']);
+  assert.equal(out.aiAccuracyScore, 100);
 });
 
 test('stateless evaluateHandlers validates upload tokens, SSRF guards, JSON validity, and fallback chain', async () => {

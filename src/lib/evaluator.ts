@@ -17,12 +17,18 @@ import {
   buildPass2AuditPrompt,
   buildVisualMovementPrompt,
   buildAudioTranscriptPrompt,
+  buildBoundedGuidesText,
+  buildGuideImageParts,
   buildTargetedReverifyPrompt,
+  classifyGuideAuditMode,
   extractScriptKeywords,
+  GUIDE_IMAGE_MIME_TYPES,
   maskApiKeyValues,
   postValidateEvaluationResult,
   tryParseEvalJson,
+  type AuditMode,
   type GeminiEvalJson,
+  type GuideImageMimeType,
   type ReverifyRange,
 } from './evaluatorCore';
 import { extractAudioBlobFromVideo } from './audioFilter';
@@ -241,6 +247,38 @@ export async function parseDocxFile(file: File): Promise<GuideItem> {
     type: 'docx',
     meta: `${wordCount} kata`,
     text: rawText ? `[FILE: ${file.name} | DOCX]\n${rawText}` : `[FILE: ${file.name}] (Kosong)`,
+  };
+}
+
+/** Panduan gambar (foto checklist): baca sebagai base64 untuk inlineData Stage 6; format lain ditolak. */
+export async function parseImageFile(file: File): Promise<GuideItem> {
+  const byType = (file.type || '').toLowerCase();
+  const lowerName = file.name.toLowerCase();
+  const mimeType = (GUIDE_IMAGE_MIME_TYPES as readonly string[]).includes(byType)
+    ? (byType as GuideImageMimeType)
+    : lowerName.endsWith('.png')
+      ? 'image/png'
+      : lowerName.endsWith('.webp')
+        ? 'image/webp'
+        : lowerName.endsWith('.jpg') || lowerName.endsWith('.jpeg')
+          ? 'image/jpeg'
+          : '';
+  if (!mimeType) {
+    throw new Error(`Format gambar panduan tidak didukung: ${file.name} (gunakan .jpg/.jpeg, .png, atau .webp)`);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name: file.name,
+    type: 'image',
+    meta: mimeType,
+    text: `[FILE: ${file.name} | GAMBAR ${mimeType}]`,
+    image: { mimeType: mimeType as GuideImageMimeType, data: btoa(binary) },
   };
 }
 
@@ -1288,6 +1326,8 @@ async function generateDirectContent(params: {
   modelPresetId: string;
   userPrompt: string;
   guidesText?: string;
+  guideImages?: GuideItem[];
+  auditMode?: AuditMode;
   auditorNotes?: string;
   isolateVoice: boolean;
   durationSeconds?: number | null;
@@ -1342,7 +1382,7 @@ async function generateDirectContent(params: {
               fileData: { fileUri, mimeType },
               ...(useFps2 ? { videoMetadata: { fps: 2 } } : {}),
             },
-            { text: buildVisualMovementPrompt({ durationSeconds }) },
+            { text: buildVisualMovementPrompt({ durationSeconds, auditMode: params.auditMode }) },
           ],
         },
       ],
@@ -1382,6 +1422,7 @@ async function generateDirectContent(params: {
               text: buildAudioTranscriptPrompt(guidesText, {
                 isolateVoice,
                 durationSeconds,
+                auditMode: params.auditMode,
                 scriptKeywords: extractScriptKeywords(guidesText),
               }),
             },
@@ -1415,12 +1456,15 @@ async function generateDirectContent(params: {
       contents: [
         {
           role: 'user',
+          // Panduan gambar dilampirkan sebagai inlineData pada Stage 6 agar foto checklist terbaca model.
           parts: [
+            ...buildGuideImageParts(params.guideImages || []),
             {
               text: buildPass2AuditPrompt(combinedObservation, guidesText, {
                 durationSeconds,
                 compact: compactRetry,
                 auditorNotes: params.auditorNotes,
+                auditMode: params.auditMode,
               }),
             },
           ],
@@ -1615,17 +1659,24 @@ async function evaluateVideoDirect(params: {
     signal,
   } = params;
 
+  const guideImages = (guides || []).filter((g) => buildGuideImageParts([g]).length > 0);
   const guidesText =
     (params.guidesText || '').trim() ||
-    (guides && guides.length > 0 ? guides.map((g) => g.text).join('\n\n') : '') ||
+    (guides && guides.length > 0 ? buildBoundedGuidesText(guides) : '') ||
     userPrompt;
+  // Stage 1-awal: klasifikasi generik panduan (teks/gambar) sebagai petunjuk Stage 3-5; final di Stage 6.
+  const auditMode = classifyGuideAuditMode(guidesText, guideImages.length > 0);
   const stage = (n: 1 | 2 | 3 | 4 | 5 | 6 | 7, label: string, detail: string) => {
     onStageProgress?.(n, label, detail);
     onStatus(detail);
   };
 
-  // Stage 1: checklist skrip dibangun dari guidesText (diaudit reasoning-first pada Stage 6).
-  stage(1, 'Menyusun checklist skrip', `Memetakan poin wajib dari panduan (${guidesText.length} karakter)...`);
+  // Stage 1: checklist skrip dibangun dari guidesText + panduan gambar (diaudit reasoning-first pada Stage 6).
+  stage(
+    1,
+    'Menyusun checklist skrip',
+    `Memetakan poin wajib dari panduan (${guidesText.length} karakter, mode petunjuk: ${auditMode}${guideImages.length > 0 ? `, ${guideImages.length} panduan gambar` : ''})...`
+  );
   onProgress(4);
   onStageChange?.('uploading');
 
@@ -1710,6 +1761,8 @@ async function evaluateVideoDirect(params: {
               modelPresetId: modelId,
               userPrompt: userPrompt,
               guidesText,
+              guideImages,
+              auditMode,
               auditorNotes: params.auditorNotes,
               isolateVoice,
               durationSeconds,
@@ -1760,6 +1813,8 @@ async function evaluateVideoDirect(params: {
               modelPresetId: modelId,
               userPrompt: userPrompt,
               guidesText,
+              guideImages,
+              auditMode,
               auditorNotes: params.auditorNotes,
               isolateVoice,
               durationSeconds,
@@ -1815,6 +1870,8 @@ async function evaluateVideoDirect(params: {
       modelPresetId: lowestModelId,
       userPrompt: userPrompt,
       guidesText,
+      guideImages,
+      auditMode,
       auditorNotes: params.auditorNotes,
       isolateVoice,
       durationSeconds,
