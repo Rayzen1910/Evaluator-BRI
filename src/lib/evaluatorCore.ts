@@ -463,6 +463,8 @@ export type TranscriptPolishInput =
  * (kata, urutan, timestamp), audio/chunk yang dilampirkan hanya verifikasi bunyi.
  * Gemini hanya memperbaiki ejaan fonetik + tanda baca/kapital + label peran —
  * DILARANG berhalusinasi/menambah nama/kata yang tidak diucapkan pada segmen ini.
+ * Satu-satunya pengecualian: gap >8 detik antar-timestamp Deepgram (termasuk
+ * awal/akhir chunk) boleh diisi dari audio yang jelas terdengar, tanpa tebakan.
  */
 export function buildTranscriptPolishPrompt(
   deepgramInput: TranscriptPolishInput,
@@ -488,14 +490,61 @@ export function buildTranscriptPolishPrompt(
     Number.isFinite(startSec) && Number.isFinite(endSec) && (endSec as number) > (startSec as number)
       ? `\nRentang segmen ini: detik ${startSec} sampai ${endSec} pada timeline video asli. Timestamp pada teks Deepgram sudah absolut — pertahankan persis, jangan dihitung ulang dari 00:00.`
       : '';
+  // Gap >8 detik dideteksi deterministik dari timestamp Deepgram [MM:SS]
+  // (termasuk awal/akhir chunk bila rentang segmen diketahui) agar Gemini
+  // tidak perlu menghitung selisih timestamp sendiri.
+  const fmtTs = (sec: number): string => {
+    const total = Math.max(0, Math.floor(sec));
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  };
+  const stamps: number[] = [];
+  for (const m of deepgramText.matchAll(/\[(\d+):(\d{2})\]/g)) {
+    stamps.push(Number(m[1]) * 60 + Number(m[2]));
+  }
+  const gapRanges: string[] = [];
+  if (stamps.length === 0) {
+    if (Number.isFinite(startSec) && Number.isFinite(endSec) && (endSec as number) - (startSec as number) > 8) {
+      gapRanges.push(`seluruh chunk [${fmtTs(startSec as number)}]–[${fmtTs(endSec as number)}]`);
+    }
+  } else {
+    if (Number.isFinite(startSec) && stamps[0] - (startSec as number) > 8) {
+      gapRanges.push(
+        `awal chunk [${fmtTs(startSec as number)}]–[${fmtTs(stamps[0])}] (sebelum timestamp Deepgram pertama)`
+      );
+    }
+    for (let i = 1; i < stamps.length; i++) {
+      if (stamps[i] - stamps[i - 1] > 8) {
+        gapRanges.push(
+          `antara [${fmtTs(stamps[i - 1])}] dan [${fmtTs(stamps[i])}] (${stamps[i] - stamps[i - 1]} detik)`
+        );
+      }
+    }
+    if (Number.isFinite(endSec) && (endSec as number) - stamps[stamps.length - 1] > 8) {
+      gapRanges.push(
+        `akhir chunk [${fmtTs(stamps[stamps.length - 1])}]–[${fmtTs(endSec as number)}] (sesudah timestamp Deepgram terakhir)`
+      );
+    }
+  }
+  const gapNote =
+    gapRanges.length > 0
+      ? `\nGap >8 detik yang terdeteksi dari timestamp Deepgram (wajib diperiksa pada audio): ${gapRanges.join('; ')}.`
+      : '';
 
-  return `POLISH TRANSKRIP DEEPGRAM — FORMATTER EJAAN & PERAN (BUKAN TRANSKRIPSI BARU).
-Anda adalah formatter transkrip roleplay layanan Bank Rakyat Indonesia (BRI). Anda menerima (A) audio/chunk yang dilampirkan dan (B) teks verbatim Deepgram Nova-3 di bawah. Teks Deepgram adalah GROUND TRUTH: kata yang diucapkan, urutan kata, angka/nama/nominal, dan timestamp [MM:SS] padanya adalah sumber kebenaran. Audio dipakai untuk memeriksa bunyi kata yang ejaannya salah pada teks Deepgram serta membedakan suara dan giliran bicara Petugas vs Nasabah. Tugas Anda HANYA: (1) memperbaiki salah eja fonetik, (2) mengubah ALL-CAPS menjadi Bahasa Indonesia yang bersih (kapitalisasi kalimat, tanda baca, tanpa huruf kapital semua), dan (3) memberi label peran Petugas/Nasabah.
+  return `POLISH TRANSKRIP DEEPGRAM — FORMATTER EJAAN & PERAN + PENGISI GAP >8 DETIK (BUKAN TRANSKRIPSI BARU, KECUALI PADA GAP >8 DETIK).
+Anda adalah formatter transkrip roleplay layanan Bank Rakyat Indonesia (BRI). Anda menerima (A) audio/chunk yang dilampirkan dan (B) teks verbatim Deepgram Nova-3 di bawah. Teks Deepgram adalah GROUND TRUTH dan skeleton verbatim: untuk semua baris Deepgram yang ada, kata yang diucapkan, urutan kata, angka/nama/nominal, dan timestamp [MM:SS] padanya adalah sumber kebenaran. Audio dipakai untuk memeriksa bunyi kata yang ejaannya salah pada teks Deepgram serta membedakan suara dan giliran bicara Petugas vs Nasabah. Tugas Anda HANYA: (1) memperbaiki salah eja fonetik, (2) mengubah ALL-CAPS menjadi Bahasa Indonesia yang bersih (kapitalisasi kalimat, tanda baca, tanpa huruf kapital semua), (3) memberi label peran Petugas/Nasabah, (4) memisahkan giliran bicara yang tergabung dalam satu baris Deepgram, dan (5) HANYA pada gap >8 detik (lihat aturan khusus di bawah), mentranskripsikan ucapan jelas yang terlewat Deepgram dari audio yang dilampirkan dan menyisipkan baris-baris itu pada posisi kronologis yang benar.
 
 ATURAN KETAT — ANTI-HALUSINASI (WAJIB):
-- DILARANG KERAS berhalusinasi: jangan mengarang, menambal, atau memasukkan nama, kata, angka, atau kalimat yang TIDAK diucapkan pada segmen/audio ini dan tidak ada pada teks Deepgram segmen ini. Jangan menyalin baris skrip/panduan yang tidak terdengar.
-- Jangan menambah, menghapus, menggabungkan, atau mengurutkan ulang ucapan; jangan mengubah nominal rupiah, tanggal, nama, atau digit yang tertulis pada teks Deepgram kecuali bunyinya pada audio jelas merupakan kata lain yang sama bunyinya (salah eja fonetik).
+- DILARANG KERAS berhalusinasi: jangan mengarang, menambal, atau memasukkan nama, kata, angka, atau kalimat yang TIDAK diucapkan pada segmen/audio ini dan tidak ada pada teks Deepgram segmen ini — kecuali baris sisipan gap >8 detik yang kata-katanya jelas terdengar pada audio sesuai aturan gap di bawah. Jangan menyalin baris skrip/panduan yang tidak terdengar.
+- Pertahankan semua ucapan Deepgram yang ada sebagai skeleton: jangan menambah (di luar baris sisipan gap >8 detik), menghapus, menggabungkan, atau mengurutkan ulang ucapan Deepgram; jangan mengubah nominal rupiah, tanggal, nama, atau digit yang tertulis pada teks Deepgram kecuali bunyinya pada audio jelas merupakan kata lain yang sama bunyinya (salah eja fonetik).
 - Bila bunyi/ejaan meragukan, pertahankan kata dari teks Deepgram apa adanya atau tulis "[tidak terdengar jelas]" pada bagian itu — jangan menebak pengganti.
+
+PENGISIAN GAP PANJANG >8 DETIK (WAJIB DIPERIKSA — SATU-SATUNYA IZIN MENAMBAH BARIS):
+- Periksa setiap gap > 8 detik (lebih dari 8 detik): (a) antara dua timestamp Deepgram berurutan yang selisihnya >8 detik, (b) di awal chunk — dari awal audio/rentang segmen sampai timestamp Deepgram pertama, dan (c) di akhir chunk — dari timestamp Deepgram terakhir sampai akhir audio/rentang segmen.${gapNote}
+- Pada setiap gap tersebut, dengarkan audio pada intervalnya. Bila ada ucapan yang JELAS terdengar dan terlewat oleh Deepgram, transkripsikan kata demi kata dari audio, tentukan Petugas vs Nasabah dari suara aktual dan konteks percakapan, lalu sisipkan sebagai baris baru berformat [MM:SS] Petugas: "..." atau [MM:SS] Nasabah: "..." pada posisi urutan kronologis yang benar (di antara baris skeleton di sekitarnya, atau sebelum baris pertama / sesudah baris terakhir). Timestamp baris sisipan adalah waktu mulai ucapan itu pada timeline absolut — perkirakan dari posisi bunyinya di antara timestamp Deepgram di sekitarnya (atau dari rentang segmen bila diketahui); jangan menghitung ulang dari 00:00 bila rentang segmen diketahui.
+- Bila dalam satu gap ada dua pembicara atau beberapa giliran bicara, pisahkan menjadi satu baris per giliran bicara, masing-masing dengan timestamp dan label Petugas/Nasabah sendiri, tetap dalam urutan kronologis.
+- Bila pada gap terdengar ada ucapan tetapi teredam/bising sehingga kata-katanya tidak jelas, sisipkan tepat satu baris [MM:SS] Petugas: "[tidak terdengar jelas]" atau [MM:SS] Nasabah: "[tidak terdengar jelas]" (label peran ditentukan dari suara/konteks bila dapat ditentukan) — jangan menebak isi kata yang teredam itu.
+- Bila gap benar-benar senyap atau hanya berisi musik/bising tanpa ucapan, jangan sisipkan apa pun. Jangan menyisipkan baris untuk gap <=8 detik, dan jangan menambahkan kata apa pun di luar aturan gap ini.
+- KETAT ANTI-TEBAKAN UNTUK BARIS SISIPAN: hanya kata yang benar-benar jelas terdengar pada audio yang boleh ditulis. DILARANG KERAS menebak atau mengarang nama, nominal, tanggal, angka, atau kalimat pada baris sisipan; jangan melengkapi dari skrip/panduan/konteks. Bagian yang tidak jelas ditulis "[tidak terdengar jelas]", bukan tebakan. Jangan menduplikasi ucapan yang sudah ada pada baris Deepgram di sekitar gap.
 
 PERBAIKAN EJAAN FONETIK (hanya kata yang memang terdengar mirip):
 - Petakan salah eja fonetik Deepgram ke istilah BRI yang benar bila bunyinya cocok, mis. \`MANG BRI\` -> \`Bank BRI\`, \`BERTERISASI\`/\`BERTERISASI\` -> \`bertransaksi\`.
@@ -505,8 +554,8 @@ Kata kunci skrip (alat bantu dengar saja): ${keywords.length > 0 ? keywords.join
 
 FORMAT OUTPUT (WAJIB):
 - Keluarkan HANYA baris transkrip yang sudah dipoles — tanpa penjelasan, tanpa JSON, tanpa temuan/findings, tanpa mengulang teks ALL-CAPS mentah Deepgram.
-- Satu baris per giliran bicara dengan format: [MM:SS] Peran: "isi ucapan dengan ejaan & tanda baca bersih". Pertahankan timestamp [MM:SS] dari teks Deepgram; bila satu baris Speaker N Deepgram menggabungkan dua pembicara (mis. petugas bertanya lalu nasabah menjawab dalam satu baris yang sama), pisahkan menjadi entri Petugas dan Nasabah terpisah dengan timestamp [MM:SS] yang akurat sesuai audio.
-- Jangan mengunci satu nomor Speaker N ke satu peran saja di seluruh output (diarisasi Deepgram sering menggabungkan kedua pembicara ke nomor Speaker yang sama). Tentukan Petugas vs Nasabah untuk setiap ucapan berdasarkan suara aktual di audio dan konteks percakapan: Petugas = pegawai BRI yang melayani; Nasabah = pihak yang dilayani (termasuk respons singkat seperti "Ada, Mbak", "Sudah cukup, Mbak", atau pertanyaan/konfirmasi dari nasabah wajib dilabeli Nasabah). Jangan menciptakan label peran ketiga dan jangan mengganti nama orang dengan nama dari skrip.
+- Satu baris per giliran bicara dengan format: [MM:SS] Peran: "isi ucapan dengan ejaan & tanda baca bersih". Pertahankan timestamp [MM:SS] dari teks Deepgram; bila satu baris Speaker N Deepgram menggabungkan dua pembicara (mis. petugas bertanya lalu nasabah menjawab dalam satu baris yang sama), pisahkan menjadi entri Petugas dan Nasabah terpisah dengan timestamp [MM:SS] yang akurat sesuai audio. Baris sisipan gap >8 detik memakai format yang sama ([MM:SS] Petugas/Nasabah: "...") dan ditempatkan dalam urutan kronologis di antara baris Deepgram di sekitarnya.
+- Jangan mengunci satu nomor Speaker N ke satu peran saja di seluruh output (diarisasi Deepgram sering menggabungkan kedua pembicara ke nomor Speaker yang sama). Tentukan Petugas vs Nasabah untuk setiap ucapan — termasuk ucapan pada baris sisipan gap — berdasarkan suara aktual di audio dan konteks percakapan: Petugas = pegawai BRI yang melayani; Nasabah = pihak yang dilayani (termasuk respons singkat seperti "Ada, Mbak", "Sudah cukup, Mbak", atau pertanyaan/konfirmasi dari nasabah wajib dilabeli Nasabah). Jangan menciptakan label peran ketiga dan jangan mengganti nama orang dengan nama dari skrip.
 - Ubah seluruh teks ALL-CAPS menjadi kalimat Bahasa Indonesia normal (huruf kapital hanya di awal kalimat dan nama/istilah khusus seperti Bank BRI, BRImo), tambahkan tanda baca yang wajar, dan jangan menerjemahkan/menulis ulang makna ucapan.${rangeNote}
 
 [B] TEKS VERBATIM DEEPGRAM NOVA-3 (GROUND TRUTH — JANGAN DITIMPA TEKS ALL-CAPS INI PADA OUTPUT):
