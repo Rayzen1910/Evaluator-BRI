@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.8';
+export const CURRENT_APP_VERSION = '1.8.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.8',
-    title: 'v1.7.8 (Terbaru) — Jejak Penyedia Alternatif Dihapus Sepenuhnya, Gemini-Only',
+    version: '1.8.0',
+    title: 'v1.8.0 (Terbaru) — Progres Live 7 Tahap & Transkrip Ulang Audio 100%',
     isLatest: true,
+    summary:
+      'Tampilan evaluasi kini menampilkan indikator live 7 tahap pipeline direct (checklist skrip, unggah video & audio, observasi visual/gerakan, transkripsi audio 100%, cross-check skrip, dan re-verify audio sebagai tahap opsional yang hanya menyala saat re-verifikasi terarget benar-benar berjalan). Setelah hasil keluar, tab Transkrip & Gestur dan Laporan Lengkap kini punya tombol "Transkrip Ulang (100% Audio)" di bagian atas serta tombol "Cek Audio" per baris bertimestamp [MM:SS] untuk mendengarkan ulang satu rentang audio 1-per-1 — lengkap dengan petunjuk singkat opsional dan aksi "Terapkan ke Transkrip" inline; hasil dari Riwayat lama diminta memilih ulang file videonya terlebih dahulu.',
+    highlights: [
+      'Indikator progres live 7 tahap terhubung ke onStageProgress selama evaluasi; tahap 7 (Re-verify audio, opsional) hanya ter-highlight saat targeted re-verification terpicu',
+      'Tombol "Transkrip Ulang (100% Audio)" di atas tab Transkrip & Laporan Lengkap mentranskripsikan ulang seluruh audio video (100% audio-only), hasilnya ditampilkan inline sebelum diterapkan',
+      'Tombol "Cek Audio" per item [MM:SS] mengecek ulang satu rentang audio 1-per-1 via recheckAudioSegment dengan petunjuk singkat opsional dari pengguna',
+      'Hasil cek audio ditampilkan inline dengan aksi "Terapkan ke Transkrip" (hanya mengubah teks transkrip; ringkasan WhatsApp tidak berubah) dan tersimpan ke hasil aktif serta Riwayat bila record terkait ada di sana',
+      'Hasil yang dibuka dari Riwayat lama tanpa file video aktif menampilkan prompt jelas untuk memilih ulang file video sebelum cek audio dipakai',
+      'Layout dua kolom v1.7.8 tidak berubah; kontrol baru ringkas mengikuti gaya kartu & tombol yang sudah ada',
+    ],
+  },
+  {
+    version: '1.7.8',
+    title: 'v1.7.8 — Jejak Penyedia Alternatif Dihapus Sepenuhnya, Gemini-Only',
     summary:
       'Sisa penyebutan penyedia dan model alternatif non-Gemini dibersihkan dari seluruh aplikasi (pemilih model, Pengaturan, riwayat changelog, dan fixture test). Alur evaluasi kini murni Gemini: 4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash, dengan mode Auto (resolveInitialModel) berbasis durasi video seperti semula.',
     highlights: [

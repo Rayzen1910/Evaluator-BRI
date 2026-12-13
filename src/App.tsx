@@ -28,6 +28,7 @@ import {
   parseEvaluationMarkdown,
   parseExcelFile,
   parsePdfFile,
+  recheckAudioSegment,
   resolveInitialModel,
   safeGetItem,
   safeRemoveItem,
@@ -41,6 +42,44 @@ import {
 
 const MAX_QUEUE_VIDEOS = 5;
 
+// Label singkat 1-7 pipeline direct (stage 7 hanya menyala bila re-verify terpicu).
+const EVALUATION_STAGES = [
+  'Checklist skrip',
+  'Unggah video & audio',
+  'Observasi visual',
+  'Observasi gerakan',
+  'Transkripsi audio 100%',
+  'Cross-check skrip',
+  'Re-verify audio',
+] as const;
+
+const parseClockToSec = (time: string): number | null => {
+  const parts = String(time || '')
+    .replace(/^\[/, '')
+    .replace(/\]$/, '')
+    .trim()
+    .split(':')
+    .map((p) => Number(p.trim()));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return null;
+};
+
+const parseRecheckLines = (text: string) =>
+  text.split(/\r?\n/).flatMap((line) => {
+    const m = line.trim().match(/^\[(\d{1,3}:\d{2}(?::\d{2})?)\]\s*([^:\n]+):\s*"?(.+?)"?\s*$/);
+    return m ? [{ time: m[1], role: m[2].replace(/[*`]/g, '').trim(), text: m[3].trim() }] : [];
+  });
+
+const cleanRecheckRaw = (text: string) =>
+  text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && !/^##/.test(l) && !/^-?\s*(Status|Bukti):/i.test(l))
+    .join('\n')
+    .trim();
+
 type QueueItemStatus = 'waiting' | 'uploading' | 'analyzing' | 'fallback' | 'done' | 'error';
 
 interface VideoQueueItem {
@@ -52,6 +91,7 @@ interface VideoQueueItem {
   alreadyFiltered?: boolean;
   status: QueueItemStatus;
   statusDetail?: string;
+  stage?: number;
   progress: number;
   result?: EvaluationRecord;
   error?: string;
@@ -191,6 +231,13 @@ export default function App() {
   const [standaloneResult, setStandaloneResult] = useState<EvaluationRecord | null>(null);
   const [mainTab, setMainTab] = useState<'input' | 'result'>('input');
   const [resultTab, setResultTab] = useState<'summary' | 'transcript' | 'full'>('summary');
+  const [recheckHint, setRecheckHint] = useState('');
+  const [recheckBusyKey, setRecheckBusyKey] = useState('');
+  const [recheckResult, setRecheckResult] = useState<{ key: string; text: string } | null>(null);
+  const [recheckError, setRecheckError] = useState('');
+  const [recheckAppliedMsg, setRecheckAppliedMsg] = useState('');
+  const [reselectedVideoFile, setReselectedVideoFile] = useState<File | null>(null);
+  const recheckVideoInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
   const [copiedAllToast, setCopiedAllToast] = useState(false);
   const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
@@ -581,6 +628,7 @@ export default function App() {
             statusDetail:
               isolateVoice && !item.alreadyFiltered ? 'Menyaring suara latar...' : 'Mengunggah Video...',
             progress: 0,
+            stage: undefined,
             error: undefined,
           });
 
@@ -620,6 +668,7 @@ export default function App() {
               updateQueueItem(item.id, {
                 status: stage === 'uploading' ? 'uploading' : stage === 'fallback' ? 'fallback' : 'analyzing',
               }),
+            onStageProgress: (stage) => updateQueueItem(item.id, { stage }),
             onFallback: () => updateQueueItem(item.id, { status: 'fallback' }),
             signal: controller.signal,
           });
@@ -902,6 +951,278 @@ export default function App() {
         : 'Aplikasi siap digunakan!';
 
   const queueFull = videoQueue.length >= MAX_QUEUE_VIDEOS;
+
+  // File sumber audio: file antrean aktif, atau file yang dipilih ulang untuk hasil Riwayat lama.
+  const recheckSourceFile =
+    (!standaloneResult && activeQueueItem?.result?.id === displayedRecord?.id
+      ? activeQueueItem.file
+      : null) ||
+    reselectedVideoFile;
+
+  useEffect(() => {
+    if (!displayedRecord) return;
+    setRecheckResult(null);
+    setRecheckError('');
+    setRecheckAppliedMsg('');
+    setRecheckHint('');
+    setReselectedVideoFile(null);
+    // Reset hanya saat berpindah hasil evaluasi.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [displayedRecord?.id]);
+
+  const renderStageSteps = (stage?: number) => {
+    if (!stage) return null;
+    return (
+      <ol aria-label="Progres 7 tahap evaluasi" className="flex flex-wrap gap-1 justify-center">
+        {EVALUATION_STAGES.map((label, i) => {
+          const n = i + 1;
+          const isDone = n < stage;
+          const isActive = n === stage;
+          return (
+            <li
+              key={label}
+              aria-current={isActive ? 'step' : undefined}
+              className={`px-2 py-1 rounded-full font-label text-[11px] inline-flex items-center gap-1 border ${
+                isActive
+                  ? 'bg-primary text-on-primary border-primary'
+                  : isDone
+                    ? 'bg-success-container text-on-success-container border-success/40'
+                    : 'bg-surface-container-low text-on-surface-variant border-outline-variant'
+              } ${n === 7 && !isActive && !isDone ? 'opacity-60' : ''}`}
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                {isDone ? 'check' : isActive ? 'progress_activity' : 'schedule'}
+              </span>
+              <span>
+                {n}. {label}
+                {n === 7 ? ' (opsional)' : ''}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+    );
+  };
+
+  const runAudioRecheck = async (key: string, start: number, end: number, reason: string) => {
+    const file = recheckSourceFile;
+    if (!file || !displayedRecord || !(end > start)) return;
+    setRecheckBusyKey(key);
+    setRecheckError('');
+    setRecheckAppliedMsg('');
+    try {
+      const text = await recheckAudioSegment(
+        file,
+        { start, end, reason },
+        buildBoundedGuidesText(guides),
+        customApiKey,
+        resolveInitialModel(selectedModel, activeQueueItem?.durationSeconds ?? end),
+        recheckHint.trim()
+      );
+      setRecheckResult({ key, text });
+    } catch (err) {
+      setRecheckError(err instanceof Error ? err.message : 'Transkrip ulang audio gagal.');
+    } finally {
+      setRecheckBusyKey('');
+    }
+  };
+
+  const handleFullAudioRecheck = async () => {
+    let end = activeQueueItem?.durationSeconds ?? null;
+    if (!end && recheckSourceFile) end = await getVideoDurationSeconds(recheckSourceFile);
+    if (!end || end <= 0) {
+      setRecheckError('Durasi video tidak terbaca, transkrip ulang penuh tidak bisa dimulai.');
+      return;
+    }
+    await runAudioRecheck('full', 0, end, 'Transkrip ulang penuh 100% dari audio murni video ini.');
+  };
+
+  const handleRowAudioRecheck = async (idx: number) => {
+    const rows = displayedRecord?.transcript || [];
+    const start = parseClockToSec(rows[idx]?.time || '');
+    if (start == null) {
+      setRecheckError('Timestamp baris ini tidak terbaca, cek audio tidak bisa dimulai.');
+      return;
+    }
+    const nextSec = rows
+      .slice(idx + 1)
+      .map((r) => parseClockToSec(r.time))
+      .find((v): v is number => v != null && v > start);
+    const knownDur = activeQueueItem?.durationSeconds;
+    let end = nextSec ?? start + 10;
+    if (knownDur && end > knownDur) end = knownDur;
+    if (!(end > start)) end = start + 10;
+    await runAudioRecheck(
+      `row-${idx}`,
+      start,
+      end,
+      `Cek ulang baris [${rows[idx].time}] ${rows[idx].role}: "${rows[idx].text}"`
+    );
+  };
+
+  const applyRecheckResult = () => {
+    if (!displayedRecord || !recheckResult) return;
+    const rows = [...(displayedRecord.transcript || [])];
+    const parsed = parseRecheckLines(recheckResult.text);
+    let next: typeof rows;
+    if (recheckResult.key === 'full') {
+      next = parsed.length
+        ? parsed
+        : [{ time: '00:00', role: 'Audio 100%', text: cleanRecheckRaw(recheckResult.text) || recheckResult.text.trim() }];
+    } else {
+      const idx = Number(recheckResult.key.replace('row-', ''));
+      if (!Number.isInteger(idx) || !rows[idx]) return;
+      const replacement = parsed.length
+        ? parsed
+        : [{ ...rows[idx], text: cleanRecheckRaw(recheckResult.text) || rows[idx].text }];
+      next = [...rows.slice(0, idx), ...replacement, ...rows.slice(idx + 1)];
+    }
+    const updated = { ...displayedRecord, transcript: next };
+    if (standaloneResult) {
+      setStandaloneResult(updated);
+    } else if (activeQueueItem) {
+      updateQueueItem(activeQueueItem.id, { result: updated });
+    }
+    if (history.some((h) => h.id === updated.id)) {
+      persistHistory(history.map((h) => (h.id === updated.id ? updated : h)));
+    }
+    setRecheckResult(null);
+    setRecheckAppliedMsg('Transkrip diperbarui dari audio 100%. Ringkasan WhatsApp tidak berubah.');
+  };
+
+  const renderRecheckResultPanel = () => {
+    if (!recheckResult) return null;
+    return (
+      <div className="bg-primary-container/40 border border-primary/30 rounded p-gutter-md flex flex-col gap-gutter-sm">
+        <p className="font-label text-label-md text-on-surface">Hasil cek audio (100% audio):</p>
+        <pre className="bg-surface-container-lowest border border-outline-variant rounded p-gutter-sm font-mono text-mono-md text-on-surface whitespace-pre-wrap break-words max-h-[30vh] overflow-y-auto pr-1">
+          {recheckResult.text}
+        </pre>
+        <div className="flex flex-wrap gap-gutter-sm">
+          <button
+            type="button"
+            onClick={applyRecheckResult}
+            className="min-h-[40px] px-gutter-md py-gutter-sm rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.99]"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              check
+            </span>
+            <span>Terapkan ke Transkrip</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setRecheckResult(null)}
+            className="min-h-[40px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-gutter-xs hover:bg-surface-container"
+          >
+            <span>Batal</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderAudioRecheckControls = () => (
+    <div className="flex flex-col gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+      <input
+        ref={recheckVideoInputRef}
+        type="file"
+        accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) setReselectedVideoFile(file);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+      <div className="flex flex-col sm:flex-row gap-gutter-sm sm:items-center">
+        <button
+          type="button"
+          disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
+          onClick={() => void handleFullAudioRecheck()}
+          className="min-h-[42px] px-gutter-md py-gutter-sm rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:opacity-95 active:scale-[0.99] disabled:opacity-50 shrink-0"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            mic
+          </span>
+          <span>{recheckBusyKey === 'full' ? 'Mentranskrip 100% audio…' : 'Transkrip Ulang (100% Audio)'}</span>
+        </button>
+        <input
+          type="text"
+          value={recheckHint}
+          onChange={(e) => setRecheckHint(e.target.value)}
+          maxLength={120}
+          disabled={Boolean(recheckBusyKey) || isEvaluating}
+          placeholder="Petunjuk singkat opsional (mis. nominal/nama yang meragukan)…"
+          aria-label="Petunjuk singkat opsional untuk cek audio"
+          className="flex-1 min-w-0 min-h-[42px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-body-md text-on-surface"
+        />
+      </div>
+      {!recheckSourceFile ? (
+        <p role="alert" className="bg-tertiary-container text-on-tertiary-container rounded p-gutter-sm text-body-md flex flex-wrap items-center gap-gutter-sm">
+          <span>
+            File video tidak tersedia untuk hasil ini (mis. dibuka dari Riwayat lama). Pilih ulang file video roleplay-nya
+            untuk memakai Cek Audio / Transkrip Ulang.
+          </span>
+          <button
+            type="button"
+            onClick={() => recheckVideoInputRef.current?.click()}
+            className="min-h-[36px] px-gutter-md py-1 rounded bg-tertiary text-on-tertiary font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-95"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              file_open
+            </span>
+            <span>Pilih File Video</span>
+          </button>
+        </p>
+      ) : (
+        <p className="text-body-sm text-on-surface-variant">
+          Sumber audio: <span className="font-label">{recheckSourceFile.name}</span> — cek per baris memakai tombol
+          &ldquo;Cek Audio&rdquo; pada timestamp-nya (memakai API Key mandiri tersimpan di perangkat).
+        </p>
+      )}
+      {recheckError && (
+        <p role="alert" className="bg-error-container text-on-error-container rounded p-gutter-sm text-body-md">
+          {recheckError}
+        </p>
+      )}
+      {recheckAppliedMsg && (
+        <p role="status" className="bg-success-container text-on-success-container rounded p-gutter-sm text-body-md">
+          {recheckAppliedMsg}
+        </p>
+      )}
+      {recheckResult?.key === 'full' && renderRecheckResultPanel()}
+    </div>
+  );
+
+  const renderTranscriptRows = (maxHeightClass: string) => (
+    <div className={`flex flex-col gap-gutter-sm ${maxHeightClass} overflow-y-auto pr-1`}>
+      {(displayedRecord?.transcript || []).map((row, idx) => (
+        <div key={idx} className="flex flex-col gap-gutter-xs">
+          <div className="flex items-start gap-gutter-sm">
+            <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
+              [{row.time}]
+            </span>
+            <p className="flex-1 text-body-md text-on-surface-variant min-w-0 break-words">
+              <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
+            </p>
+            <button
+              type="button"
+              disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
+              onClick={() => void handleRowAudioRecheck(idx)}
+              aria-label={`Cek audio baris ${row.time}`}
+              className="shrink-0 min-h-[32px] px-2 py-1 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-[11px] inline-flex items-center gap-1 hover:bg-surface-container disabled:opacity-50"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                mic
+              </span>
+              <span>{recheckBusyKey === `row-${idx}` ? 'Mengecek…' : 'Cek Audio'}</span>
+            </button>
+          </div>
+          {recheckResult?.key === `row-${idx}` && renderRecheckResultPanel()}
+        </div>
+      ))}
+    </div>
+  );
 
   // Manual PWA update only, and never during an active evaluation/queue.
   const pwaUpdateBlocked = isEvaluating || videoQueue.length > 0;
@@ -1798,6 +2119,7 @@ export default function App() {
                           style={{ width: `${Math.max(10, activeQueueItem?.progress ?? 10)}%` }}
                         />
                       </div>
+                      {renderStageSteps(activeQueueItem?.stage)}
                       <div className="flex justify-end pt-1">
                         <button
                           type="button"
@@ -2038,6 +2360,7 @@ export default function App() {
                                 </span>
                               </div>
                             )}
+                            {renderStageSteps(activeQueueItem.stage)}
                           </>
                         )}
                       </div>
@@ -2250,19 +2573,9 @@ export default function App() {
                                   Transkrip Lengkap &amp; Gestur
                                 </h3>
                               </header>
+                              {renderAudioRecheckControls()}
                               {displayedRecord.transcript && displayedRecord.transcript.length > 0 ? (
-                                <div className="flex flex-col gap-gutter-sm max-h-[60vh] overflow-y-auto pr-1">
-                                  {displayedRecord.transcript.map((row, idx) => (
-                                    <div key={idx} className="flex items-start gap-gutter-sm">
-                                      <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
-                                        [{row.time}]
-                                      </span>
-                                      <p className="text-body-md text-on-surface-variant min-w-0 break-words">
-                                        <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
-                                      </p>
-                                    </div>
-                                  ))}
-                                </div>
+                                renderTranscriptRows('max-h-[60vh]')
                               ) : (
                                 <p className="text-body-md text-on-surface-variant">
                                   Transkrip terstruktur tidak tersedia. Silakan lihat di tab &ldquo;3. Laporan Lengkap AI&rdquo;.
@@ -2280,23 +2593,16 @@ export default function App() {
                                 </h3>
                               </header>
 
+                              {renderAudioRecheckControls()}
+
                               {/* Bagian 1: Rincian Perkataan / Transkrip Lengkap */}
                               <section className="flex flex-col gap-gutter-sm">
                                 <h4 className="font-headline text-title-md text-on-surface border-b border-outline-variant pb-gutter-xs">
                                   1. Rincian Perkataan / Transkrip Lengkap
                                 </h4>
                                 {displayedRecord.transcript && displayedRecord.transcript.length > 0 ? (
-                                  <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm max-h-[45vh] overflow-y-auto pr-1">
-                                    {displayedRecord.transcript.map((row, idx) => (
-                                      <div key={idx} className="flex items-start gap-gutter-sm">
-                                        <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
-                                          [{row.time}]
-                                        </span>
-                                        <p className="text-body-md text-on-surface-variant min-w-0 break-words">
-                                          <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
-                                        </p>
-                                      </div>
-                                    ))}
+                                  <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-md">
+                                    {renderTranscriptRows('max-h-[45vh]')}
                                   </div>
                                 ) : (
                                   <p className="text-body-md text-on-surface-variant">
