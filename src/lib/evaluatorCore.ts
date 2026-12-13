@@ -90,6 +90,8 @@ export interface TranscriptRow {
   time: string;
   role: string;
   text: string;
+  revised?: boolean;
+  previousText?: string;
 }
 
 export interface FindingItem {

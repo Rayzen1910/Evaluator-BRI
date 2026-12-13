@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.6';
+export const CURRENT_APP_VERSION = '1.8.7';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.6',
-    title: 'v1.8.6 (Terbaru) — Transkrip Ulang Penuh Tampil Per Baris Timestamp',
+    version: '1.8.7',
+    title: 'v1.8.7 (Terbaru) — Baris Transkrip yang Direvisi dari Audio Kini Ditandai',
     isLatest: true,
+    summary:
+      'Setelah Transkrip Ulang penuh atau "Cek Audio" satu baris diterapkan, banner hijau kini menyebutkan persis timestamp yang berubah (mis. "2 bagian direvisi: [00:10], [00:43]") atau "Tidak ada perubahan teks" bila hasilnya sama. Baris yang berubah diberi label "Direvisi Audio" dan teks sebelumnya dapat dilihat lewat baris "Sebelumnya: ...".',
+    highlights: [
+      'Banner hasil penerapan mencantumkan jumlah dan daftar timestamp yang direvisi, atau menyatakan tidak ada perubahan teks.',
+      'Baris hasil revisi audio diberi pill "Direvisi Audio" dengan sorotan halus.',
+      'Teks sebelum revisi tampil sebagai baris "Sebelumnya: ..." yang dapat dibuka-tutup untuk membandingkan perubahan.',
+    ],
+  },
+  {
+    version: '1.8.6',
+    title: 'v1.8.6 — Transkrip Ulang Penuh Tampil Per Baris Timestamp',
     summary:
       'Perbaikan transkrip ulang 100% audio yang sebelumnya menyatu menjadi satu baris panjang di [00:00]: hasil kini dipecah per penanda [MM:SS] menjadi baris-baris terpisah (mis. [00:00] Satpam, [00:03] Nasabah), masing-masing dengan tombol "Cek Audio"-nya sendiri. Cek audio satu baris juga kini memperbarui baris itu saja tanpa awalan "Audio 100%:" ganda.',
     highlights: [

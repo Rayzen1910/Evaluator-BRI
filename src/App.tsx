@@ -1142,21 +1142,53 @@ export default function App() {
     if (!displayedRecord || !recheckResult) return;
     const rows = [...(displayedRecord.transcript || [])];
     const parsed = parseRecheckLines(recheckResult.text);
+    const normText = (s: string) => s.trim().replace(/\s+/g, ' ');
     let next: typeof rows;
     if (recheckResult.key === 'full') {
-      next = parsed.length
-        ? parsed
-        : [{ time: '00:00', role: 'Audio 100%', text: cleanRecheckRaw(recheckResult.text) || recheckResult.text.trim() }];
+      if (parsed.length) {
+        next = parsed.map((p, i) => {
+          const sec = parseClockToSec(p.time);
+          const prev =
+            rows.find((r) => r.time === p.time || (sec != null && parseClockToSec(r.time) === sec)) ||
+            (parsed.length === rows.length ? rows[i] : undefined);
+          return prev && normText(p.text) !== normText(prev.text)
+            ? { ...p, revised: true, previousText: prev.text }
+            : { ...p };
+        });
+      } else {
+        const text = cleanRecheckRaw(recheckResult.text) || recheckResult.text.trim();
+        const prev = rows[0];
+        next = [
+          {
+            time: '00:00',
+            role: 'Audio 100%',
+            text,
+            ...(prev && normText(text) !== normText(prev.text) ? { revised: true, previousText: prev.text } : {}),
+          },
+        ];
+      }
     } else {
       const idx = Number(recheckResult.key.replace('row-', ''));
       if (!Number.isInteger(idx) || !rows[idx]) return;
+      const prevRow = rows[idx];
       const replacement = parsed.length
         ? parsed.map((p) =>
-            parsed.length === 1 && /^Audio\s+100%$/i.test(p.role) ? { ...p, role: rows[idx].role } : p
+            parsed.length === 1 && /^Audio\s+100%$/i.test(p.role) ? { ...p, role: prevRow.role } : p
           )
-        : [{ ...rows[idx], text: cleanRecheckRaw(recheckResult.text) || rows[idx].text }];
-      next = [...rows.slice(0, idx), ...replacement, ...rows.slice(idx + 1)];
+        : [
+            {
+              time: prevRow.time,
+              role: prevRow.role,
+              text: cleanRecheckRaw(recheckResult.text) || prevRow.text,
+            },
+          ];
+      const changed = normText(replacement.map((r) => r.text).join(' ')) !== normText(prevRow.text);
+      const flagged = changed
+        ? replacement.map((r, i) => ({ ...r, revised: true, ...(i === 0 ? { previousText: prevRow.text } : {}) }))
+        : replacement.map((r) => ({ time: r.time, role: r.role, text: r.text }));
+      next = [...rows.slice(0, idx), ...flagged, ...rows.slice(idx + 1)];
     }
+    const revisedTimes = next.filter((r) => r.revised).map((r) => `[${r.time}]`);
     const updated = { ...displayedRecord, transcript: next };
     if (standaloneResult) {
       setStandaloneResult(updated);
@@ -1167,7 +1199,11 @@ export default function App() {
       persistHistory(history.map((h) => (h.id === updated.id ? updated : h)));
     }
     setRecheckResult(null);
-    setRecheckAppliedMsg('Transkrip diperbarui dari audio 100%. Ringkasan WhatsApp tidak berubah.');
+    setRecheckAppliedMsg(
+      revisedTimes.length
+        ? `Transkrip diperbarui dari audio 100%. ${revisedTimes.length} bagian direvisi: ${revisedTimes.join(', ')}. Ringkasan WhatsApp tidak berubah.`
+        : 'Transkrip diperbarui dari audio 100%. Tidak ada perubahan teks. Ringkasan WhatsApp tidak berubah.'
+    );
   };
 
   const renderRecheckResultPanel = () => {
@@ -1281,14 +1317,32 @@ export default function App() {
   const renderTranscriptRows = (maxHeightClass: string) => (
     <div className={`flex flex-col gap-gutter-sm ${maxHeightClass} overflow-y-auto pr-1`}>
       {(displayedRecord?.transcript || []).map((row, idx) => (
-        <div key={idx} className="flex flex-col gap-gutter-xs">
+        <div
+          key={idx}
+          className={`flex flex-col gap-gutter-xs ${row.revised ? 'bg-success-container/20 rounded px-1 py-0.5' : ''}`}
+        >
           <div className="flex items-start gap-gutter-sm">
             <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
               [{row.time}]
             </span>
-            <p className="flex-1 text-body-md text-on-surface-variant min-w-0 break-words">
-              <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
-            </p>
+            <div className="flex-1 min-w-0">
+              <p className="text-body-md text-on-surface-variant break-words">
+                <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}{' '}
+                {row.revised && (
+                  <span className="inline-flex align-middle px-1.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[10px] leading-tight">
+                    Direvisi Audio
+                  </span>
+                )}
+              </p>
+              {row.revised && row.previousText && (
+                <details className="mt-0.5 text-on-surface-variant">
+                  <summary className="cursor-pointer font-label text-[11px] line-clamp-1 break-words">
+                    Sebelumnya: {row.previousText}
+                  </summary>
+                  <p className="text-[12px] break-words">{row.previousText}</p>
+                </details>
+              )}
+            </div>
             <button
               type="button"
               disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
