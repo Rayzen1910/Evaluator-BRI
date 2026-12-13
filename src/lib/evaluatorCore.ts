@@ -18,6 +18,13 @@ export interface FindingItem {
   shouldBe: string;
 }
 
+/** Rentang detik pada timeline video asli untuk 1x targeted re-verify (Stage 7). */
+export interface ReverifyRange {
+  startSec: number;
+  endSec: number;
+  reason: string;
+}
+
 export interface EvaluationRecord {
   id: string;
   participantName: string;
@@ -191,6 +198,83 @@ ATURAN TAHAP 1:
 }
 
 /**
+ * Alur 7 tahap prompt: Script Checklist (diekstrak di SYSTEM_INSTRUCTION_V6/Pass 2)
+ * -> Visual/Movement Pass -> Audio-Only Pass -> Script Cross-Check (Pass 2)
+ * -> maks 1x Targeted Re-verify (Stage 7, buildTargetedReverifyPrompt).
+ * buildPass1ObservePrompt lama dipertahankan apa adanya untuk pemanggil existing;
+ * builder baru di bawah memecah Pass 1 menjadi visual-only dan audio-only terpisah.
+ */
+
+/**
+ * PASS 1a — Visual/Movement Pass: frame-by-frame, visual-only.
+ * Input video; model hanya melaporkan gestur/postur/objek per timestamp,
+ * tanpa transkripsi dialog dan tanpa penilaian skrip.
+ */
+export function buildVisualMovementPrompt(options: Pass1ObserveOptions = {}): string {
+  const { durationSeconds } = options;
+  const longNote =
+    durationSeconds && durationSeconds >= 180
+      ? `\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Telusuri video dari 00:00 hingga detik terakhir frame demi frame tanpa melewatkan perubahan gestur/postur di bagian tengah maupun akhir; jangan berhenti setelah transaksi inti selesai.]`
+      : '';
+
+  return `VISUAL/MOVEMENT PASS — OBSERVASI VISUAL SAJA (FRAME-BY-FRAME, TANPA AUDIO/SKRIP).
+Anda adalah pengamat visual roleplay layanan Bank Rakyat Indonesia (BRI). Pada pass ini Anda HANYA menilai apa yang terlihat pada frame video yang dilampirkan. Abaikan isi audio/dialog sepenuhnya: tugas Anda bukan mendengarkan, bukan mentranskripsikan ucapan, dan bukan menilai kesesuaian skrip.
+
+OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON), kronologis dari frame pertama sampai frame terakhir:
+
+## OBSERVASI VISUAL FRAME-BY-FRAME
+- Amati video frame demi frame / pada setiap perubahan adegan, gerak, atau postur, dari 00:00 sampai detik terakhir video. Setiap temuan observasi WAJIB diawali timestamp [MM:SS].
+- Format tiap baris: [MM:SS] Gestur/postur/objek yang terlihat\\n  Contoh: [MM:SS] Berdiri di belakang counter, kedua tangan terangkat salam namaste, full body terlihat.
+- Gestur & postur yang wajib dicatat bila terjadi: berdiri/duduk, salam namaste, mengarahkan tangan, eye contact/arah tatapan, gerakan tangan saat menghitung/menyerahkan dokumen atau uang, posisi badan di counter, dan apakah full body tampak di frame.
+- Objek/dokumen yang terlihat: KTP/IKD fisik, buku tabungan, uang/pecahan, formulir, tiket antrean/mesin QMS, nametag, seragam, serta timer/progress bar pemutar video bila tampak (mis. "0:18 / 2:16" — catat angka yang terlihat apa adanya).
+- Kepatuhan teknis visual: ada/tidak cut-edit (lompatan adegan/postur/timer yang jelas), membaca skrip/teks, gestur terhalang tubuh nasabah (oklusi), frame drop/buffering singkat, serta segmen waktu visual: detik idle sebelum greeting tampak dimulai, awal/akhir aktivitas inti yang terlihat, dan total durasi video.
+- Bila suatu gestur/postur tidak terlihat jelas atau terhalang (mis. tubuh bawah tertutup meja counter), tulis apa adanya — mis. [MM:SS] "postur bawah terhalang meja counter, tidak terlihat jelas" — DILARANG menebak "duduk"/"berdiri" tanpa bukti frame yang jelas. Gerak bibir hanya boleh dicatat sebagai aktivitas visual (bicara/tidak) tanpa isi kata-katanya.
+
+ATURAN VISUAL/MOVEMENT PASS:
+- Jangan menulis dialog/transkrip ucapan, jangan menilai benar/salah terhadap skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terlihat pada frame, berurutan [MM:SS] dari awal sampai akhir video.${longNote}`;
+}
+
+/**
+ * PASS 1b — Audio-Only Pass: 100% audio-only, verbatim [MM:SS].
+ * Input idealnya blob audio murni hasil extractAudioBlobFromVideo (tanpa frame video).
+ * `guidesText` hanya menjadi kosakata bantuan dengar (seeded terms), bukan sumber dialog.
+ */
+export function buildAudioTranscriptPrompt(
+  guidesText: string = '',
+  options: Pass1ObserveOptions = {}
+): string {
+  const { isolateVoice = true, durationSeconds } = options;
+  const longNote =
+    durationSeconds && durationSeconds >= 180
+      ? `\n\n[CATATAN AUDIO PANJANG (${Math.round(durationSeconds / 60)} menit): Dengarkan dari 00:00 hingga detik terakhir audio tanpa melewatkan dialog; jangan berhenti, meringkas, atau memotong bagian tengah/akhir setelah transaksi inti selesai.]`
+      : '';
+  const vocalNote = isolateVoice
+    ? `\n- Abaikan suara latar & adzan: fokuskan hanya pada percakapan langsung petugas BRI dan nasabah pada audio; abaikan adzan/pengeras suara masjid, pengumuman ruangan, kendaraan, atau obrolan di luar percakapan. Segmen yang tertutup total tulis "(tidak terdengar jelas)" — jangan mengarang penggantinya.`
+    : '';
+
+  return `AUDIO-ONLY PASS — TRANSKRIPSI 100% DARI AUDIO (TANPA FRAME/SKRIP).
+Anda adalah transkripsionis audio roleplay layanan Bank Rakyat Indonesia (BRI). Pada pass ini Anda HANYA mendengarkan track audio yang dilampirkan (audio murni, tanpa gambar) dan menuliskan kata yang benar-benar terdengar. Anda DILARANG menebak dari skrip, mengarang, menyalin dari ingatan, atau menambal dialog berdasarkan dugaan alur.
+
+KOSAKATA SKRIP SEBAGAI ALAT BANTU DENGAR (SEEDED TERMS — BUKAN SUMBER DIALOG):
+Kumpulan panduan/skrip resmi berikut hanya dipakai untuk mengenali istilah produk BRI, nama orang, nominal khas, dan frasa wajib yang mirip bunyinya, agar kata yang memang terdengar jelas tidak salah dengar. DILARANG menyalin baris skrip yang tidak terdengar ke transkrip dan DILARANG mengautokoreksi angka/nama berdasarkan teks ini:
+[B] KUMPULAN FILE PANDUAN / SKRIP RESMI:
+${(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}
+
+OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON):
+
+## TRANSKRIP AUDIO VERBATIM (KRONOLOGIS)
+- Tulis SELURUH ucapan yang benar-benar terdengar dari [00:00] sampai detik terakhir audio, berurutan, setiap baris diawali timestamp [MM:SS] pada timeline audio/video asli.
+- DENGARKAN SAMPAI DETIK TERAKHIR: tetap transkripsikan kata-per-kata baris penutup/perpisahan yang terdengar (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan", salam penutup) pada timestamp-nya; jangan mengarang baris penutup yang tidak terdengar.
+- Format tiap baris: [MM:SS] Peran: "isi ucapan persis yang terdengar". Label peran pembicara: Satpam/GM, Teller, CS, Universal Banker, atau Nasabah (sertakan sapaan Bapak/Ibu/Mas/Mbak bila terdengar).
+- Transkripsikan PERSIS kata, angka, nama, nominal rupiah, dan digit yang terdengar. DILARANG KERAS mengautokoreksi angka/nama dari skrip di atas, judul, atau ekspektasi alur. Dengarkan ekstra teliti akhiran angka bahasa Indonesia seperti "lima puluh", "dua puluh", "lima ratus", dan "lima ribu", dan tulis nominal apa adanya (mis. audio menyebut "enam belas juta tiga ratus lima puluh ribu" -> '16.350.000').
+- Jika suatu segmen benar-benar tidak dapat didengar (tertutup bising/adzan/terputus), tulis "(tidak terdengar jelas)" pada timestamp tersebut. Jangan mengarang kata/kalimat.
+- Istilah khas BRI (BRImo, IKD, Form WIC, Simpedes, BritAma, QRIS, KUR, Kupedes, Satpam/GM, Teller, CS, Universal Banker) hanya untuk memetakan kata yang memang terdengar jelas, BUKAN untuk menambah kata yang tidak diucapkan.${vocalNote}
+
+ATURAN AUDIO-ONLY PASS:
+- Jangan melaporkan gestur/postur/objek, jangan menilai benar/salah terhadap skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terdengar, verbatim [MM:SS], dari awal sampai akhir audio.${longNote}`;
+}
+
+/**
  * PASS 2 — Audit skrip berbasis teks: observasi Pass 1 + panduan/skrip resmi.
  * Tidak mengirim video lagi; menghasilkan GeminiEvalJson final.
  */
@@ -210,7 +294,7 @@ export function buildPass2AuditPrompt(
     : '';
 
   return `TAHAP 2 DARI 2 — AUDIT KESESUAIAN SKRIP (TEKS SAJA, TANPA VIDEO).
-Anda menerima (A) hasil observasi video murni dari Tahap 1 dan (B) kumpulan file panduan/skrip resmi. Lakukan audit skrip HANYA berdasarkan kedua bahan ini, dengan mengikuti SELURUH aturan evaluasi pada system instruction.
+Anda menerima (A) hasil observasi video murni dari Tahap 1 (Visual/Movement Pass + Audio-Only Pass) dan (B) kumpulan file panduan/skrip resmi. Lakukan audit skrip HANYA berdasarkan kedua bahan ini, dengan mengikuti SELURUH aturan evaluasi pada system instruction.
 
 ATURAN WAJIB TAHAP 2:
 - Hasil observasi Tahap 1 adalah SATU-SATUNYA sumber kebenaran isi video. DILARANG menambah, mengarang, atau "memperbaiki" dialog yang tidak ada pada observasi.
@@ -219,6 +303,7 @@ ATURAN WAJIB TAHAP 2:
 - Terapkan penilaian substantif/anti-nitpicking sesuai aturan: toleransi diksi/sinonim/urutan selama poin wajib tersampaikan, dan toleransi audio kurang jelas/aksen daerah.
 - Jika video/roleplay tidak cocok dengan panduan yang diunggah, set "isMismatch": true dan isi "mismatchReason".
 - JANGAN mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." bila masih ada nama/nominal/langkah wajib yang terlewat atau salah.
+- TARGETED RE-VERIFY (Stage 7, maks 1x): Setelah "scriptChecklist" dan "findings" selesai, tentukan "needsReverify" dan "reverifyRanges". Set "needsReverify": true bila ada poin scriptChecklist yang "met": false ATAU bukti suatu poin terasa salah dengar (misheard) / meragukan dari transkrip audio — misalnya evidence "(tidak terdengar jelas)", nominal/nama yang bertentangan antarbaris, atau angka yang mirip bunyinya — sehingga perlu didengarkan ulang sekali pada rentangnya. Untuk setiap kasus seperti itu isi "reverifyRanges" dengan { "startSec": detikMulai, "endSec": detikSelesai, "reason": "poin/nominal/nama yang gagal atau terasa salah dengar" } memakai detik pada timeline video asli (startSec < endSec; sertakan konteks secukupnya di sekeliling bukti, mis. beberapa detik sebelum-sesudah). Set "needsReverify": false dan "reverifyRanges": [] bila semua poin terverifikasi jelas. "reverifyRanges" adalah sinyal audit internal untuk satu kali pengecekan ulang audio terarget — DILARANG memasukkan alasan reverify/artikulasi/audio kurang jelas ke "whatsappLines", dan diagnosis akhir tetap dari hasil cross-check ini.
 - REASONING-FIRST: Field PERTAMA "scriptChecklist" WAJIB diisi lebih dulu dengan mengaudit SETIAP poin wajib skrip satu per satu — { "point": poin skrip, "met": true/false, "timestamp": "MM:SS bukti terpenuhi (atau \"\" bila tidak terpenuhi)", "evidence": "kutipan/bukti observasi" } — SEBELUM menulis "transcript", "findings", "slaStatus", "whatsappLines", dan "fullReport". Turunkan "findings" dari poin yang "met": false; poin yang "met": true tidak boleh menjadi temuan. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah ketiga kelompok Opening (sapaan/greeting awal), Core Transaction (langkah/detail/gestur inti), dan Closing/Farewell (frasa penutup dari baris PALING BAWAH skrip/panduan — khususnya baris wajib seperti "hati-hati di jalan", "terima kasih", atau "ada lagi yang bisa dibantu" bila tercantum di panduan). Item Closing/Farewell WAJIB ada sebagai poin tersendiri; bila frasa penutup wajib dari baris bawah itu tidak terucap/terbukti di observasi Tahap 1, tandai "met": false (sehingga turun menjadi temuan) dan DILARANG menyatakan sudah sesuai semua kriteria.
 
 FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field persis berikut:
@@ -234,6 +319,8 @@ FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field pers
   "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
   "transcript": [{ "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "Isi ucapan lengkap sesuai observasi" }],
   "findings": [{ "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah" }],
+  "needsReverify": false,
+  "reverifyRanges": [],
   "whatsappLines": ["Nama Peserta / Cabang / Unit Kerja", "MM:SS - Inti kesalahan/perbaikan"],
   "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia"
 }
@@ -243,6 +330,49 @@ ${observation.trim() || '(observasi kosong)'}
 
 [B] KUMPULAN FILE PANDUAN / SKRIP RESMI:
 ${guidesText.trim() || '(tidak ada file panduan yang dilampirkan)'}${longNote}${compactNote}`;
+}
+
+/**
+ * STAGE 7 — Targeted Re-verify (MAKSIMAL 1x): dengar ulang SATU rentang audio
+ * yang gagal/salah dengar pada Script Cross-Check. Input idealnya irisan audio
+ * dari extractAudioBlobFromVideo(file, { start, end }). Hasil "tidak jelas"
+ * diterima apa adanya — tidak ada re-verify kedua (no loop).
+ */
+export function buildTargetedReverifyPrompt(
+  range:
+    | { startSec: number; endSec: number; reason?: string }
+    | { start: number; end: number; reason?: string },
+  reason: string = '',
+  guidesText: string = ''
+): string {
+  const startSec = 'startSec' in range ? range.startSec : range.start;
+  const endSec = 'endSec' in range ? range.endSec : range.end;
+  const effectiveReason = (reason || '').trim() || (range.reason || '').trim() ||
+    '(tidak disebutkan — dengarkan rentang ini secara verbatim apa adanya)';
+
+  return `TAHAP 7 — TARGETED RE-VERIFY (MAKSIMAL 1x, AUDIO-ONLY).
+Anda menerima SATU potongan audio murni dari rentang detik ${startSec} sampai ${endSec} pada timeline video asli (${formatDuration(startSec)}–${formatDuration(endSec)}), tanpa frame video. Ini adalah satu-satunya pengecekan ulang terarget atas temuan cross-check berikut — jangan memeriksa bagian video lain dan jangan mengulang re-verify ini.
+ALASAN RE-VERIFY (poin/nominal/nama yang gagal atau terasa salah dengar): ${effectiveReason}
+
+KOSAKATA SKRIP SEBAGAI ALAT BANTU DENGAR (SEEDED TERMS — BUKAN SUMBER DIALOG):
+${(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}
+Istilah di atas hanya untuk mengenali bunyi yang memang terdengar (produk BRI, nama, nominal khas, frasa wajib). DILARANG menyalin baris skrip yang tidak terdengar ke transkrip dan DILARANG mengautokoreksi angka/nama dari teks ini.
+
+TUGAS ANDA:
+- Dengarkan berulang rentang ${startSec}–${endSec} detik ini secara ketat, lalu transkripsikan verbatim HANYA ucapan yang benar-benar terdengar di dalamnya. Tulis timestamp dengan timeline video ASLI (bukan mulai dari 00:00 pada potongan): timestamp potongan ditambah ${startSec} detik, dalam format [MM:SS].
+- Transkripsikan PERSIS kata, angka, nama, dan nominal rupiah yang terdengar, termasuk akhiran angka "lima puluh", "dua puluh", "lima ratus", "lima ribu". Jangan mengautokoreksi berdasarkan skrip/ekspektasi. Segmen yang tetap tidak dapat didengar tulis "(tidak terdengar jelas)" pada timestamp-nya — jangan mengarang.
+- Abaikan suara latar/adzan; fokus hanya pada percakapan petugas BRI dan nasabah di dalam audio.
+- Terapkan penilaian substantif/anti-nitpicking: bila poin yang disengketakan ternyata terucap dengan diksi/sinonim/urutan berbeda selama makna wajibnya tersampaikan, nyatakan TERKONFIRMASI.
+
+OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON final, tanpa findings baru di luar rentang/alasan ini):
+
+## TRANSKRIP RENTANG
+- [MM:SS] Peran: "isi ucapan persis yang terdengar pada rentang ${startSec}–${endSec} detik"
+
+## KESIMPULAN RE-VERIFY
+- Status: TERKONFIRMASI / TERBANTAHKAN / TIDAK JELAS (pilih satu, persis salah satu kata itu)
+- Bukti: kutipan kata/nominal/nama persis yang terdengar beserta timestamp [MM:SS] aslinya.
+- Bila TIDAK JELAS, nyatakan apa adanya dan berhenti — hasil ini diterima apa adanya; tidak ada re-verify kedua.`;
 }
 
 export const STORAGE_KEYS = {
@@ -553,6 +683,8 @@ export interface GeminiEvalJson {
   technicalStatus?: string;
   transcript?: Array<{ time?: string; role?: string; text?: string }>;
   findings?: Array<{ time?: string; wrong?: string; shouldBe?: string }>;
+  needsReverify?: boolean;
+  reverifyRanges?: ReverifyRange[];
   whatsappLines?: string[];
   fullReport?: string;
 }
@@ -572,6 +704,8 @@ export const PASS2_RESPONSE_SCHEMA = {
     'guideFile',
     'transcript',
     'findings',
+    'needsReverify',
+    'reverifyRanges',
     'slaStatus',
     'technicalStatus',
     'whatsappLines',
@@ -585,6 +719,8 @@ export const PASS2_RESPONSE_SCHEMA = {
     'guideFile',
     'transcript',
     'findings',
+    'needsReverify',
+    'reverifyRanges',
     'slaStatus',
     'technicalStatus',
     'whatsappLines',
@@ -639,6 +775,30 @@ export const PASS2_RESPONSE_SCHEMA = {
           time: { type: 'string' },
           wrong: { type: 'string' },
           shouldBe: { type: 'string' },
+        },
+      },
+    },
+    needsReverify: {
+      type: 'boolean',
+      description:
+        'true bila ada poin scriptChecklist dengan met=false atau bukti yang terasa salah dengar (misheard) sehingga perlu 1x targeted re-verify audio; false bila semua poin terverifikasi jelas.',
+    },
+    reverifyRanges: {
+      type: 'array',
+      description:
+        'Rentang detik timeline video asli (startSec < endSec) untuk targeted re-verify Stage 7; kosong bila needsReverify false.',
+      items: {
+        type: 'object',
+        propertyOrdering: ['startSec', 'endSec', 'reason'],
+        required: ['startSec', 'endSec', 'reason'],
+        additionalProperties: false,
+        properties: {
+          startSec: { type: 'number', description: 'Detik mulai rentang pada timeline video asli' },
+          endSec: { type: 'number', description: 'Detik selesai rentang pada timeline video asli' },
+          reason: {
+            type: 'string',
+            description: 'Poin skrip/nominal/nama yang gagal atau terasa salah dengar (misheard)',
+          },
         },
       },
     },
@@ -812,6 +972,27 @@ export function postValidateEvaluationResult(
     body = [NO_REVISION_LINE];
   }
   out.whatsappLines = [...(header ? [header] : []), ...body];
+
+  // Normalisasi sinyal Stage 7: buang rentang tak valid, turunkan needsReverify bila model luput mengisinya.
+  const validRanges = (Array.isArray(out.reverifyRanges) ? out.reverifyRanges : [])
+    .filter(
+      (r) =>
+        r &&
+        Number.isFinite(Number(r.startSec)) &&
+        Number.isFinite(Number(r.endSec)) &&
+        Number(r.endSec) > Number(r.startSec)
+    )
+    .map((r) => ({
+      startSec: Number(r.startSec),
+      endSec: Number(r.endSec),
+      reason: String(r.reason || '').trim(),
+    }));
+  out.reverifyRanges = validRanges;
+  if (typeof out.needsReverify !== 'boolean') {
+    out.needsReverify = validRanges.length > 0;
+  } else if (!out.needsReverify) {
+    out.reverifyRanges = [];
+  }
 
   if (
     typeof out.slaStatus === 'string' &&

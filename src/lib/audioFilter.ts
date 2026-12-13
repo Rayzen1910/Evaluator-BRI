@@ -248,3 +248,84 @@ export async function preprocessVideoVocalFilter(
 
   return Promise.race([processPromise, timeoutPromise]);
 }
+
+const AUDIO_EXTRACT_SAMPLE_RATE = 16_000; // 16 kHz mono WAV: standar speech-to-text, kecil & cukup untuk vokal.
+
+function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
+  const buffer = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, text: string) => {
+    for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const s = Math.max(-1, Math.min(1, samples[i] || 0));
+    view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+/**
+ * Ekstrak audio murni dari file video sebagai WAV mono 16 kHz (OfflineAudioContext
+ * melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
+ * `{ start, end }` (detik, timeline video asli) hanya irisan itu untuk targeted
+ * re-check. Tidak memakai rantai filter vokal — output faithful ke audio sumber.
+ */
+export async function extractAudioBlobFromVideo(
+  file: File,
+  rangeSec?: { start: number; end: number }
+): Promise<Blob> {
+  if (typeof OfflineAudioContext === 'undefined') {
+    throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekstraksi audio.');
+  }
+  if (rangeSec && (!Number.isFinite(rangeSec.start) || !Number.isFinite(rangeSec.end))) {
+    throw new Error('rangeSec tidak valid: start dan end harus angka berhingga (detik).');
+  }
+
+  let decodeCtx: AudioContext | null = null;
+  try {
+    decodeCtx = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
+    const decoder: BaseAudioContext =
+      decodeCtx ?? new OfflineAudioContext(1, 1, AUDIO_EXTRACT_SAMPLE_RATE);
+    const decoded = await decoder.decodeAudioData((await file.arrayBuffer()).slice(0));
+    if (!decoded || decoded.length === 0) {
+      throw new Error('File tidak memiliki track audio yang dapat didekode.');
+    }
+
+    const startSec = rangeSec ? Math.max(0, rangeSec.start) : 0;
+    const endSec = rangeSec ? Math.min(decoded.duration, rangeSec.end) : decoded.duration;
+    if (!(endSec > startSec)) {
+      throw new Error(
+        `Rentang audio tidak valid: [${startSec}, ${endSec}] di luar durasi audio ${decoded.duration} detik.`
+      );
+    }
+
+    const frameCount = Math.max(1, Math.ceil((endSec - startSec) * AUDIO_EXTRACT_SAMPLE_RATE));
+    const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
+    const source = offlineCtx.createBufferSource();
+    source.buffer = decoded;
+    source.connect(offlineCtx.destination);
+    source.start(0, startSec, endSec - startSec);
+
+    const rendered = await offlineCtx.startRendering();
+    return encodeWav16MonoPcm(rendered.getChannelData(0), AUDIO_EXTRACT_SAMPLE_RATE);
+  } finally {
+    try {
+      void decodeCtx?.close();
+    } catch {
+      // abaikan error cleanup
+    }
+  }
+}
