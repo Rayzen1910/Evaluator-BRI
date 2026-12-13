@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.2';
+export const CURRENT_APP_VERSION = '1.8.3';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,26 +11,37 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.2',
-    title: 'v1.8.2 (Terbaru) — Perbaikan White-Screen Saat Aplikasi Dibuka',
+    version: '1.8.3',
+    title: 'v1.8.3 (Terbaru) — Teks Info Update Tidak Melebar ke Samping',
     isLatest: true,
     summary:
-      'Memperbaiki crash layar putih (Cannot read properties of null (reading \'file\')) saat aplikasi pertama kali dibuka dengan antrean kosong: sumber file cek audio kini hanya dibaca bila item antrean aktif dan hasil yang ditampilkan benar-benar ada, dan seluruh akses .file pada item antrean dijaga optional chaining serta null-check.',
+      'Perbaikan tampilan pop-up "Apa yang Baru?" dan daftar Riwayat Update di Pengaturan: teks yang panjang kini turun ke baris berikutnya dengan rapi, tidak lagi mendorong modal melebar ke samping sampai teks terpotong.',
     highlights: [
-      'recheckSourceFile tidak lagi membaca activeQueueItem.file saat activeQueueItem/displayedRecord null (undefined === undefined sebelumnya memicu crash pada render pertama)',
-      'Semua akses .file pada item antrean (durasi, filter vokal, unggah) memakai ?.file + null-check sebelum memanggil getVideoDurationSeconds/preprocessVideoVocalFilter/recheckAudioSegment',
-      'Riwayat tersimpan di localStorage difilter dari entri null saat dimuat',
+      'Pop-up info update tidak lagi melebar ke samping saat membaca catatan versi yang panjang.',
+      'Daftar Riwayat Update di Pengaturan memakai pemenggalan teks yang sama, tetap rapi di layar kecil.',
+      'Catatan versi 1.8.0 sampai 1.8.2 ditulis ulang lebih singkat dan mudah dibaca.',
+    ],
+  },
+  {
+    version: '1.8.2',
+    title: 'v1.8.2 — Perbaikan Layar Putih Saat Aplikasi Dibuka',
+    summary:
+      'Aplikasi tidak lagi menampilkan layar putih saat pertama kali dibuka dengan antrean kosong. File video hanya dibaca bila item antrean dan hasil yang ditampilkan benar-benar ada.',
+    highlights: [
+      'Layar putih saat aplikasi dibuka dengan antrean kosong sudah diperbaiki.',
+      'Pemeriksaan sumber audio kini menunggu item antrean aktif dan hasil yang ditampilkan tersedia.',
+      'Riwayat tersimpan yang kosong atau rusak disaring otomatis saat aplikasi dimuat.',
     ],
   },
   {
     version: '1.8.1',
-    title: 'v1.8.1 — Meter Akurasi AI, Badge Confidence & Catatan Khusus Auditor',
+    title: 'v1.8.1 — Meter Akurasi AI & Catatan Auditor',
     summary:
-      'UI hasil evaluasi kini menampilkan meter Akurasi Analisis AI 1–100% (hijau ≥85, kuning 65–84, merah <65) beserta alasan satu kalimatnya, badge Terverifikasi/Perlu Cek pada setiap temuan dengan tombol Cek Audio yang disorot pada temuan Perlu Cek, dan input Catatan Khusus Auditor yang collapsible serta tersimpan otomatis di perangkat (localStorage bri_auditor_notes) untuk diteruskan ke evaluasi berikutnya sebagai auditorNotes.',
+      'Hasil evaluasi kini menampilkan meter Akurasi Analisis AI (1–100%, dengan penjelasan singkat), label "Terverifikasi" atau "Perlu Cek" pada setiap temuan, dan Catatan Khusus Auditor yang tersimpan otomatis di perangkat untuk dipakai pada evaluasi berikutnya.',
     highlights: [
-      'Meter Akurasi Analisis AI di bagian atas tab hasil dengan bar berwarna sesuai skor (aiAccuracyScore) dan alasan satu kalimat (aiAccuracyReason)',
-      'Badge Terverifikasi (confidence verified) / Perlu Cek (uncertain) per temuan di tab Ringkasan & Laporan Lengkap; tombol Cek Audio disorot pada item Perlu Cek dan pada baris transkrip bertimestamp sama',
-      'Textarea Catatan Khusus Auditor (collapsible) di kartu Panduan, tersimpan di localStorage bri_auditor_notes dan diteruskan sebagai auditorNotes ke evaluateVideoViaServer → evaluateVideoDirect',
+      'Meter Akurasi Analisis AI di bagian atas hasil, lengkap dengan angka dan satu kalimat penjelasan.',
+      'Label "Terverifikasi" atau "Perlu Cek" pada setiap temuan; tombol Cek Audio disorot untuk temuan yang perlu dicek.',
+      'Catatan Khusus Auditor dapat diisi di kartu Panduan, tersimpan otomatis, dan diteruskan ke evaluasi berikutnya.',
     ],
   },
   {
@@ -47,16 +58,15 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   },
   {
     version: '1.8.0',
-    title: 'v1.8.0 — Progres Live 7 Tahap & Transkrip Ulang Audio 100%',
+    title: 'v1.8.0 — Progres Live 7 Tahap & Transkrip Ulang Audio',
     summary:
-      'Tampilan evaluasi kini menampilkan indikator live 7 tahap pipeline direct (checklist skrip, unggah video & audio, observasi visual/gerakan, transkripsi audio 100%, cross-check skrip, dan re-verify audio sebagai tahap opsional yang hanya menyala saat re-verifikasi terarget benar-benar berjalan). Setelah hasil keluar, tab Transkrip & Gestur dan Laporan Lengkap kini punya tombol "Transkrip Ulang (100% Audio)" di bagian atas serta tombol "Cek Audio" per baris bertimestamp [MM:SS] untuk mendengarkan ulang satu rentang audio 1-per-1 — lengkap dengan petunjuk singkat opsional dan aksi "Terapkan ke Transkrip" inline; hasil dari Riwayat lama diminta memilih ulang file videonya terlebih dahulu.',
+      'Evaluasi kini menampilkan progres langsung 7 tahap. Setelah hasil keluar, pengguna dapat mentranskripsikan ulang seluruh audio atau mengecek ulang satu rentang audio tertentu, lalu menerapkan hasilnya ke transkrip.',
     highlights: [
-      'Indikator progres live 7 tahap terhubung ke onStageProgress selama evaluasi; tahap 7 (Re-verify audio, opsional) hanya ter-highlight saat targeted re-verification terpicu',
-      'Tombol "Transkrip Ulang (100% Audio)" di atas tab Transkrip & Laporan Lengkap mentranskripsikan ulang seluruh audio video (100% audio-only), hasilnya ditampilkan inline sebelum diterapkan',
-      'Tombol "Cek Audio" per item [MM:SS] mengecek ulang satu rentang audio 1-per-1 via recheckAudioSegment dengan petunjuk singkat opsional dari pengguna',
-      'Hasil cek audio ditampilkan inline dengan aksi "Terapkan ke Transkrip" (hanya mengubah teks transkrip; ringkasan WhatsApp tidak berubah) dan tersimpan ke hasil aktif serta Riwayat bila record terkait ada di sana',
-      'Hasil yang dibuka dari Riwayat lama tanpa file video aktif menampilkan prompt jelas untuk memilih ulang file video sebelum cek audio dipakai',
-      'Layout dua kolom v1.7.8 tidak berubah; kontrol baru ringkas mengikuti gaya kartu & tombol yang sudah ada',
+      'Indikator progres 7 tahap selama evaluasi; tahap terakhir hanya menyala saat pemeriksaan ulang audio berjalan.',
+      'Tombol "Transkrip Ulang (100% Audio)" untuk mentranskripsikan ulang seluruh audio dari awal.',
+      'Tombol "Cek Audio" pada baris transkrip untuk mendengarkan ulang satu rentang singkat, dengan petunjuk opsional.',
+      'Hasil cek dapat diterapkan ke transkrip; ringkasan akhir tidak berubah.',
+      'Hasil lama dari Riwayat meminta memilih ulang file video sebelum cek audio dipakai.',
     ],
   },
   {

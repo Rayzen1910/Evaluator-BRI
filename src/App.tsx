@@ -3114,14 +3114,14 @@ export default function App() {
               </header>
 
               <div className="flex flex-col gap-gutter-sm">
-                {/* v1.8.1: entri terbaru di paling atas CHANGELOG_DATA (src/lib/changelog.ts), ditampilkan di sini. */}
+                {/* v1.8.3: entri terbaru di paling atas CHANGELOG_DATA (src/lib/changelog.ts), ditampilkan di sini. */}
                 {(showAllChangelog ? CHANGELOG_DATA : CHANGELOG_DATA.slice(0, 1)).map((entry) => (
                   <article
                     key={entry.version}
                     className={
                       entry.isLatest
-                        ? 'bg-primary-container/40 border border-primary/25 rounded-md p-gutter-md flex flex-col gap-1'
-                        : 'bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1'
+                        ? 'bg-primary-container/40 border border-primary/25 rounded-md p-gutter-md flex flex-col gap-1 overflow-x-hidden break-words [overflow-wrap:anywhere]'
+                        : 'bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 overflow-x-hidden break-words [overflow-wrap:anywhere]'
                     }
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -3138,7 +3138,7 @@ export default function App() {
                         </span>
                       )}
                     </div>
-                    <p className="text-body-sm text-on-surface-variant leading-relaxed">{entry.summary}</p>
+                    <p className="text-body-sm text-on-surface-variant leading-relaxed overflow-x-hidden break-words [overflow-wrap:anywhere]">{entry.summary}</p>
                   </article>
                 ))}
 
@@ -3342,7 +3342,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[85vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
+            className="w-full max-w-md max-h-[85vh] overflow-x-hidden break-words [overflow-wrap:anywhere] bg-surface-container-lowest border border-outline-variant rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
           >
             <header className="flex items-start justify-between gap-gutter-sm">
               <div className="flex flex-col gap-1.5">
@@ -3371,11 +3371,11 @@ export default function App() {
               </button>
             </header>
 
-            <div className="flex flex-col gap-gutter-sm overflow-y-auto pr-1">
+            <div className="flex flex-col gap-gutter-sm overflow-y-auto overflow-x-hidden break-words [overflow-wrap:anywhere] pr-1">
               <p className="text-body-sm text-on-surface-variant leading-relaxed">
                 {CHANGELOG_DATA[0].summary}
               </p>
-              <ul className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-2">
+              <ul className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-2 overflow-x-hidden break-words [overflow-wrap:anywhere]">
                 {CHANGELOG_DATA[0].highlights.map((point, idx) => (
                   <li key={idx} className="flex items-start gap-2 text-body-sm text-on-surface">
                     <span
