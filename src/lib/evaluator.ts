@@ -18,6 +18,7 @@ import {
   buildVisualMovementPrompt,
   buildAudioTranscriptPrompt,
   buildTargetedReverifyPrompt,
+  extractScriptKeywords,
   maskApiKeyValues,
   postValidateEvaluationResult,
   tryParseEvalJson,
@@ -1261,7 +1262,12 @@ function mergeReverifyIntoResult(
   parsed.reverifyRanges = [];
 
   try {
-    return JSON.stringify(postValidateEvaluationResult(parsed, durationSeconds ?? undefined));
+    return JSON.stringify(
+      postValidateEvaluationResult(parsed, durationSeconds ?? undefined, {
+        reverifyMismatch: status === 'TERBANTAHKAN' || status === 'TIDAK JELAS',
+        reverifyStatus: status,
+      })
+    );
   } catch {
     return JSON.stringify(parsed);
   }
@@ -1282,6 +1288,7 @@ async function generateDirectContent(params: {
   modelPresetId: string;
   userPrompt: string;
   guidesText?: string;
+  auditorNotes?: string;
   isolateVoice: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
@@ -1372,7 +1379,11 @@ async function generateDirectContent(params: {
               },
             },
             {
-              text: buildAudioTranscriptPrompt(guidesText, { isolateVoice, durationSeconds }),
+              text: buildAudioTranscriptPrompt(guidesText, {
+                isolateVoice,
+                durationSeconds,
+                scriptKeywords: extractScriptKeywords(guidesText),
+              }),
             },
           ],
         },
@@ -1409,6 +1420,7 @@ async function generateDirectContent(params: {
               text: buildPass2AuditPrompt(combinedObservation, guidesText, {
                 durationSeconds,
                 compact: compactRetry,
+                auditorNotes: params.auditorNotes,
               }),
             },
           ],
@@ -1579,6 +1591,7 @@ async function evaluateVideoDirect(params: {
   durationSeconds?: number | null;
   guides?: GuideItem[];
   guidesText?: string;
+  auditorNotes?: string;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
@@ -1697,6 +1710,7 @@ async function evaluateVideoDirect(params: {
               modelPresetId: modelId,
               userPrompt: userPrompt,
               guidesText,
+              auditorNotes: params.auditorNotes,
               isolateVoice,
               durationSeconds,
               compactRetry: false,
@@ -1746,6 +1760,7 @@ async function evaluateVideoDirect(params: {
               modelPresetId: modelId,
               userPrompt: userPrompt,
               guidesText,
+              auditorNotes: params.auditorNotes,
               isolateVoice,
               durationSeconds,
               compactRetry: true,
@@ -1800,6 +1815,7 @@ async function evaluateVideoDirect(params: {
       modelPresetId: lowestModelId,
       userPrompt: userPrompt,
       guidesText,
+      auditorNotes: params.auditorNotes,
       isolateVoice,
       durationSeconds,
       compactRetry: true,
@@ -1827,6 +1843,7 @@ export async function evaluateVideoViaServer(params: {
   durationSeconds?: number | null;
   guides?: GuideItem[];
   guidesText?: string;
+  auditorNotes?: string;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
@@ -1860,6 +1877,7 @@ export async function evaluateVideoViaServer(params: {
       durationSeconds,
       guides,
       guidesText: params.guidesText,
+      auditorNotes: params.auditorNotes,
       onProgress,
       onStatus,
       onStageChange,

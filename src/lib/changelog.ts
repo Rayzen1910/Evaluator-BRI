@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.0';
+export const CURRENT_APP_VERSION = '1.9.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.0',
-    title: 'v1.8.0 (Terbaru) — Progres Live 7 Tahap & Transkrip Ulang Audio 100%',
+    version: '1.9.0',
+    title: 'v1.9.0 (Terbaru) — Glosarium BRI, Catatan Auditor, Validasi SLA & Skor Akurasi AI Jujur',
     isLatest: true,
+    summary:
+      'Prompt audio kini menerima glosarium perbankan BRI dan kata kunci dinamis yang diekstrak dari skrip (produk, nominal, frasa wajib) agar angka/produk tidak salah dengar; auditor dapat menyertakan catatan khusus opsional (auditorNotes) yang disuntikkan sebagai aturan penilaian wajib pada audit Pass 2. Setiap temuan kini berlabel confidence verified/uncertain, timestamp yang melebihi durasi video di-clamp/dibuang, durasi inti SLA dihitung matematis ulang, dan hasil dilengkapi skor akurasi AI jujur 1–100 beserta alasan satu kalimat (diturunkan untuk audio/visual tidak jelas, temuan uncertain, koreksi timestamp/SLA, dan mismatch re-verify Stage 7).',
+    highlights: [
+      'BRI_GLOSSARY_HINTS + extractScriptKeywords diteruskan ke buildAudioTranscriptPrompt (transkrip tetap literal dari audio, tanpa autokoreksi angka dari skrip)',
+      'auditorNotes opsional diteruskan evaluateVideoViaServer → evaluateVideoDirect → generateDirectContent → buildPass2AuditPrompt sebagai mandatory grading rules',
+      'postValidateEvaluationResult: clamp/drop timestamp di luar durasi sumber, hitung ulang core SLA (0 ≤ core ≤ total), tag confidence per finding, dan skor aiAccuracyScore/aiAccuracyReason deterministik 1 kalimat',
+      'Schema Pass 2 mewajibkan confidence pada findings serta aiAccuracyScore/aiAccuracyReason; alur upload, antrean, dan tampilan hasil tidak berubah',
+    ],
+  },
+  {
+    version: '1.8.0',
+    title: 'v1.8.0 — Progres Live 7 Tahap & Transkrip Ulang Audio 100%',
     summary:
       'Tampilan evaluasi kini menampilkan indikator live 7 tahap pipeline direct (checklist skrip, unggah video & audio, observasi visual/gerakan, transkripsi audio 100%, cross-check skrip, dan re-verify audio sebagai tahap opsional yang hanya menyala saat re-verifikasi terarget benar-benar berjalan). Setelah hasil keluar, tab Transkrip & Gestur dan Laporan Lengkap kini punya tombol "Transkrip Ulang (100% Audio)" di bagian atas serta tombol "Cek Audio" per baris bertimestamp [MM:SS] untuk mendengarkan ulang satu rentang audio 1-per-1 — lengkap dengan petunjuk singkat opsional dan aksi "Terapkan ke Transkrip" inline; hasil dari Riwayat lama diminta memilih ulang file videonya terlebih dahulu.',
     highlights: [

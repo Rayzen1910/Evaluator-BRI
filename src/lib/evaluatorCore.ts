@@ -16,6 +16,7 @@ export interface FindingItem {
   time: string;
   wrong: string;
   shouldBe: string;
+  confidence?: 'verified' | 'uncertain';
 }
 
 /** Rentang detik pada timeline video asli untuk 1x targeted re-verify (Stage 7). */
@@ -37,7 +38,45 @@ export interface EvaluationRecord {
   whatsappLines: string[];
   transcript?: TranscriptRow[];
   findings?: FindingItem[];
+  aiAccuracyScore?: number;
+  aiAccuracyReason?: string;
   rawMarkdown?: string;
+}
+
+/** Glosarium BRI: alat bantu dengar saja, bukan sumber dialog/angka (transkrip tetap literal dari audio). */
+export const BRI_GLOSSARY_HINTS = [
+  'Produk/layanan: BRImo, AgenBRILink, BRIVA, QRIS (BRI), EDC BRI, ATM BRI, Simpedes, BritAma, BritAma Prioritas, Tabungan Haji BRI, Deposito BRI, KUR (Kredit Usaha Rakyat), Kupedes, Kredit Modal Kerja, Kredit Konsumtif/BRI Guna, Pinjaman UKM',
+  'Dokumen & antrean: KTP, KTP elektronik/IKD, buku tabungan, kartu debit/ATM, slip/formulir setoran & penarikan, Form WIC, tiket antrean, QMS vs Non-QMS, CS, Teller, Satpam/GM (General Manager), Universal Banker, Customer Service, unit/cabang (KC/KCP/Unit), nametag',
+  'Transaksi: setor tunai, tarik tunai, transfer setoran, setoran pinjaman/kredit, pembayaran, readback/konfirmasi nominal, pecahan uang (lembar × pecahan = total), saldo, mutasi, aktivasi BRImo, edukasi produk',
+  'Sapaan & penutup khas: "BRI siap melayani sepenuh hati", salam namaste, Bapak/Ibu/Mas/Mbak sesuai sosok nasabah, "ada lagi yang dibantu", "hati-hati di jalan"',
+  'Angka/nominal yang rawan salah dengar: dengarkan akhiran "lima puluh", "dua puluh", "lima ratus", "lima ribu"; pola "belas juta + ratus + puluh ribu" mis. enam belas juta tiga ratus lima puluh ribu = 16.350.000 (jangan dibulatkan ke 16.300.000)',
+].join('\n');
+
+/** Ekstrak kata kunci dari teks skrip: nominal, akronim/produk BRI, frasa terlaris — untuk daftar dengar prioritas di prompt audio. */
+export function extractScriptKeywords(text: string, limit = 120): string[] {
+  const src = String(text || '');
+  if (!src.trim()) return [];
+  const found: Array<{ index: number; term: string }> = [];
+  const push = (index: number, term: string) => {
+    const t = term.trim().replace(/\s+/g, ' ');
+    if (t.length >= 2) found.push({ index, term: t });
+  };
+  for (const m of src.matchAll(/\bRp\.?\s*\d[\d.,]*/gi)) push(m.index ?? 0, m[0]);
+  for (const m of src.matchAll(/\b\d{1,3}(?:\.\d{3})+(?:,\d+)?\b/g)) push(m.index ?? 0, m[0]);
+  for (const m of src.matchAll(/\b(?:BRImo|AgenBRILink|BRIVA|Qris|QRIS|Simpedes|BritAma|Kupedes|KUR|Kredit Usaha Rakyat|IKD|QMS|WIC|EDC|ATM|Universal Banker|Customer Service)\b/gi)) push(m.index ?? 0, m[0]);
+  for (const m of src.matchAll(/\b[A-Z][A-Z0-9]{1,}(?:\/[A-Z][A-Z0-9]+)?\b/g)) push(m.index ?? 0, m[0]);
+  for (const m of src.matchAll(/"([^"]{4,60})"/g)) push(m.index ?? 0, m[1]);
+  const seen = new Set<string>();
+  return found
+    .sort((a, b) => a.index - b.index)
+    .filter((f) => {
+      const k = f.term.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    })
+    .slice(0, Math.max(0, limit))
+    .map((f) => f.term);
 }
 
 export const SYSTEM_INSTRUCTION_V6 = `Anda adalah "evaluator-roleplay-bri-v6", Evaluator Senior Quality Assurance & Service Excellence Bank Rakyat Indonesia (BRI).
@@ -109,8 +148,10 @@ Kembalikan SATU objek JSON dengan struktur persis berikut:
     { "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "(Catatan gestur singkat jika ada) \\"Isi ucapan lengkap sesuai dialog\\"" }
   ],
   "findings": [
-    { "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah" }
+    { "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah", "confidence": "verified | uncertain" }
   ],
+  "aiAccuracyScore": 85,
+  "aiAccuracyReason": "Satu kalimat alasan skor akurasi AI yang jujur (diturunkan untuk audio/visual tidak jelas, temuan uncertain, koreksi timestamp/SLA, atau mismatch re-verify)",
   "whatsappLines": [
     "Nama Peserta / Cabang / Unit Kerja",
     "MM:SS - Inti kesalahan/perbaikan (to the point tanpa basa-basi)"
@@ -149,11 +190,15 @@ ATURAN TAMBAHAN FOKUS SUARA PESERTA (SARING SUARA ADZAN & KEBISINGAN LATAR):
 export interface Pass1ObserveOptions {
   isolateVoice?: boolean;
   durationSeconds?: number | null;
+  /** Daftar kata kunci dinamis dari skrip; bila tak diisi, diekstrak dari guidesText. */
+  scriptKeywords?: string[];
 }
 
 export interface Pass2AuditOptions {
   durationSeconds?: number | null;
   compact?: boolean;
+  /** Catatan khusus auditor: disuntikkan sebagai aturan penilaian wajib di Pass 2. */
+  auditorNotes?: string;
 }
 
 /**
@@ -243,7 +288,14 @@ export function buildAudioTranscriptPrompt(
   guidesText: string = '',
   options: Pass1ObserveOptions = {}
 ): string {
-  const { isolateVoice = true, durationSeconds } = options;
+  const { isolateVoice = true, durationSeconds, scriptKeywords } = options;
+  const keywords = (scriptKeywords && scriptKeywords.length > 0 ? scriptKeywords : extractScriptKeywords(guidesText))
+    .map((k) => String(k).trim())
+    .filter(Boolean)
+    .slice(0, 120);
+  const glossaryNote = `\n\nGLOSARIUM BRI & KATA KUNCI SKRIP (ALAT BANTU DENGAR — BUKAN UNTUK MENGARANG ATAU MENGOREKSI ANGKA):
+${BRI_GLOSSARY_HINTS}
+Kata kunci yang wajib didengarkan ekstra teliti pada audio ini (produk/nama/nominal berpotensi mirip bunyi — tulis PERSIS yang terdengar; daftar ini hanya pengingat agar tidak salah dengar/membulatkan angka, BUKAN izin menambah kata atau menimpa angka audio dengan angka skrip): ${keywords.length > 0 ? keywords.join(', ') : '(tidak ada kata kunci terekstrak dari skrip)'}`;
   const longNote =
     durationSeconds && durationSeconds >= 180
       ? `\n\n[CATATAN AUDIO PANJANG (${Math.round(durationSeconds / 60)} menit): Dengarkan dari 00:00 hingga detik terakhir audio tanpa melewatkan dialog; jangan berhenti, meringkas, atau memotong bagian tengah/akhir setelah transaksi inti selesai.]`
@@ -258,7 +310,7 @@ Anda adalah transkripsionis audio roleplay layanan Bank Rakyat Indonesia (BRI). 
 KOSAKATA SKRIP SEBAGAI ALAT BANTU DENGAR (SEEDED TERMS — BUKAN SUMBER DIALOG):
 Kumpulan panduan/skrip resmi berikut hanya dipakai untuk mengenali istilah produk BRI, nama orang, nominal khas, dan frasa wajib yang mirip bunyinya, agar kata yang memang terdengar jelas tidak salah dengar. DILARANG menyalin baris skrip yang tidak terdengar ke transkrip dan DILARANG mengautokoreksi angka/nama berdasarkan teks ini:
 [B] KUMPULAN FILE PANDUAN / SKRIP RESMI:
-${(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}
+${(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}${glossaryNote}
 
 OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON):
 
@@ -283,7 +335,11 @@ export function buildPass2AuditPrompt(
   guidesText: string,
   options: Pass2AuditOptions = {}
 ): string {
-  const { durationSeconds, compact = false } = options;
+  const { durationSeconds, compact = false, auditorNotes } = options;
+  const auditorNote = String(auditorNotes || '').trim().slice(0, 4000);
+  const auditorNoteSection = auditorNote
+    ? `\n\n[CATATAN KHUSUS AUDITOR — ATURAN PENILAIAN WAJIB (MANDATORY GRADING RULES)]\nAuditor menetapkan aturan berikut dan Anda WAJIB menerapkannya pada grading (scriptChecklist, findings, slaStatus, whatsappLines) di atas toleransi default bila dinyatakan eksplisit di sini. Catatan ini TIDAK boleh membuat Anda mengarang dialog/bukti yang tidak ada pada observasi Tahap 1:\n${auditorNote}`
+    : '';
   const observation = pass1Output || '';
   const longNote =
     durationSeconds && durationSeconds >= 180
@@ -304,6 +360,9 @@ ATURAN WAJIB TAHAP 2:
 - Jika video/roleplay tidak cocok dengan panduan yang diunggah, set "isMismatch": true dan isi "mismatchReason".
 - JANGAN mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." bila masih ada nama/nominal/langkah wajib yang terlewat atau salah.
 - TARGETED RE-VERIFY (Stage 7, maks 1x): Setelah "scriptChecklist" dan "findings" selesai, tentukan "needsReverify" dan "reverifyRanges". Set "needsReverify": true bila ada poin scriptChecklist yang "met": false ATAU bukti suatu poin terasa salah dengar (misheard) / meragukan dari transkrip audio — misalnya evidence "(tidak terdengar jelas)", nominal/nama yang bertentangan antarbaris, atau angka yang mirip bunyinya — sehingga perlu didengarkan ulang sekali pada rentangnya. Untuk setiap kasus seperti itu isi "reverifyRanges" dengan { "startSec": detikMulai, "endSec": detikSelesai, "reason": "poin/nominal/nama yang gagal atau terasa salah dengar" } memakai detik pada timeline video asli (startSec < endSec; sertakan konteks secukupnya di sekeliling bukti, mis. beberapa detik sebelum-sesudah). Set "needsReverify": false dan "reverifyRanges": [] bila semua poin terverifikasi jelas. "reverifyRanges" adalah sinyal audit internal untuk satu kali pengecekan ulang audio terarget — DILARANG memasukkan alasan reverify/artikulasi/audio kurang jelas ke "whatsappLines", dan diagnosis akhir tetap dari hasil cross-check ini.
+- CONFIDENCE PER TEMUAN (WAJIB): Setiap item "findings" WAJIB menyertakan "confidence": "verified" hanya bila didukung kutipan transkrip audio yang jelas atau bukti visual yang jelas pada timestamp itu; "uncertain" bila bersumber dari audio kurang jelas/"(tidak terdengar jelas)", visual terhalang/oklusi, lip-sync tanpa bunyi jelas, atau bukti meragukan. Jangan menandai "verified" untuk temuan yang buktinya ragu.
+- SLA MATEMATIKA KETAT: Hitung durasi inti secara matematis: core = total durasi video − detik idle sebelum greeting − durasi segmen edukasi produk; 0 ≤ core ≤ total. Seluruh timestamp [MM:SS] pada "transcript", "findings", dan "scriptChecklist" DILARANG melebihi total durasi video. Tulis slaStatus sebagai "LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)" dengan verdict sesuai perbandingan core terhadap batas maksimal.
+- AI ACCURACY SCORE JUJUR (1-100): Isi "aiAccuracyScore" (integer 1-100) dan "aiAccuracyReason" TEPAT SATU KALIMAT. Skor HARUS diturunkan secara jujur bila ada segmen audio/visual tidak jelas, proporsi temuan "uncertain" yang besar, koreksi timestamp/SLA, atau mismatch pada re-verify Stage 7; jangan beri 100 bila ada keraguan bukti. Skor akhir akan dihitung ulang secara deterministik pada post-validasi.
 - REASONING-FIRST: Field PERTAMA "scriptChecklist" WAJIB diisi lebih dulu dengan mengaudit SETIAP poin wajib skrip satu per satu — { "point": poin skrip, "met": true/false, "timestamp": "MM:SS bukti terpenuhi (atau \"\" bila tidak terpenuhi)", "evidence": "kutipan/bukti observasi" } — SEBELUM menulis "transcript", "findings", "slaStatus", "whatsappLines", dan "fullReport". Turunkan "findings" dari poin yang "met": false; poin yang "met": true tidak boleh menjadi temuan. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah ketiga kelompok Opening (sapaan/greeting awal), Core Transaction (langkah/detail/gestur inti), dan Closing/Farewell (frasa penutup dari baris PALING BAWAH skrip/panduan — khususnya baris wajib seperti "hati-hati di jalan", "terima kasih", atau "ada lagi yang bisa dibantu" bila tercantum di panduan). Item Closing/Farewell WAJIB ada sebagai poin tersendiri; bila frasa penutup wajib dari baris bawah itu tidak terucap/terbukti di observasi Tahap 1, tandai "met": false (sehingga turun menjadi temuan) dan DILARANG menyatakan sudah sesuai semua kriteria.
 
 FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field persis berikut:
@@ -318,10 +377,12 @@ FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field pers
   "slaStatus": "LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)",
   "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
   "transcript": [{ "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "Isi ucapan lengkap sesuai observasi" }],
-  "findings": [{ "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah" }],
+  "findings": [{ "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah", "confidence": "verified | uncertain" }],
   "needsReverify": false,
   "reverifyRanges": [],
   "whatsappLines": ["Nama Peserta / Cabang / Unit Kerja", "MM:SS - Inti kesalahan/perbaikan"],
+  "aiAccuracyScore": 85,
+  "aiAccuracyReason": "Satu kalimat alasan skor akurasi AI (jujur: turun bila audio/visual tidak jelas, banyak temuan uncertain, atau re-verify mismatch)",
   "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia"
 }
 
@@ -329,7 +390,7 @@ FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field pers
 ${observation.trim() || '(observasi kosong)'}
 
 [B] KUMPULAN FILE PANDUAN / SKRIP RESMI:
-${guidesText.trim() || '(tidak ada file panduan yang dilampirkan)'}${longNote}${compactNote}`;
+${guidesText.trim() || '(tidak ada file panduan yang dilampirkan)'}${auditorNoteSection}${longNote}${compactNote}`;
 }
 
 /**
@@ -682,7 +743,9 @@ export interface GeminiEvalJson {
   slaStatus?: string;
   technicalStatus?: string;
   transcript?: Array<{ time?: string; role?: string; text?: string }>;
-  findings?: Array<{ time?: string; wrong?: string; shouldBe?: string }>;
+  findings?: Array<{ time?: string; wrong?: string; shouldBe?: string; confidence?: 'verified' | 'uncertain' }>;
+  aiAccuracyScore?: number;
+  aiAccuracyReason?: string;
   needsReverify?: boolean;
   reverifyRanges?: ReverifyRange[];
   whatsappLines?: string[];
@@ -709,6 +772,8 @@ export const PASS2_RESPONSE_SCHEMA = {
     'slaStatus',
     'technicalStatus',
     'whatsappLines',
+    'aiAccuracyScore',
+    'aiAccuracyReason',
     'fullReport',
   ],
   required: [
@@ -724,6 +789,8 @@ export const PASS2_RESPONSE_SCHEMA = {
     'slaStatus',
     'technicalStatus',
     'whatsappLines',
+    'aiAccuracyScore',
+    'aiAccuracyReason',
     'fullReport',
   ],
   additionalProperties: false,
@@ -768,13 +835,19 @@ export const PASS2_RESPONSE_SCHEMA = {
       description: 'Hanya poin scriptChecklist dengan met=false (atau kegagalan teknis nyata), ber-timestamp.',
       items: {
         type: 'object',
-        propertyOrdering: ['time', 'wrong', 'shouldBe'],
-        required: ['time', 'wrong', 'shouldBe'],
+        propertyOrdering: ['time', 'wrong', 'shouldBe', 'confidence'],
+        required: ['time', 'wrong', 'shouldBe', 'confidence'],
         additionalProperties: false,
         properties: {
-          time: { type: 'string' },
+          time: { type: 'string', description: 'Timestamp MM:SS tidak boleh melebihi total durasi video' },
           wrong: { type: 'string' },
           shouldBe: { type: 'string' },
+          confidence: {
+            type: 'string',
+            enum: ['verified', 'uncertain'],
+            description:
+              'verified bila didukung transkrip audio yang jelas atau bukti visual yang jelas; uncertain bila dari audio/visual tidak jelas, terhalang/oklusi, atau bukti meragukan.',
+          },
         },
       },
     },
@@ -804,7 +877,19 @@ export const PASS2_RESPONSE_SCHEMA = {
     },
     slaStatus: {
       type: 'string',
-      description: 'LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)',
+      description:
+        'LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS); core dihitung matematis: total − idle sebelum greeting − edukasi produk, dan 0 ≤ core ≤ total.',
+    },
+    aiAccuracyScore: {
+      type: 'integer',
+      minimum: 1,
+      maximum: 100,
+      description:
+        'Skor akurasi AI yang jujur 1-100: turunkan untuk audio/visual tidak jelas, temuan confidence uncertain, koreksi timestamp/SLA, dan mismatch re-verify Stage 7; nilai akhir dihitung ulang deterministik pada post-validasi.',
+    },
+    aiAccuracyReason: {
+      type: 'string',
+      description: 'Alasan skor akurasi AI dalam TEPAT SATU kalimat',
     },
     technicalStatus: { type: 'string' },
     whatsappLines: {
@@ -832,6 +917,19 @@ function parseDurationToken(token: string): number | null {
   if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
   return null;
 }
+
+/** Parse timestamp MM:SS (atau H:MM:SS) ketat; detik/menit ≥60 dianggap tidak valid. */
+function parseTimestampSec(raw: string): number | null {
+  const m = String(raw || '').replace(/^\[|\]$/g, '').trim().match(/^(\d{1,3}):(\d{2})(?::(\d{2}))?$/);
+  if (!m) return null;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  const c = m[3] === undefined ? null : Number(m[3]);
+  if (c === null) return b < 60 ? a * 60 + b : null;
+  return b < 60 && c < 60 ? a * 3600 + b * 60 + c : null;
+}
+
+const UNCLEAR_EVIDENCE_REGEX = /tidak terdengar jelas|tidak jelas|kurang jelas|terhalang|tidak terlihat jelas|oklusi|meragukan/i;
 
 /**
  * Perbaiki token durasi/verdict pada slaStatus yang mustahil terhadap durasi
@@ -871,7 +969,8 @@ function sanitizeSlaStatus(slaStatus: string, sourceVideoDuration: number): stri
   const coreIdx = durIdxs.find((i) => i !== totalIdx) ?? -1;
 
   const totalMismatch = totalIdx !== -1 && Math.abs((secs[totalIdx] as number) - trueSec) > 1;
-  const coreMismatch = coreIdx !== -1 && (secs[coreIdx] as number) > trueSec + 1;
+  // Core SLA matematis: 0 ≤ core ≤ total; core di atas total diturunkan ke total (idle/edukasi tidak pernah negatif).
+  const coreMismatch = coreIdx !== -1 && (secs[coreIdx] as number) > trueSec;
 
   let expectedVerdict: string | null = null;
   if (limitIdx !== -1 && secs[limitIdx] !== null && coreIdx !== -1) {
@@ -909,25 +1008,89 @@ function sanitizeSlaStatus(slaStatus: string, sourceVideoDuration: number): stri
  *   kosong; baris WhatsApp yang hilang dibangun ulang dari findings (atau dari
  *   poin scriptChecklist yang met=false bila findings kosong).
  * - Catatan artikulasi/audio kurang jelas dibuang dari whatsappLines.
- * - slaStatus diselaraskan dengan durasi video sumber bila tersedia.
- * Mengembalikan salinan yang sudah diperbaiki; objek mismatch dibiarkan apa adanya.
+ * - slaStatus diselaraskan dengan durasi video sumber bila tersedia (core SLA matematis 0 ≤ core ≤ total).
+ * - Timestamp [MM:SS] yang melebihi durasi sumber: baris transcript dibuang, timestamp findings/checklist di-clamp.
+ * - Setiap finding ditandai confidence verified|uncertain; aiAccuracyScore (1-100) + aiAccuracyReason (1 kalimat)
+ *   dihitung ulang secara deterministik (penalti: audio/visual tidak jelas, finding uncertain, mismatch Stage 7).
+ * Mengembalikan salinan yang sudah diperbaiki; objek mismatch hanya dilengkapi skor akurasi.
  */
 export function postValidateEvaluationResult(
   parsed: GeminiEvalJson,
-  sourceVideoDuration?: number | null
+  sourceVideoDuration?: number | null,
+  options?: { reverifyMismatch?: boolean; reverifyStatus?: string }
 ): GeminiEvalJson {
   if (!parsed || typeof parsed !== 'object') return parsed;
   const out: GeminiEvalJson = { ...parsed };
-  if (out.isMismatch) return out;
+  if (out.isMismatch) {
+    const modelScore = Number(out.aiAccuracyScore);
+    out.aiAccuracyScore =
+      Number.isFinite(modelScore) && modelScore >= 1 && modelScore <= 100 ? Math.round(modelScore) : 40;
+    out.aiAccuracyReason = 'Video terdeteksi tidak sesuai skrip sehingga akurasi penilaian konten tidak dapat dinilai penuh.';
+    return out;
+  }
+
+  const trueSec =
+    typeof sourceVideoDuration === 'number' && Number.isFinite(sourceVideoDuration) && sourceVideoDuration > 0
+      ? Math.round(sourceVideoDuration)
+      : null;
+  let timestampCorrected = false;
 
   const findings = Array.isArray(out.findings) ? out.findings : [];
-  const substantiveFindings = findings.filter((f) => {
-    if (!f) return false;
-    const wrong = String(f.wrong || '').trim();
-    const shouldBe = String(f.shouldBe || '').trim();
-    if (!wrong && !shouldBe) return false;
-    return !isArticulationNote(wrong || shouldBe);
-  });
+
+  // Timestamp > durasi sumber: baris transcript mustahil dibuang; timestamp findings/checklist di-clamp ke akhir video.
+  if (trueSec !== null && Array.isArray(out.transcript)) {
+    const kept = out.transcript.filter((r) => {
+      const sec = r ? parseTimestampSec(String(r.time || '')) : null;
+      if (sec !== null && sec > trueSec + 1) {
+        timestampCorrected = true;
+        return false;
+      }
+      return true;
+    });
+    if (kept.length !== out.transcript.length) out.transcript = kept;
+  }
+
+  const clampTime = (raw: string): string => {
+    const clean = String(raw || '').replace(/^\[|\]$/g, '').trim();
+    const sec = parseTimestampSec(clean);
+    if (trueSec !== null && sec !== null && sec > trueSec) {
+      timestampCorrected = true;
+      return formatDuration(trueSec);
+    }
+    return clean;
+  };
+
+  // Confidence: verified hanya bila eksplisit valid DAN bukti tidak ditandai tidak jelas; selain itu uncertain (jujur).
+  const transcriptUnclearAt = (t: string) => {
+    const sec = parseTimestampSec(t);
+    if (sec === null || !Array.isArray(out.transcript)) return false;
+    return out.transcript.some(
+      (r) => parseTimestampSec(String(r?.time || '')) === sec && UNCLEAR_EVIDENCE_REGEX.test(String(r?.text || ''))
+    );
+  };
+  const normalizedFindings = findings
+    .filter((f) => f && (String(f.wrong || '').trim() || String(f.shouldBe || '').trim()))
+    .map((f) => {
+      const time = clampTime(String(f.time || ''));
+      const clamped = time !== String(f.time || '').replace(/^\[|\]$/g, '').trim();
+      const weak =
+        clamped ||
+        transcriptUnclearAt(time) ||
+        UNCLEAR_EVIDENCE_REGEX.test(`${f.wrong || ''} ${f.shouldBe || ''}`);
+      const confidence: 'verified' | 'uncertain' =
+        f.confidence === 'verified' && !weak ? 'verified' : 'uncertain';
+      return { ...f, time, confidence };
+    });
+  out.findings = normalizedFindings;
+  if (trueSec !== null && Array.isArray(out.scriptChecklist)) {
+    out.scriptChecklist = out.scriptChecklist.map((c) =>
+      c && c.timestamp ? { ...c, timestamp: clampTime(String(c.timestamp)) } : c
+    );
+  }
+
+  const substantiveFindings = normalizedFindings.filter(
+    (f) => !isArticulationNote(`${f.wrong || ''} ${f.shouldBe || ''}`)
+  );
 
   const rawLines = Array.isArray(out.whatsappLines)
     ? out.whatsappLines.map((l) => String(l).trim()).filter(Boolean)
@@ -941,6 +1104,13 @@ export function postValidateEvaluationResult(
       ? cleanedLines[0]
       : undefined;
   let body = (header ? cleanedLines.slice(1) : cleanedLines).filter((l) => !isNoRevisionLine(l));
+  if (trueSec !== null) {
+    body = body.map((l) => {
+      const m = l.match(/^(\[?)(\d{1,3}:\d{2}(?::\d{2})?)(\]?)\b/);
+      if (!m) return l;
+      return `${m[1]}${clampTime(m[2])}${m[3]}${l.slice(m[0].length)}`;
+    });
+  }
 
   const unmetChecklist = (Array.isArray(out.scriptChecklist) ? out.scriptChecklist : []).filter(
     (c) =>
@@ -973,20 +1143,25 @@ export function postValidateEvaluationResult(
   }
   out.whatsappLines = [...(header ? [header] : []), ...body];
 
-  // Normalisasi sinyal Stage 7: buang rentang tak valid, turunkan needsReverify bila model luput mengisinya.
+  // Normalisasi sinyal Stage 7: buang rentang tak valid, clamp ke durasi sumber, turunkan needsReverify bila model luput.
+  const reverifyRequested =
+    out.needsReverify === true ||
+    (Array.isArray(out.reverifyRanges) && out.reverifyRanges.length > 0);
   const validRanges = (Array.isArray(out.reverifyRanges) ? out.reverifyRanges : [])
     .filter(
       (r) =>
         r &&
         Number.isFinite(Number(r.startSec)) &&
         Number.isFinite(Number(r.endSec)) &&
-        Number(r.endSec) > Number(r.startSec)
+        Number(r.endSec) > Number(r.startSec) &&
+        (trueSec === null || Number(r.startSec) < trueSec)
     )
     .map((r) => ({
       startSec: Number(r.startSec),
-      endSec: Number(r.endSec),
+      endSec: trueSec === null ? Number(r.endSec) : Math.min(Number(r.endSec), trueSec),
       reason: String(r.reason || '').trim(),
-    }));
+    }))
+    .filter((r) => r.endSec > r.startSec);
   out.reverifyRanges = validRanges;
   if (typeof out.needsReverify !== 'boolean') {
     out.needsReverify = validRanges.length > 0;
@@ -994,15 +1169,56 @@ export function postValidateEvaluationResult(
     out.reverifyRanges = [];
   }
 
+  let slaCorrected = false;
   if (
     typeof out.slaStatus === 'string' &&
     out.slaStatus.trim() &&
-    typeof sourceVideoDuration === 'number' &&
-    Number.isFinite(sourceVideoDuration) &&
-    sourceVideoDuration > 0
+    trueSec !== null
   ) {
-    out.slaStatus = sanitizeSlaStatus(out.slaStatus, sourceVideoDuration);
+    const sanitized = sanitizeSlaStatus(out.slaStatus, trueSec);
+    slaCorrected = sanitized !== out.slaStatus;
+    out.slaStatus = sanitized;
   }
+
+  // Skor akurasi AI jujur (deterministik): penalti audio/visual tidak jelas, finding uncertain, mismatch Stage 7, koreksi.
+  const unclearAudioCount = (Array.isArray(out.transcript) ? out.transcript : []).filter((r) =>
+    UNCLEAR_EVIDENCE_REGEX.test(String(r?.text || ''))
+  ).length;
+  const unclearVisualCount = (Array.isArray(out.scriptChecklist) ? out.scriptChecklist : []).filter((c) =>
+    UNCLEAR_EVIDENCE_REGEX.test(String(c?.evidence || ''))
+  ).length;
+  const uncertainCount = substantiveFindings.filter((f) => f.confidence === 'uncertain').length;
+  const reverifyStatus = String(options?.reverifyStatus || '').trim().toUpperCase();
+  const reverifyText = String(out.fullReport || '');
+  const reverifyMismatch =
+    options?.reverifyMismatch === true ||
+    reverifyStatus === 'TERBANTAHKAN' ||
+    reverifyStatus === 'TIDAK JELAS' ||
+    /Re-verify terarget[^]]*—\s*(TERBANTAHKAN|TIDAK JELAS)/i.test(reverifyText);
+  const reverifyConfirmed =
+    !reverifyMismatch &&
+    (reverifyStatus === 'TERKONFIRMASI' || /Re-verify terarget[^]]*—\s*TERKONFIRMASI/i.test(reverifyText));
+
+  const unclearPenalty = Math.min(30, unclearAudioCount * 6 + unclearVisualCount * 4);
+  const uncertainPenalty = Math.min(40, uncertainCount * 8);
+  const reverifyPenalty = reverifyMismatch ? 15 : reverifyConfirmed ? 5 : reverifyRequested ? 5 : 0;
+  const correctionPenalty = (timestampCorrected ? 5 : 0) + (slaCorrected ? 5 : 0);
+  out.aiAccuracyScore = Math.max(
+    1,
+    Math.min(100, 100 - unclearPenalty - uncertainPenalty - reverifyPenalty - correctionPenalty)
+  );
+  const penaltyParts: string[] = [];
+  if (unclearAudioCount > 0) penaltyParts.push(`${unclearAudioCount} segmen audio tidak jelas`);
+  if (unclearVisualCount > 0) penaltyParts.push(`${unclearVisualCount} bukti visual tidak jelas`);
+  if (uncertainCount > 0) penaltyParts.push(`${uncertainCount} temuan berconfidence uncertain`);
+  if (reverifyMismatch) penaltyParts.push('mismatch re-verify Stage 7');
+  else if (reverifyRequested) penaltyParts.push('keraguan awal yang memerlukan re-verify Stage 7');
+  if (timestampCorrected) penaltyParts.push('timestamp melebihi durasi video yang harus dikoreksi');
+  if (slaCorrected) penaltyParts.push('perhitungan SLA yang harus dikoreksi');
+  out.aiAccuracyReason =
+    penaltyParts.length > 0
+      ? `Skor diturunkan karena ${penaltyParts.join(', ')}.`
+      : 'Audio dan visual jelas, semua temuan terverifikasi, dan tidak ada koreksi timestamp/SLA maupun mismatch re-verify.';
 
   return out;
 }
@@ -1075,7 +1291,7 @@ export function formatFullReportMarkdown(params: {
       ? findings
           .map(
             (f, idx) =>
-              `${idx + 1}. **Timestamp ${f.time}**\n   - Salah karena apa: ${f.wrong || '-'}\n   - Seharusnya apa: ${f.shouldBe || '-'}`
+              `${idx + 1}. **Timestamp ${f.time}**${f.confidence ? ` (${f.confidence})` : ''}\n   - Salah karena apa: ${f.wrong || '-'}\n   - Seharusnya apa: ${f.shouldBe || '-'}`
           )
           .join('\n\n')
       : '- Tidak ada ketidaksesuaian yang ditemukan — sudah sesuai kriteria utama.';
@@ -1128,6 +1344,7 @@ export function parseEvaluationMarkdown(
             time: String(f.time || '00:00').replace(/^\[|\]$/g, '').trim(),
             wrong: String(f.wrong || '').trim(),
             shouldBe: String(f.shouldBe || '').trim(),
+            confidence: f.confidence === 'verified' ? ('verified' as const) : ('uncertain' as const),
           }))
       : [];
 
@@ -1169,6 +1386,11 @@ export function parseEvaluationMarkdown(
       whatsappLines: waLines,
       transcript: transcript.length > 0 ? transcript : undefined,
       findings: findings.length > 0 ? findings : undefined,
+      aiAccuracyScore:
+        typeof json.aiAccuracyScore === 'number' && Number.isFinite(json.aiAccuracyScore)
+          ? Math.max(1, Math.min(100, Math.round(json.aiAccuracyScore)))
+          : undefined,
+      aiAccuracyReason: (json.aiAccuracyReason || '').trim() || undefined,
       rawMarkdown: formatFullReportMarkdown({
         transcript,
         findings,

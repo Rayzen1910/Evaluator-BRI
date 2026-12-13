@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ALL_MODEL_OPTIONS,
+  buildAudioTranscriptPrompt,
   buildBoundedGuidesText,
+  buildPass2AuditPrompt,
+  extractScriptKeywords,
+  postValidateEvaluationResult,
   cleanWhatsAppText,
   detectScriptMismatch,
   formatDuration,
@@ -235,6 +239,60 @@ test('parseEvaluationMarkdown extracts outer JSON even with surrounding prose', 
   assert.equal(parsed.roleBadge, 'Customer Service');
   assert.equal(parsed.slaStatus, 'MELEBIHI SLA (10:05 / Maks 07:00)');
   assert.equal(parsed.findings?.length, 1);
+});
+
+test('BRI glossary + script keywords reach audio prompt; auditorNotes injected as mandatory Pass2 rules', () => {
+  const guides = 'Tawarkan BRImo lalu konfirmasi Rp16.350.000 (enam belas juta tiga ratus lima puluh ribu) ke nasabah.';
+  const keywords = extractScriptKeywords(guides);
+  assert.ok(keywords.includes('BRImo'));
+  assert.ok(keywords.some((k) => k.includes('16.350.000')));
+
+  const audioPrompt = buildAudioTranscriptPrompt(guides, { scriptKeywords: keywords });
+  assert.ok(audioPrompt.includes('GLOSARIUM BRI'));
+  assert.ok(audioPrompt.includes('16.350.000'));
+
+  const pass2 = buildPass2AuditPrompt('obs', guides, { auditorNotes: 'Wajib flag nominal salah apa pun.' });
+  assert.ok(pass2.includes('CATATAN KHUSUS AUDITOR'));
+  assert.ok(pass2.includes('Wajib flag nominal salah apa pun.'));
+  assert.ok(pass2.includes('confidence'));
+  assert.ok(pass2.includes('aiAccuracyScore'));
+});
+
+test('postValidate clamps timestamps/SLA math, tags confidence, and scores accuracy honestly', () => {
+  const out = postValidateEvaluationResult(
+    {
+      isMismatch: false,
+      slaStatus: 'LULUS SLA (core 05:00, total 05:00 / batas maksimal 03:00)',
+      technicalStatus: 'Baik',
+      transcript: [
+        { time: '00:10', role: 'Nasabah', text: '(tidak terdengar jelas)' },
+        { time: '10:00', role: 'Teller', text: 'Baris mustahil di luar durasi' },
+      ],
+      findings: [{ time: '05:00', wrong: 'Nominal salah', shouldBe: 'Sebutkan nominal benar', confidence: 'verified' }],
+      whatsappLines: ['Peserta', '05:00 - Nominal salah'],
+      fullReport: 'Laporan.',
+    },
+    120
+  );
+  assert.equal(out.transcript?.length, 1);
+  assert.equal(out.findings?.[0]?.time, '02:00');
+  assert.equal(out.findings?.[0]?.confidence, 'uncertain');
+  assert.equal(out.slaStatus, 'LULUS SLA (core 02:00, total 02:00 / batas maksimal 03:00)');
+  assert.equal(out.aiAccuracyScore, 76); // -6 audio jelas, -8 uncertain, -5 timestamp, -5 SLA
+  assert.equal((out.aiAccuracyReason || '').split('.').length - 1, 1);
+
+  const clean = postValidateEvaluationResult(
+    {
+      isMismatch: false,
+      slaStatus: 'LULUS SLA (core 02:00, total 03:00 / batas maksimal 03:00)',
+      transcript: [{ time: '00:05', role: 'Teller', text: '"Selamat pagi."' }],
+      findings: [{ time: '00:05', wrong: 'Kurang salam', shouldBe: 'Ucapkan salam', confidence: 'verified' }],
+      whatsappLines: ['Peserta'],
+    },
+    180
+  );
+  assert.equal(clean.findings?.[0]?.confidence, 'verified');
+  assert.equal(clean.aiAccuracyScore, 100);
 });
 
 test('stateless evaluateHandlers validates upload tokens, SSRF guards, JSON validity, and fallback chain', async () => {
