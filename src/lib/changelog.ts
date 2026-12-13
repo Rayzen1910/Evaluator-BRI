@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.4';
+export const CURRENT_APP_VERSION = '1.7.5';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.4',
-    title: 'v1.7.4 (Terbaru) — Panduan Opsional OpenRouter & Groq di Pengaturan API Key',
+    version: '1.7.5',
+    title: 'v1.7.5 (Terbaru) — Mode Auto Prioritaskan OpenRouter + Groq',
     isLatest: true,
+    summary:
+      'Mode Auto kini memeriksa kunci OpenRouter dan Groq di perangkat: bila keduanya terisi, evaluasi dimulai dari Muse Ember 1.1 (Free) lewat OpenRouter, dengan fallback ke Nemotron 3 Nano Omni (Free) lalu rantai Gemini. Tanpa kedua kunci, Auto tetap memakai rantai Gemini standar sesuai durasi video.',
+    highlights: [
+      'Auto + openrouter_api_key & groq_api_key terisi → rute pertama meta/muse-ember-1.1:free, fallback nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free, lalu Gemini',
+      'Pilihan model manual (termasuk OpenRouter manual) tidak berubah dan tetap satu model',
+      'Redaksi disclaimer AI digeneralisasi dari "Gemini adalah AI..." menjadi "Sistem ini adalah AI..." di kedua lokasi UI',
+    ],
+  },
+  {
+    version: '1.7.4',
+    title: 'v1.7.4 — Panduan Opsional OpenRouter & Groq di Pengaturan API Key',
     summary:
       'Panduan langkah-demi-langkah OpenRouter dan Groq kini tersedia sebagai accordion opsional di bawah kolom API key pada Pengaturan, sehingga setup default Gemini tetap ringkas.',
     highlights: [

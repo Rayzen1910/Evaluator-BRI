@@ -1773,7 +1773,6 @@ export async function evaluateVideoViaServer(params: {
 }): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
     file,
-    initialModel,
     userPrompt,
     isolateVoice = true,
     durationSeconds,
@@ -1784,20 +1783,47 @@ export async function evaluateVideoViaServer(params: {
     onFallback,
     signal,
   } = params;
+  let { initialModel } = params;
 
   if (isOpenRouterModel(initialModel)) {
-    return evaluateVideoOpenRouter({
-      file,
-      initialModel,
-      userPrompt,
-      isolateVoice,
-      durationSeconds,
-      guides,
-      onProgress,
-      onStatus,
-      onStageChange,
-      signal,
-    });
+    if (params.selectedModel !== 'auto') {
+      return evaluateVideoOpenRouter({
+        file,
+        initialModel,
+        userPrompt,
+        isolateVoice,
+        durationSeconds,
+        guides,
+        onProgress,
+        onStatus,
+        onStageChange,
+        signal,
+      });
+    }
+    // Auto + OpenRouter & Groq terisi: Muse Ember -> Nemotron -> Gemini.
+    const orChain = getModelFallbackChain(initialModel).filter(isOpenRouterModel);
+    for (let i = 0; i < orChain.length; i++) {
+      try {
+        const result = await evaluateVideoOpenRouter({
+          file,
+          initialModel: orChain[i],
+          userPrompt,
+          isolateVoice,
+          durationSeconds,
+          guides,
+          onProgress,
+          onStatus,
+          onStageChange,
+          signal,
+        });
+        return { ...result, didFallback: i > 0 };
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        onStageChange?.('fallback');
+        if (i < orChain.length - 1) onFallback?.(orChain[i + 1]);
+      }
+    }
+    initialModel = 'gemini-4-hydrogen';
   }
 
   const customApiKey = getCustomStoredApiKey();

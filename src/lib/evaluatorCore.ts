@@ -493,10 +493,15 @@ export const SAMPLE_RESULT: EvaluationRecord = {
 };
 
 export function getModelFallbackChain(selectedModel: string): string[] {
-  const ordered = FREE_GEMINI_MODELS.map((m) => m.id);
-  const startIdx = ordered.indexOf(selectedModel);
-  if (startIdx === -1) return ordered;
-  return ordered.slice(startIdx);
+  const gemini = FREE_GEMINI_MODELS.map((m) => m.id);
+  // Rute Auto-OR: Muse Ember -> Nemotron -> seluruh rantai Gemini.
+  const orIdx = OPENROUTER_MODEL_OPTIONS.findIndex((m) => m.id === selectedModel);
+  if (orIdx !== -1) {
+    return [...OPENROUTER_MODEL_OPTIONS.slice(orIdx).map((m) => m.id), ...gemini];
+  }
+  const startIdx = gemini.indexOf(selectedModel);
+  if (startIdx === -1) return gemini;
+  return gemini.slice(startIdx);
 }
 
 const GUIDE_FILE_SEPARATOR = '\n\n====================\n\n';
@@ -567,6 +572,10 @@ export function formatDuration(seconds: number | null | undefined): string {
 
 export function resolveInitialModel(selectedModel: string, durationSeconds: number | null): string {
   if (selectedModel !== 'auto') return selectedModel;
+  // Auto: prioritaskan OpenRouter+Groq bila kedua kunci terisi di perangkat.
+  const hasOpenRouterKey = (safeGetItem(STORAGE_KEYS.OPENROUTER_API_KEY) || '').trim();
+  const hasGroqKey = (safeGetItem(STORAGE_KEYS.GROQ_API_KEY) || '').trim();
+  if (hasOpenRouterKey && hasGroqKey) return 'meta/muse-ember-1.1:free';
   if (durationSeconds === null) return 'gemini-4-hydrogen';
   if (durationSeconds < 120) return 'gemini-3.6-flash';
   if (durationSeconds >= 420) return 'gemini-3.8-flash';

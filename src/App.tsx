@@ -1905,7 +1905,7 @@ export default function App() {
                   </div>
 
                   <p className="text-xs text-slate-400 text-center">
-                    Gemini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
+                    Sistem ini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
                   </p>
                 </section>
               </div>
@@ -2443,7 +2443,7 @@ export default function App() {
                         </div>
 
                         <p className="text-xs text-slate-400 text-center">
-                          Gemini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
+                          Sistem ini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
                         </p>
                       </>
                     )}

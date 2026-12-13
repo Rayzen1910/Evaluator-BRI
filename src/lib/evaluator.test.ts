@@ -108,6 +108,35 @@ test('resolveInitialModel routes Auto mode by video duration and respects manual
   ]);
 });
 
+test('resolveInitialModel Auto prioritizes OpenRouter+Groq keys, then Nemotron, then Gemini', () => {
+  const store: Record<string, string> = { openrouter_api_key: 'sk-or-x', groq_api_key: 'gsk_x' };
+  const g = globalThis as { window?: unknown };
+  const hadWindow = 'window' in g;
+  const prevWindow = g.window;
+  g.window = { localStorage: { getItem: (key: string) => store[key] ?? null } };
+  try {
+    assert.equal(resolveInitialModel('auto', 90), 'meta/muse-ember-1.1:free');
+    assert.equal(resolveInitialModel('auto', null), 'meta/muse-ember-1.1:free');
+    // Manual selection is never overridden by stored keys.
+    assert.equal(resolveInitialModel('gemini-3.8-flash', 90), 'gemini-3.8-flash');
+    assert.deepEqual(getModelFallbackChain('meta/muse-ember-1.1:free'), [
+      'meta/muse-ember-1.1:free',
+      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+      'gemini-4-hydrogen',
+      'gemini-4-hydrogen-fast',
+      'gemini-3.8-flash',
+      'gemini-3.6-flash',
+    ]);
+    // Only one of the two keys -> standard Gemini Auto routing by duration.
+    delete store.groq_api_key;
+    assert.equal(resolveInitialModel('auto', 90), 'gemini-3.6-flash');
+    assert.equal(resolveInitialModel('auto', 480), 'gemini-3.8-flash');
+  } finally {
+    if (hadWindow) g.window = prevWindow;
+    else delete g.window;
+  }
+});
+
 test('formatModelRouteBadge and formatDuration display clean labels', () => {
   assert.equal(formatModelRouteBadge('auto', 'gemini-4-hydrogen', false), 'Auto -> 4 Hydrogen');
   assert.equal(formatModelRouteBadge('gemini-3.8-flash', 'gemini-3.8-flash', false), '3.8 Flash');
@@ -160,8 +189,12 @@ test('OpenRouter free models are selectable, routed separately, and secrets mask
   );
   assert.equal(isOpenRouterModel('meta/muse-ember-1.1:free'), true);
   assert.equal(isOpenRouterModel('gemini-4-hydrogen'), false);
-  // OpenRouter ids must not leak into the Gemini fallback chain.
-  assert.equal(getModelFallbackChain('meta/muse-ember-1.1:free').includes('meta/muse-ember-1.1:free'), false);
+  // OpenRouter ids must not leak into a Gemini model's fallback chain.
+  assert.equal(getModelFallbackChain('gemini-4-hydrogen').includes('meta/muse-ember-1.1:free'), false);
+  assert.equal(
+    getModelFallbackChain('gemini-4-hydrogen').includes('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'),
+    false
+  );
   assert.equal(
     formatModelRouteBadge('meta/muse-ember-1.1:free', 'meta/muse-ember-1.1:free', false),
     'Muse Ember Free'
