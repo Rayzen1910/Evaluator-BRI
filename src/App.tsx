@@ -370,9 +370,10 @@ export default function App() {
   useEffect(() => {
     let active = true;
     const checkWeeklyCycle = async () => {
+      if (isEvaluating) return;
       const nowWeekId = formatWeekId(getMondayOfCurrentWeek());
       const stored = await loadGuidesFromStorage();
-      if (!active) return;
+      if (!active || isEvaluating) return;
 
       if (stored && stored.weekId && stored.weekId !== nowWeekId) {
         await clearGuidesFromStorage(nowWeekId);
@@ -401,7 +402,19 @@ export default function App() {
       window.removeEventListener('focus', onFocusOrVisible);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, []);
+    // isEvaluating dep: focus/visibility checks stay live and skip while evaluating.
+  }, [isEvaluating]);
+
+  // Guard accidental reload/close while an evaluation is in progress.
+  useEffect(() => {
+    if (!isEvaluating) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isEvaluating]);
 
   // Close modals on Escape key
   useEffect(() => {

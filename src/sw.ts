@@ -59,8 +59,10 @@ const sw = self as unknown as SwScope;
 cleanupOutdatedCaches();
 precacheAndRoute((self as unknown as SwScope).__WB_MANIFEST || []);
 
-sw.addEventListener('install', () => {
-  void sw.skipWaiting();
+// No skipWaiting on install: the waiting SW activates only when the user
+// clicks "Muat Ulang", which posts SKIP_WAITING via updateServiceWorker(true).
+sw.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') void sw.skipWaiting();
 });
 
 sw.addEventListener('activate', (event: SwExtendableEvent) => {

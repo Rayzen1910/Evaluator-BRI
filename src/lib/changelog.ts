@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.9';
+export const CURRENT_APP_VERSION = '1.8.10';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.9',
-    title: 'v1.8.9 (Terbaru) — Label Progres & Tombol Audio Khusus Inspeksi Visual',
+    version: '1.8.10',
+    title: 'v1.8.10 (Terbaru) — Update PWA Menunggu Klik & Proteksi Muat Ulang Saat Evaluasi',
     isLatest: true,
+    summary:
+      'Versi baru aplikasi tidak lagi mengambil alih halaman secara otomatis dan tidak memuat ulang saat video sedang diunggah/dievaluasi: pembaruan PWA hanya aktif setelah tombol "Muat Ulang" diklik, penutupan/muat ulang halaman saat evaluasi berjalan meminta konfirmasi, dan reset panduan mingguan dilewati selama evaluasi aktif.',
+    highlights: [
+      'Service worker tidak lagi skipWaiting otomatis saat install; aktivasi menunggu pesan SKIP_WAITING dari tombol "Muat Ulang".',
+      'Dialog konfirmasi beforeunload selama evaluasi aktif mencegah kehilangan progres unggah/evaluasi video.',
+      'Pemeriksaan siklus mingguan pada focus/visibilitychange melewati reset state guides saat evaluasi sedang berjalan.',
+    ],
+  },
+  {
+    version: '1.8.9',
+    title: 'v1.8.9 — Label Progres & Tombol Audio Khusus Inspeksi Visual',
     summary:
       'Khusus mode visual_inspection, label progres Stage 4/5/6 kini memakai wording inspeksi visual (Stage 5 ditandai dilewati) dan tombol "Cek Audio" / "Transkrip Ulang (100% Audio)" pada hasil disembunyikan. Mode roleplay dan hybrid tidak berubah: label Stage 1–7 dan semua alat cek audio tetap aktif.',
     highlights: [
