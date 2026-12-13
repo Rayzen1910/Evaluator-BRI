@@ -1765,19 +1765,6 @@ export default function App() {
                             : 'Mulai Evaluasi Video'}
                       </span>
                     </button>
-
-                    <button
-                      type="button"
-                      disabled={isEvaluating || isRecording}
-                      onClick={() => {
-                        setStandaloneResult(SAMPLE_RESULT);
-                        setResultTab('summary');
-                        setMainTab('result');
-                      }}
-                      className="w-full sm:w-auto min-h-[44px] sm:min-h-[48px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
-                    >
-                      Lihat Contoh Hasil
-                    </button>
                   </div>
 
                   <p className="text-xs text-slate-400 text-center">
