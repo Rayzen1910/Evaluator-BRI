@@ -7,7 +7,9 @@ import {
   abortableDelay,
   ALL_MODEL_OPTIONS,
   buildBoundedGuidesText,
+  buildGuideImageParts,
   cleanWhatsAppText,
+  classifyGuideAuditMode,
   clearGuidesFromStorage,
   DEFAULT_GEMINI_MODEL,
   detectScriptMismatch,
@@ -52,6 +54,17 @@ const EVALUATION_STAGES = [
   'Transkripsi audio 100%',
   'Cross-check skrip',
   'Re-verify audio',
+] as const;
+
+// Khusus visual_inspection: Stage 4/5/6 berwording visual (Stage 5 dilewati); Stage 1/2/3/7 sama persis.
+const VISUAL_EVALUATION_STAGES = [
+  EVALUATION_STAGES[0],
+  EVALUATION_STAGES[1],
+  EVALUATION_STAGES[2],
+  'Observasi fisik visual',
+  'Transkripsi audio dilewati',
+  'Cross-check skrip visual',
+  EVALUATION_STAGES[6],
 ] as const;
 
 const parseClockToSec = (time: string): number | null => {
@@ -145,6 +158,7 @@ interface VideoQueueItem {
   status: QueueItemStatus;
   statusDetail?: string;
   stage?: number;
+  auditMode?: string;
   progress: number;
   result?: EvaluationRecord;
   error?: string;
@@ -670,6 +684,10 @@ export default function App() {
 
     const snapshot = [...videoQueue];
     const combinedGuidesText = buildBoundedGuidesText(guides);
+    const hintAuditMode = classifyGuideAuditMode(
+      combinedGuidesText,
+      guides.some((g) => buildGuideImageParts([g]).length > 0)
+    );
     const localHistoryAdditions: EvaluationRecord[] = [];
 
     try {
@@ -699,6 +717,7 @@ export default function App() {
               isolateVoice && !item.alreadyFiltered ? 'Menyaring suara latar...' : 'Mengunggah Video...',
             progress: 0,
             stage: undefined,
+            auditMode: hintAuditMode,
             error: undefined,
           });
 
@@ -1013,6 +1032,7 @@ export default function App() {
   const activeQueueItem = videoQueue[activeVideoTabIndex] || null;
   const displayedRecord = standaloneResult || activeQueueItem?.result || null;
   const displayedAuditModeLabel = auditModeLabel(displayedRecord?.auditMode);
+  const isVisualInspection = displayedRecord?.auditMode === 'visual_inspection';
   const unverifiableNonVideoItems = (displayedRecord?.scriptChecklist || []).filter(
     (c) =>
       c?.evidenceType === 'NON_VIDEO' &&
@@ -1048,11 +1068,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedRecord?.id]);
 
-  const renderStageSteps = (stage?: number) => {
+  const renderStageSteps = (stage?: number, auditMode?: string) => {
     if (!stage) return null;
+    const stages = auditMode === 'visual_inspection' ? VISUAL_EVALUATION_STAGES : EVALUATION_STAGES;
     return (
       <ol aria-label="Progres 7 tahap evaluasi" className="flex flex-wrap gap-1 justify-center">
-        {EVALUATION_STAGES.map((label, i) => {
+        {stages.map((label, i) => {
           const n = i + 1;
           const isDone = n < stage;
           const isActive = n === stage;
@@ -1237,7 +1258,7 @@ export default function App() {
     );
   };
 
-  const renderAudioRecheckControls = () => (
+  const renderAudioRecheckControls = () => isVisualInspection ? null : (
     <div className="flex flex-col gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-md">
       <input
         ref={recheckVideoInputRef}
@@ -1343,6 +1364,7 @@ export default function App() {
                 </details>
               )}
             </div>
+            {!isVisualInspection && (
             <button
               type="button"
               disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
@@ -1359,6 +1381,7 @@ export default function App() {
               </span>
               <span>{recheckBusyKey === `row-${idx}` ? 'Mengecek…' : 'Cek Audio'}</span>
             </button>
+            )}
           </div>
           {recheckResult?.key === `row-${idx}` && renderRecheckResultPanel()}
         </div>
@@ -2375,7 +2398,7 @@ export default function App() {
                           style={{ width: `${Math.max(10, activeQueueItem?.progress ?? 10)}%` }}
                         />
                       </div>
-                      {renderStageSteps(activeQueueItem?.stage)}
+                      {renderStageSteps(activeQueueItem?.stage, activeQueueItem?.auditMode)}
                       <div className="flex justify-end pt-1">
                         <button
                           type="button"
@@ -2616,7 +2639,7 @@ export default function App() {
                                 </span>
                               </div>
                             )}
-                            {renderStageSteps(activeQueueItem.stage)}
+                            {renderStageSteps(activeQueueItem.stage, activeQueueItem.auditMode)}
                           </>
                         )}
                       </div>
@@ -2833,6 +2856,7 @@ export default function App() {
                                             Timestamp {f.time}
                                           </span>
                                           {renderConfidenceBadge(f.confidence)}
+                                          {!isVisualInspection && (
                                           <button
                                             type="button"
                                             disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
@@ -2857,6 +2881,7 @@ export default function App() {
                                                 : 'Cek Audio'}
                                             </span>
                                           </button>
+                                          )}
                                         </div>
                                         <div>
                                           <p className="font-label text-label-md text-error">Salah karena apa?</p>
@@ -2941,6 +2966,7 @@ export default function App() {
                                             Timestamp {f.time}
                                           </span>
                                           {renderConfidenceBadge(f.confidence)}
+                                          {!isVisualInspection && (
                                           <button
                                             type="button"
                                             disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
@@ -2965,6 +2991,7 @@ export default function App() {
                                                 : 'Cek Audio'}
                                             </span>
                                           </button>
+                                          )}
                                         </div>
                                         <div>
                                           <p className="font-label text-label-md text-error">Salah karena apa?</p>

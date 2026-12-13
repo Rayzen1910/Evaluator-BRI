@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.8';
+export const CURRENT_APP_VERSION = '1.8.9';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.8',
-    title: 'v1.8.8 (Terbaru) — Mode Inspeksi Visual Melewati Ekstraksi & Transkripsi Audio',
+    version: '1.8.9',
+    title: 'v1.8.9 (Terbaru) — Label Progres & Tombol Audio Khusus Inspeksi Visual',
     isLatest: true,
+    summary:
+      'Khusus mode visual_inspection, label progres Stage 4/5/6 kini memakai wording inspeksi visual (Stage 5 ditandai dilewati) dan tombol "Cek Audio" / "Transkrip Ulang (100% Audio)" pada hasil disembunyikan. Mode roleplay dan hybrid tidak berubah: label Stage 1–7 dan semua alat cek audio tetap aktif.',
+    highlights: [
+      'Stage 4/5/6 untuk visual_inspection: "Observasi fisik visual", "Transkripsi audio dilewati", "Cross-check skrip visual" — hanya bila auditMode === visual_inspection.',
+      'Tombol Cek Audio (kartu temuan & baris transkrip) dan Transkrip Ulang (100% Audio) disembunyikan pada hasil visual_inspection; tetap tampil untuk roleplay dan hybrid.',
+    ],
+  },
+  {
+    version: '1.8.8',
+    title: 'v1.8.8 — Mode Inspeksi Visual Melewati Ekstraksi & Transkripsi Audio',
     summary:
       'Khusus mode visual_inspection yang terdeteksi Stage 1, evaluasi tidak lagi mengekstrak/mengunggah audio WAV dan melewati pass transkripsi audio-only (Stage 5), sehingga penilaian murni dari bukti visual. Penalti kejelasan audio juga dikeluarkan dari skor akurasi AI pada mode ini.',
     highlights: [
