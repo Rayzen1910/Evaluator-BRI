@@ -1402,44 +1402,52 @@ async function generateDirectContent(params: {
   stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${visualText.length} karakter)...`);
 
   // Stage 5: audio-only 100% pada WAV murni (tanpa videoMetadata/frame); fallback ke video bila ekstraksi gagal.
-  stage(5, 'Transkripsi audio-only', 'Mendengarkan audio murni & mentranskripsikan verbatim...');
-  onProgress?.(72);
-  const audioText = (
-    await callDirectGemini({
-      apiKey,
-      modelPresetId,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              fileData: {
-                fileUri: audioFileUri || fileUri,
-                mimeType: audioMimeType || (audioFileUri ? 'audio/wav' : mimeType),
+  // Dilewati hanya untuk visual_inspection (deteksi Stage 1); roleplay/hybrid tetap menjalankan Stage 5.
+  let audioText = '';
+  if (params.auditMode === 'visual_inspection') {
+    stage(5, 'Transkripsi audio-only', 'Transkripsi audio dilewati untuk mode visual_inspection...');
+    onProgress?.(72);
+    audioText = '(Stage 5 dilewati untuk auditMode visual_inspection; tidak ada transkripsi audio.)';
+  } else {
+    stage(5, 'Transkripsi audio-only', 'Mendengarkan audio murni & mentranskripsikan verbatim...');
+    onProgress?.(72);
+    audioText = (
+      await callDirectGemini({
+        apiKey,
+        modelPresetId,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                fileData: {
+                  fileUri: audioFileUri || fileUri,
+                  mimeType: audioMimeType || (audioFileUri ? 'audio/wav' : mimeType),
+                },
               },
-            },
-            {
-              text: buildAudioTranscriptPrompt(guidesText, {
-                isolateVoice,
-                durationSeconds,
-                auditMode: params.auditMode,
-                scriptKeywords: extractScriptKeywords(guidesText),
-              }),
-            },
-          ],
-        },
-      ],
-      thinkingLevel: passThinkingLevel,
-      temperature: 0.1,
-      signal,
-    })
-  ).trim();
-  if (!audioText) {
-    throw new AnalyzeHttpError(
-      'empty_response: Transkripsi audio-only (Stage 5) tidak menghasilkan teks.',
-      502,
-      'empty_response'
-    );
+              {
+                text: buildAudioTranscriptPrompt(guidesText, {
+                  isolateVoice,
+                  durationSeconds,
+                  auditMode: params.auditMode,
+                  scriptKeywords: extractScriptKeywords(guidesText),
+                }),
+              },
+            ],
+          },
+        ],
+        thinkingLevel: passThinkingLevel,
+        temperature: 0.1,
+        signal,
+      })
+    ).trim();
+    if (!audioText) {
+      throw new AnalyzeHttpError(
+        'empty_response: Transkripsi audio-only (Stage 5) tidak menghasilkan teks.',
+        502,
+        'empty_response'
+      );
+    }
   }
 
   // Stage 6: cross-check teks — visual + audio vs skrip (system instruction + schema JSON).
@@ -1704,31 +1712,36 @@ async function evaluateVideoDirect(params: {
     });
 
     // Stage 2b: ekstrak WAV 16kHz murni lalu unggah (audioFileUri); gagal ekstrak -> audio dari video.
+    // Dilewati hanya bila Stage 1 mendeteksi visual_inspection; roleplay/hybrid tetap mengekstrak WAV.
     let readyAudioFile = readyFile;
-    try {
-      stage(2, 'Mengunggah video & audio', 'Mengekstrak audio WAV 16 kHz dari video...');
-      const wavBlob = await extractAudioBlobFromVideo(file);
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      stage(2, 'Mengunggah video & audio', 'Mengunggah Audio...');
-      const initialAudio = await uploadDirectWithApiKey({
-        file: toWavFile(wavBlob, file.name),
-        apiKey,
-        onProgress: (pct) => onProgress(Math.round(29 + pct * 0.35)),
-        onStatus: (s) => onStatus(s.replace(/Video/g, 'Audio')),
-        signal,
-      });
-      uploadedAudioFileName = initialAudio.name;
-      readyAudioFile = await waitDirectFileReady({
-        initialFile: initialAudio,
-        apiKey,
-        onProgress: (pct) => onProgress(Math.round(43 + Math.max(0, pct - 42) * 0.25)),
-        onStatus: (s) => onStatus(s.replace(/Video/g, 'Audio')),
-        signal,
-      });
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') throw err;
-      onStatus('Audio murni gagal diekstrak; memakai audio dari video...');
-      readyAudioFile = readyFile;
+    if (auditMode === 'visual_inspection') {
+      stage(2, 'Mengunggah video & audio', 'Ekstraksi audio WAV dilewati untuk mode visual_inspection...');
+    } else {
+      try {
+        stage(2, 'Mengunggah video & audio', 'Mengekstrak audio WAV 16 kHz dari video...');
+        const wavBlob = await extractAudioBlobFromVideo(file);
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        stage(2, 'Mengunggah video & audio', 'Mengunggah Audio...');
+        const initialAudio = await uploadDirectWithApiKey({
+          file: toWavFile(wavBlob, file.name),
+          apiKey,
+          onProgress: (pct) => onProgress(Math.round(29 + pct * 0.35)),
+          onStatus: (s) => onStatus(s.replace(/Video/g, 'Audio')),
+          signal,
+        });
+        uploadedAudioFileName = initialAudio.name;
+        readyAudioFile = await waitDirectFileReady({
+          initialFile: initialAudio,
+          apiKey,
+          onProgress: (pct) => onProgress(Math.round(43 + Math.max(0, pct - 42) * 0.25)),
+          onStatus: (s) => onStatus(s.replace(/Video/g, 'Audio')),
+          signal,
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        onStatus('Audio murni gagal diekstrak; memakai audio dari video...');
+        readyAudioFile = readyFile;
+      }
     }
     onProgress(54);
 

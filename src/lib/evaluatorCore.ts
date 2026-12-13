@@ -1180,6 +1180,8 @@ export function postValidateEvaluationResult(
     out.auditMode === 'visual_inspection' || out.auditMode === 'hybrid' || out.auditMode === 'roleplay'
       ? out.auditMode
       : 'roleplay';
+  // Hanya visual_inspection yang mengabaikan kejelasan audio; roleplay/hybrid tetap kena penalti audio.
+  const isVisualInspection = out.auditMode === 'visual_inspection';
   type ChecklistItem = NonNullable<GeminiEvalJson['scriptChecklist']>[number];
   const isUnverifiableNonVideo = (c: ChecklistItem | null | undefined): boolean => {
     if (!c || c.evidenceType !== 'NON_VIDEO' || c.met !== false) return false;
@@ -1230,6 +1232,7 @@ export function postValidateEvaluationResult(
 
   // Confidence: verified hanya bila eksplisit valid DAN bukti tidak ditandai tidak jelas; selain itu uncertain (jujur).
   const transcriptUnclearAt = (t: string) => {
+    if (isVisualInspection) return false;
     const sec = parseTimestampSec(t);
     if (sec === null || !Array.isArray(out.transcript)) return false;
     return out.transcript.some(
@@ -1361,9 +1364,11 @@ export function postValidateEvaluationResult(
   }
 
   // Skor akurasi AI jujur (deterministik): penalti audio/visual tidak jelas, finding uncertain, mismatch Stage 7, koreksi.
-  const unclearAudioCount = (Array.isArray(out.transcript) ? out.transcript : []).filter((r) =>
-    UNCLEAR_EVIDENCE_REGEX.test(String(r?.text || ''))
-  ).length;
+  const unclearAudioCount = isVisualInspection
+    ? 0
+    : (Array.isArray(out.transcript) ? out.transcript : []).filter((r) =>
+        UNCLEAR_EVIDENCE_REGEX.test(String(r?.text || ''))
+      ).length;
   const unclearVisualCount = (Array.isArray(out.scriptChecklist) ? out.scriptChecklist : []).filter(
     (c) => !isUnverifiableNonVideo(c) && UNCLEAR_EVIDENCE_REGEX.test(String(c?.evidence || ''))
   ).length;
@@ -1402,7 +1407,7 @@ export function postValidateEvaluationResult(
   out.aiAccuracyReason =
     penaltyParts.length > 0
       ? `Skor diturunkan karena ${[...penaltyParts, ...(nonVideoNote ? [nonVideoNote] : [])].join(', ')}.`
-      : `Audio dan visual jelas, semua temuan terverifikasi, tidak ada koreksi timestamp/SLA maupun mismatch re-verify${nonVideoNote ? `, dan ${nonVideoNote}` : ''}.`;
+      : `${isVisualInspection ? 'Visual jelas' : 'Audio dan visual jelas'}, semua temuan terverifikasi, tidak ada koreksi timestamp/SLA maupun mismatch re-verify${nonVideoNote ? `, dan ${nonVideoNote}` : ''}.`;
 
   return out;
 }

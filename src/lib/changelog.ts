@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.7';
+export const CURRENT_APP_VERSION = '1.8.8';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.7',
-    title: 'v1.8.7 (Terbaru) — Baris Transkrip yang Direvisi dari Audio Kini Ditandai',
+    version: '1.8.8',
+    title: 'v1.8.8 (Terbaru) — Mode Inspeksi Visual Melewati Ekstraksi & Transkripsi Audio',
     isLatest: true,
+    summary:
+      'Khusus mode visual_inspection yang terdeteksi Stage 1, evaluasi tidak lagi mengekstrak/mengunggah audio WAV dan melewati pass transkripsi audio-only (Stage 5), sehingga penilaian murni dari bukti visual. Penalti kejelasan audio juga dikeluarkan dari skor akurasi AI pada mode ini.',
+    highlights: [
+      'Stage 2: ekstraksi & unggah WAV 16 kHz dilewati; Stage 5: transkripsi audio-only dilewati dengan status "dilewati" pada progress — hanya untuk auditMode visual_inspection.',
+      'aiAccuracyScore/aiAccuracyReason untuk visual_inspection tidak lagi dikurangi segmen audio tidak jelas; penalti bukti visual tidak jelas tetap berlaku.',
+      'Mode roleplay dan hybrid tidak berubah: ekstraksi WAV, Stage 5, dan penalti audio tetap berjalan seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '1.8.7',
+    title: 'v1.8.7 — Baris Transkrip yang Direvisi dari Audio Kini Ditandai',
     summary:
       'Setelah Transkrip Ulang penuh atau "Cek Audio" satu baris diterapkan, banner hijau kini menyebutkan persis timestamp yang berubah (mis. "2 bagian direvisi: [00:10], [00:43]") atau "Tidak ada perubahan teks" bila hasilnya sama. Baris yang berubah diberi label "Direvisi Audio" dan teks sebelumnya dapat dilihat lewat baris "Sebelumnya: ...".',
     highlights: [
