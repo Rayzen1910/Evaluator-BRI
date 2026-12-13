@@ -1294,6 +1294,7 @@ async function extractAudioWav16kMono(file: File, signal?: AbortSignal): Promise
   }
 }
 
+// shortcut: single WAV upload, no chunking — upgrade if videos exceed Groq's 25 MB limit.
 async function transcribeVideoWithGroq(
   file: File,
   groqApiKey: string,
