@@ -3476,6 +3476,33 @@ export default function App() {
                     {groqKeyFeedback.text}
                   </div>
                 )}
+                <details className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
+                  <summary className="cursor-pointer font-label text-label-sm text-on-surface select-none">
+                    Cara mendapatkan Groq API Key gratis (3 langkah)
+                  </summary>
+                  <ol className="mt-2 list-decimal pl-5 flex flex-col gap-1">
+                    <li>
+                      Buka{' '}
+                      <a
+                        href="https://console.groq.com/keys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary font-medium underline"
+                      >
+                        console.groq.com/keys
+                      </a>{' '}
+                      (login Google, gratis tanpa kartu kredit).
+                    </li>
+                    <li>
+                      Klik <strong>Create API Key</strong> &amp; salin kode berawalan{' '}
+                      <code>gsk_</code>.
+                    </li>
+                    <li>
+                      Tempel di kolom atas agar transkrip otomatis memakai{' '}
+                      <strong>Whisper Large v3</strong>.
+                    </li>
+                  </ol>
+                </details>
               </div>
 
               <div className="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">
