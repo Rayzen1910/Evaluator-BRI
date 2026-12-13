@@ -8,6 +8,7 @@ import {
 import {
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
+  PASS2_RESPONSE_SCHEMA,
   buildPass1ObservePrompt,
   buildPass2AuditPrompt,
 } from "./evaluatorCore";
@@ -158,6 +159,18 @@ function isThinkingLevelUnsupported(err: unknown): boolean {
   if (status !== 400 && status !== 404) return false;
   const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
   return !msg || msg.includes("thinking") || msg.includes("invalid argument");
+}
+
+function isResponseJsonSchemaUnsupported(err: unknown): boolean {
+  const status = getHttpStatusFromError(err);
+  if (status !== 400 && status !== 404) return false;
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  return (
+    msg.includes("responsejsonschema") ||
+    msg.includes("response_json_schema") ||
+    msg.includes("schema") ||
+    msg.includes("invalid argument")
+  );
 }
 
 function isMediaResolutionUnsupported(err: unknown): boolean {
@@ -599,12 +612,14 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           systemInstruction?: string;
           mediaResolution?: MediaResolution;
           responseMimeType?: string;
+          responseJsonSchema?: unknown;
           temperature: number;
           onDelta?: (text: string) => void;
         }): Promise<string> => {
           const buildConfig = (
             mediaResolution: MediaResolution | undefined,
-            thinkingLevel: ThinkingLevel | undefined
+            thinkingLevel: ThinkingLevel | undefined,
+            responseJsonSchema: unknown
           ) => {
             const config: Record<string, unknown> = {
               temperature: options.temperature,
@@ -615,6 +630,9 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             }
             if (options.responseMimeType) {
               config.responseMimeType = options.responseMimeType;
+            }
+            if (responseJsonSchema) {
+              config.responseJsonSchema = responseJsonSchema;
             }
             if (mediaResolution) {
               config.mediaResolution = mediaResolution;
@@ -627,25 +645,32 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
 
           const startStream = (
             mediaResolution: MediaResolution | undefined,
-            thinkingLevel: ThinkingLevel | undefined
+            thinkingLevel: ThinkingLevel | undefined,
+            responseJsonSchema: unknown
           ) =>
             ai.models.generateContentStream({
               model: modelSpec.apiModel,
               contents: options.contents,
-              config: buildConfig(mediaResolution, thinkingLevel),
+              config: buildConfig(mediaResolution, thinkingLevel, responseJsonSchema),
             });
 
           let streamResp;
           {
-            // Fallback aman bertahap: mediaResolution HIGH -> MEDIUM -> LOW dan thinking HIGH -> MEDIUM -> (tanpa thinking).
+            // Fallback aman bertahap: mediaResolution HIGH -> MEDIUM -> LOW, thinking HIGH -> MEDIUM -> (tanpa thinking),
+            // dan responseJsonSchema dibuang bila ditolak model (prompt JSON tetap berlaku).
             let curMedia = options.mediaResolution;
             let curThinking = requestedThinking;
+            let curSchema = options.responseJsonSchema;
             for (let attempt = 0; ; attempt++) {
               try {
-                streamResp = await startStream(curMedia, curThinking);
+                streamResp = await startStream(curMedia, curThinking, curSchema);
                 break;
               } catch (err) {
                 let degraded = false;
+                if (curSchema && isResponseJsonSchemaUnsupported(err)) {
+                  curSchema = undefined;
+                  degraded = true;
+                }
                 if (curMedia && isMediaResolutionUnsupported(err)) {
                   if (curMedia === MediaResolution.MEDIA_RESOLUTION_HIGH) {
                     curMedia = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
@@ -717,6 +742,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           contents: [{ role: "user", parts: [{ text: pass2Prompt }] }],
           systemInstruction,
           responseMimeType: "application/json",
+          responseJsonSchema: PASS2_RESPONSE_SCHEMA,
           temperature: 0.1,
           onDelta: (text) => {
             const now = Date.now();

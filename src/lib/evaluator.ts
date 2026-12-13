@@ -13,8 +13,11 @@ import {
   StoredGuidesPayload,
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
+  PASS2_RESPONSE_SCHEMA,
   buildPass1ObservePrompt,
   buildPass2AuditPrompt,
+  postValidateEvaluationResult,
+  tryParseEvalJson,
 } from './evaluatorCore';
 
 export * from './evaluatorCore';
@@ -612,6 +615,21 @@ async function waitForGeminiFileReady(params: {
   return current;
 }
 
+/**
+ * Terapkan postValidateEvaluationResult pada rawText JSON (mode server maupun
+ * direct) lalu serialisasi ulang. Bila teks bukan JSON valid, kembalikan apa
+ * adanya agar jalur fallback parser lama tetap bekerja.
+ */
+function postValidateRawText(rawText: string, durationSeconds?: number | null): string {
+  const parsed = tryParseEvalJson(rawText);
+  if (!parsed) return rawText;
+  try {
+    return JSON.stringify(postValidateEvaluationResult(parsed, durationSeconds ?? undefined));
+  } catch {
+    return rawText;
+  }
+}
+
 async function streamModelAnalysis(params: {
   fileUri: string;
   mimeType: string;
@@ -666,7 +684,7 @@ async function streamModelAnalysis(params: {
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('text/event-stream') || !res.body) {
     const json = (await res.json().catch(() => ({}))) as { rawText?: string; error?: string };
-    if (json.rawText) return json.rawText;
+    if (json.rawText) return postValidateRawText(json.rawText, durationSeconds);
     throw new AnalyzeHttpError(json.error || 'Respons server tidak valid.', res.status);
   }
 
@@ -736,7 +754,7 @@ async function streamModelAnalysis(params: {
     );
   }
 
-  return resultText;
+  return postValidateRawText(resultText, durationSeconds);
 }
 
 const DIRECT_MODEL_MAP: Record<
@@ -938,17 +956,22 @@ async function generateDirectContent(params: {
     systemInstruction?: string;
     mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
     responseMimeType?: string;
+    responseJsonSchema?: unknown;
     temperature: number;
   }): Promise<string> => {
     const buildBody = (
       mediaResolution: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
-      thinking: 'HIGH' | 'MEDIUM' | 'LOW' | undefined
+      thinking: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
+      responseJsonSchema: unknown
     ) => {
       const generationConfig: Record<string, unknown> = {
         temperature: options.temperature,
       };
       if (options.responseMimeType) {
         generationConfig.responseMimeType = options.responseMimeType;
+      }
+      if (responseJsonSchema) {
+        generationConfig.responseJsonSchema = responseJsonSchema;
       }
       if (mediaResolution) {
         generationConfig.mediaResolution = `MEDIA_RESOLUTION_${mediaResolution}`;
@@ -1010,18 +1033,30 @@ async function generateDirectContent(params: {
       return rawText;
     };
 
-    // Fallback aman bertahap: mediaResolution HIGH -> MEDIUM -> LOW dan thinking HIGH -> MEDIUM -> (tanpa thinking).
+    // Fallback aman bertahap: buang responseJsonSchema bila ditolak, mediaResolution HIGH -> MEDIUM -> LOW,
+    // dan thinking HIGH -> MEDIUM -> (tanpa thinking).
     let curMedia = options.mediaResolution;
     let curThinking = thinkingLevel;
+    let curSchema = options.responseJsonSchema;
     for (let attempt = 0; ; attempt++) {
       try {
-        return await request(buildBody(curMedia, curThinking));
+        return await request(buildBody(curMedia, curThinking, curSchema));
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
         const status = getAnalyzeErrorStatus(err);
         if (status !== 400 && status !== 404) throw err;
         const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
         let degraded = false;
+        const schemaIssue =
+          Boolean(curSchema) &&
+          (msg.includes('responsejsonschema') ||
+            msg.includes('response_json_schema') ||
+            msg.includes('schema') ||
+            msg.includes('invalid argument'));
+        if (schemaIssue) {
+          curSchema = undefined;
+          degraded = true;
+        }
         const mediaIssue =
           Boolean(curMedia) && (msg.includes('media') || msg.includes('resolution'));
         if (mediaIssue) {
@@ -1097,12 +1132,13 @@ async function generateDirectContent(params: {
       ],
       systemInstruction: systemText,
       responseMimeType: 'application/json',
+      responseJsonSchema: PASS2_RESPONSE_SCHEMA,
       temperature: 0.1,
     })
   ).trim();
 
   onProgress?.(98);
-  return rawText;
+  return postValidateRawText(rawText, durationSeconds);
 }
 
 async function evaluateVideoDirect(params: {

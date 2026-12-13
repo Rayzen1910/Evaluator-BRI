@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.0';
+export const CURRENT_APP_VERSION = '1.7.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.0',
-    title: 'v1.7.0 (Terbaru) — Two-Pass: Observasi Video Murni + Audit Skrip',
+    version: '1.7.1',
+    title: 'v1.7.1 (Terbaru) — Reasoning-First Schema & Validasi Otomatis Pass 2',
     isLatest: true,
+    summary:
+      'Tahap 2 kini memakai responseJsonSchema reasoning-first (scriptChecklist wajib pertama sebelum kesimpulan) dan post-validasi TypeScript deterministik untuk menyelaraskan findings, ringkasan WhatsApp, dan status SLA dengan durasi video.',
+    highlights: [
+      'scriptChecklist (point/met/timestamp/evidence) menjadi field pertama JSON Pass 2 agar seluruh poin skrip diaudit sebelum temuan dan kesimpulan ditulis',
+      'Temuan substantif tidak lagi bisa hilang menjadi ringkasan "Tidak ada revisi..." kosong; catatan artikulasi/audio kurang jelas dibuang dari whatsappLines',
+      'slaStatus diperiksa terhadap durasi video sumber sehingga total durasi dan LULUS/MELEBIHI SLA tetap akurat',
+      'Alur dua tahap, fallback 1 Auto + 4 model, retry/backoff 5s/10s/20s, dan tampilan hasil tetap sama',
+    ],
+  },
+  {
+    version: '1.7.0',
+    title: 'v1.7.0 — Two-Pass: Observasi Video Murni + Audit Skrip',
     summary:
       'Evaluasi kini berjalan dua tahap: Tahap 1 mendengarkan video tanpa skrip untuk menyusun transkrip verbatim dan observasi visual, lalu Tahap 2 mengaudit kesesuaian skrip secara teks untuk menghasilkan JSON final.',
     highlights: [

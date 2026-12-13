@@ -40,7 +40,7 @@ URUTAN AUDIT WAJIB DUA LANGKAH (MUTLAK — JANGAN DIBALIK):
 LANGKAH 1 — EKSTRAKSI SKRIP PENUH (WAJIB SELESAI SEBELUM MENONTON/MENILAI VIDEO):
    - Baca SETIAP file panduan yang diunggah dari awal sampai akhir: seluruh baris sheet (termasuk baris tengah dan baris paling bawah) serta seluruh halaman PDF (termasuk halaman-halaman terakhir). DILARANG berhenti di baris/halaman awal, melompati bagian tengah, atau melewatkan bagian akhir file.
    - Tentukan peran/skenario yang paling cocok (Satpam/GM, Teller, Customer Service, atau Universal Banker) beserta nama file dan sheet/halaman persisnya.
-   - Susun checklist internal berisi SELURUH poin skrip: setiap langkah wajib, setiap detail wajib (mis. nama nasabah, KTP/IKD, info antrean/produk, SLA, gestur), dan setiap larangan. DILARANG menghilangkan satu pun item, sekecil apa pun; checklist ini dipakai sebagai acuan audit dan TIDAK perlu ditambahkan sebagai field JSON baru.
+   - Susun checklist internal berisi SELURUH poin skrip: setiap langkah wajib, setiap detail wajib (mis. nama nasabah, KTP/IKD, info antrean/produk, SLA, gestur), dan setiap larangan. DILARANG menghilangkan satu pun item, sekecil apa pun; checklist ini WAJIB ditulis sebagai field JSON PERTAMA "scriptChecklist" sebelum kesimpulan apa pun.
 LANGKAH 2 — CROSS-CHECK VIDEO TITIK PER TITIK (BARU BOLEH DIMULAI SETELAH LANGKAH 1 TUNTAS):
    - Audit audio "transcript" [MM:SS] dan visual video terhadap SETIAP poin checklist hasil Langkah 1, dari 00:00 hingga akhir video, satu per satu.
    - Tetap terapkan penilaian substantif/anti-nitpicking (poin 2): poin skrip yang terpenuhi dengan diksi/urutan berbeda tetap dianggap SESUAI.
@@ -89,6 +89,9 @@ ATURAN WAJIB EVALUASI:
 3. Format Output WAJIB JSON VALID (tanpa teks di luar JSON):
 Kembalikan SATU objek JSON dengan struktur persis berikut:
 {
+  "scriptChecklist": [
+    { "point": "Poin wajib skrip", "met": true, "timestamp": "MM:SS", "evidence": "Bukti singkat dari observasi/transkrip" }
+  ],
   "isMismatch": false,
   "mismatchReason": "",
   "role": "Satpam/GM | Teller | Customer Service | Universal Banker",
@@ -202,7 +205,7 @@ export function buildPass2AuditPrompt(
       ? `\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Jaga seluruh dialog penting pada "transcript" tetap utuh dari awal sampai akhir; ringkas hanya catatan gestur agar JSON selesai dan tidak terpotong.]`
       : '';
   const compactNote = compact
-    ? `\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin, "findings" to the point, dan "fullReport" maksimal 3 paragraf agar JSON tidak terpotong.]`
+    ? `\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin, "findings" to the point, dan "fullReport" maksimal 3 paragraf agar JSON tidak terpotong; "scriptChecklist" tetap wajib lengkap untuk seluruh poin skrip.]`
     : '';
 
   return `TAHAP 2 DARI 2 — AUDIT KESESUAIAN SKRIP (TEKS SAJA, TANPA VIDEO).
@@ -215,9 +218,13 @@ ATURAN WAJIB TAHAP 2:
 - Terapkan penilaian substantif/anti-nitpicking sesuai aturan: toleransi diksi/sinonim/urutan selama poin wajib tersampaikan, dan toleransi audio kurang jelas/aksen daerah.
 - Jika video/roleplay tidak cocok dengan panduan yang diunggah, set "isMismatch": true dan isi "mismatchReason".
 - JANGAN mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." bila masih ada nama/nominal/langkah wajib yang terlewat atau salah.
+- REASONING-FIRST: Field PERTAMA "scriptChecklist" WAJIB diisi lebih dulu dengan mengaudit SETIAP poin wajib skrip satu per satu — { "point": poin skrip, "met": true/false, "timestamp": "MM:SS bukti terpenuhi (atau \"\" bila tidak terpenuhi)", "evidence": "kutipan/bukti observasi" } — SEBELUM menulis "transcript", "findings", "slaStatus", "whatsappLines", dan "fullReport". Turunkan "findings" dari poin yang "met": false; poin yang "met": true tidak boleh menjadi temuan.
 
 FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field persis berikut:
 {
+  "scriptChecklist": [
+    { "point": "Poin wajib skrip", "met": true, "timestamp": "MM:SS", "evidence": "Bukti singkat dari observasi/transkrip" }
+  ],
   "isMismatch": false,
   "mismatchReason": "",
   "role": "Satpam/GM | Teller | Customer Service | Universal Banker",
@@ -504,6 +511,7 @@ export function cleanWhatsAppText(lines: string[]): string {
 }
 
 export interface GeminiEvalJson {
+  scriptChecklist?: Array<{ point?: string; met?: boolean; timestamp?: string; evidence?: string }>;
   isMismatch?: boolean;
   mismatchReason?: string;
   role?: string;
@@ -516,7 +524,276 @@ export interface GeminiEvalJson {
   fullReport?: string;
 }
 
-function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
+/**
+ * Reasoning-first JSON Schema untuk Pass 2: "scriptChecklist" WAJIB menjadi
+ * properti pertama (juga ditegaskan via propertyOrdering) agar model mengaudit
+ * setiap poin skrip sebelum menulis transkrip, temuan, SLA, WhatsApp, dan laporan.
+ */
+export const PASS2_RESPONSE_SCHEMA = {
+  type: 'object',
+  propertyOrdering: [
+    'scriptChecklist',
+    'isMismatch',
+    'mismatchReason',
+    'role',
+    'guideFile',
+    'transcript',
+    'findings',
+    'slaStatus',
+    'technicalStatus',
+    'whatsappLines',
+    'fullReport',
+  ],
+  required: [
+    'scriptChecklist',
+    'isMismatch',
+    'mismatchReason',
+    'role',
+    'guideFile',
+    'transcript',
+    'findings',
+    'slaStatus',
+    'technicalStatus',
+    'whatsappLines',
+    'fullReport',
+  ],
+  additionalProperties: false,
+  properties: {
+    scriptChecklist: {
+      type: 'array',
+      description:
+        'WAJIB diisi PERTAMA sebelum field lain: audit SETIAP poin wajib skrip satu per satu berdasarkan observasi Tahap 1.',
+      items: {
+        type: 'object',
+        propertyOrdering: ['point', 'met', 'timestamp', 'evidence'],
+        required: ['point', 'met', 'timestamp', 'evidence'],
+        additionalProperties: false,
+        properties: {
+          point: { type: 'string', description: 'Poin wajib skrip yang diaudit' },
+          met: { type: 'boolean', description: 'true bila poin terpenuhi di video, false bila terlewat/salah' },
+          timestamp: { type: 'string', description: 'Timestamp bukti MM:SS bila terpenuhi, string kosong bila tidak' },
+          evidence: { type: 'string', description: 'Kutipan/bukti singkat dari observasi atau transkrip' },
+        },
+      },
+    },
+    isMismatch: { type: 'boolean' },
+    mismatchReason: { type: 'string' },
+    role: { type: 'string', description: 'Satpam/GM | Teller | Customer Service | Universal Banker' },
+    guideFile: { type: 'string', description: 'Nama file & sheet/halaman panduan acuan' },
+    transcript: {
+      type: 'array',
+      items: {
+        type: 'object',
+        propertyOrdering: ['time', 'role', 'text'],
+        required: ['time', 'role', 'text'],
+        additionalProperties: false,
+        properties: {
+          time: { type: 'string' },
+          role: { type: 'string' },
+          text: { type: 'string' },
+        },
+      },
+    },
+    findings: {
+      type: 'array',
+      description: 'Hanya poin scriptChecklist dengan met=false (atau kegagalan teknis nyata), ber-timestamp.',
+      items: {
+        type: 'object',
+        propertyOrdering: ['time', 'wrong', 'shouldBe'],
+        required: ['time', 'wrong', 'shouldBe'],
+        additionalProperties: false,
+        properties: {
+          time: { type: 'string' },
+          wrong: { type: 'string' },
+          shouldBe: { type: 'string' },
+        },
+      },
+    },
+    slaStatus: {
+      type: 'string',
+      description: 'LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)',
+    },
+    technicalStatus: { type: 'string' },
+    whatsappLines: {
+      type: 'array',
+      description:
+        'Baris pertama nama peserta/cabang/unit kerja; baris berikutnya mencerminkan findings. DILARANG memuat catatan artikulasi/audio kurang jelas.',
+      items: { type: 'string' },
+    },
+    fullReport: { type: 'string' },
+  },
+} as const;
+
+const NO_REVISION_LINE = 'Tidak ada revisi, sudah sesuai semua kriteria.';
+const ARTICULATION_NOTE_REGEX =
+  /artikulasi|pelafalan|pengucapan|articulation|pronunciation|aksen|logat|audio[^.\n]{0,30}kurang jelas|suara[^.\n]{0,30}kurang jelas|tidak terdengar jelas|kurang jelas (?:didengar|terdengar)|unclear audio|poor audio/i;
+
+function isArticulationNote(text: string): boolean {
+  return ARTICULATION_NOTE_REGEX.test(text || '');
+}
+
+function parseDurationToken(token: string): number | null {
+  const parts = String(token).split(':').map((p) => Number(p.trim()));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return null;
+}
+
+/**
+ * Perbaiki token durasi/verdict pada slaStatus yang mustahil terhadap durasi
+ * video sumber: total tidak boleh meleset dari durasi asli, durasi inti tidak
+ * boleh melebihi total video, dan LULUS/MELEBIHI harus sesuai batas maksimal.
+ * Token yang sudah benar tidak disentuh (format asli dipertahankan).
+ */
+function sanitizeSlaStatus(slaStatus: string, sourceVideoDuration: number): string {
+  const trueSec = Math.round(sourceVideoDuration);
+  const tokens = [...slaStatus.matchAll(/\d{1,3}:\d{2}(?::\d{2})?/g)];
+  if (tokens.length === 0) {
+    return /LULUS SLA|MELEBIHI SLA/i.test(slaStatus)
+      ? `${slaStatus.trim()} (total ${formatDuration(trueSec)})`
+      : slaStatus;
+  }
+  const secs = tokens.map((t) => parseDurationToken(t[0]));
+  const tokenStart = (i: number) => tokens[i].index ?? 0;
+  const textBefore = (i: number) => {
+    const from = i === 0 ? 0 : tokenStart(i - 1) + tokens[i - 1][0].length;
+    return slaStatus.slice(from, tokenStart(i));
+  };
+
+  let limitIdx = -1;
+  for (let i = 0; i < tokens.length; i++) {
+    if (/batas maksimal|maks(?:imum)?/i.test(textBefore(i))) limitIdx = i;
+  }
+  if (limitIdx === -1) {
+    for (let i = 1; i < tokens.length; i++) {
+      if (textBefore(i).includes('/')) limitIdx = i;
+    }
+  }
+  const durIdxs = tokens.map((_, i) => i).filter((i) => i !== limitIdx && secs[i] !== null);
+  let totalIdx = -1;
+  for (const i of durIdxs) {
+    if (/\btotal\b/i.test(textBefore(i))) totalIdx = i;
+  }
+  const coreIdx = durIdxs.find((i) => i !== totalIdx) ?? -1;
+
+  const totalMismatch = totalIdx !== -1 && Math.abs((secs[totalIdx] as number) - trueSec) > 1;
+  const coreMismatch = coreIdx !== -1 && (secs[coreIdx] as number) > trueSec + 1;
+
+  let expectedVerdict: string | null = null;
+  if (limitIdx !== -1 && secs[limitIdx] !== null && coreIdx !== -1) {
+    const comparand = coreMismatch ? trueSec : (secs[coreIdx] as number);
+    expectedVerdict = comparand <= (secs[limitIdx] as number) ? 'LULUS SLA' : 'MELEBIHI SLA';
+  }
+  const verdictMatch = slaStatus.match(/MELEBIHI SLA|LULUS SLA/i);
+  const verdictMismatch =
+    expectedVerdict !== null &&
+    (!verdictMatch || verdictMatch[0].toUpperCase() !== expectedVerdict);
+
+  if (!totalMismatch && !coreMismatch && !verdictMismatch) return slaStatus;
+
+  // Ganti token dari belakang agar indeks token sebelumnya tetap valid.
+  const replacements: Array<{ index: number; text: string }> = [];
+  if (totalMismatch) replacements.push({ index: totalIdx, text: formatDuration(trueSec) });
+  if (coreMismatch) replacements.push({ index: coreIdx, text: formatDuration(trueSec) });
+  replacements.sort((a, b) => tokenStart(b.index) - tokenStart(a.index));
+  let result = slaStatus;
+  for (const r of replacements) {
+    const start = tokenStart(r.index);
+    result = result.slice(0, start) + r.text + result.slice(start + tokens[r.index][0].length);
+  }
+  if (expectedVerdict) {
+    result = verdictMatch
+      ? result.replace(/MELEBIHI SLA|LULUS SLA/i, expectedVerdict)
+      : `${expectedVerdict} ${result.trim()}`;
+  }
+  return result;
+}
+
+/**
+ * Post-validasi deterministik hasil Pass 2:
+ * - Temuan substantif tidak boleh hilang menjadi ringkasan "Tidak ada revisi..."
+ *   kosong; baris WhatsApp yang hilang dibangun ulang dari findings (atau dari
+ *   poin scriptChecklist yang met=false bila findings kosong).
+ * - Catatan artikulasi/audio kurang jelas dibuang dari whatsappLines.
+ * - slaStatus diselaraskan dengan durasi video sumber bila tersedia.
+ * Mengembalikan salinan yang sudah diperbaiki; objek mismatch dibiarkan apa adanya.
+ */
+export function postValidateEvaluationResult(
+  parsed: GeminiEvalJson,
+  sourceVideoDuration?: number | null
+): GeminiEvalJson {
+  if (!parsed || typeof parsed !== 'object') return parsed;
+  const out: GeminiEvalJson = { ...parsed };
+  if (out.isMismatch) return out;
+
+  const findings = Array.isArray(out.findings) ? out.findings : [];
+  const substantiveFindings = findings.filter((f) => {
+    if (!f) return false;
+    const wrong = String(f.wrong || '').trim();
+    const shouldBe = String(f.shouldBe || '').trim();
+    if (!wrong && !shouldBe) return false;
+    return !isArticulationNote(wrong || shouldBe);
+  });
+
+  const rawLines = Array.isArray(out.whatsappLines)
+    ? out.whatsappLines.map((l) => String(l).trim()).filter(Boolean)
+    : [];
+  const isTimestampedLine = (l: string) => /^\[?\d{1,3}:\d{2}(?::\d{2})?\]?\b/.test(l);
+  const isNoRevisionLine = (l: string) => /^tidak ada revisi/i.test(l);
+
+  const cleanedLines = rawLines.filter((l) => !isArticulationNote(l));
+  const header =
+    cleanedLines.length > 0 && !isTimestampedLine(cleanedLines[0]) && !isNoRevisionLine(cleanedLines[0])
+      ? cleanedLines[0]
+      : undefined;
+  let body = (header ? cleanedLines.slice(1) : cleanedLines).filter((l) => !isNoRevisionLine(l));
+
+  const unmetChecklist = (Array.isArray(out.scriptChecklist) ? out.scriptChecklist : []).filter(
+    (c) =>
+      c &&
+      c.met === false &&
+      String(c.point || '').trim() &&
+      !isArticulationNote(`${c.point || ''} ${c.evidence || ''}`)
+  );
+  const cleanTime = (t: string) => String(t || '').replace(/^\[|\]$/g, '').trim() || '00:00';
+  const findingLine = (f: NonNullable<GeminiEvalJson['findings']>[number]) =>
+    `${cleanTime(String(f.time || ''))} - ${String(f.wrong || '').trim() || String(f.shouldBe || '').trim()}`;
+
+  if (substantiveFindings.length > 0) {
+    if (body.length === 0) {
+      body = substantiveFindings.map(findingLine);
+    } else {
+      const bodyTimes = new Set(
+        body.map((l) => l.match(/\[?(\d{1,3}:\d{2}(?::\d{2})?)\]?/)?.[1]).filter(Boolean)
+      );
+      for (const f of substantiveFindings) {
+        const t = cleanTime(String(f.time || ''));
+        const line = findingLine(f);
+        if (!bodyTimes.has(t) && !body.includes(line)) body.push(line);
+      }
+    }
+  } else if (body.length === 0 && unmetChecklist.length > 0) {
+    body = unmetChecklist.map((c) => `${cleanTime(String(c.timestamp || ''))} - ${String(c.point || '').trim()}`);
+  } else if (body.length === 0) {
+    body = [NO_REVISION_LINE];
+  }
+  out.whatsappLines = [...(header ? [header] : []), ...body];
+
+  if (
+    typeof out.slaStatus === 'string' &&
+    out.slaStatus.trim() &&
+    typeof sourceVideoDuration === 'number' &&
+    Number.isFinite(sourceVideoDuration) &&
+    sourceVideoDuration > 0
+  ) {
+    out.slaStatus = sanitizeSlaStatus(out.slaStatus, sourceVideoDuration);
+  }
+
+  return out;
+}
+
+export function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
   const cleaned = (rawText || '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
