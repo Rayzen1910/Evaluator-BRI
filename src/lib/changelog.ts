@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.5.1';
+export const CURRENT_APP_VERSION = '1.6.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.5.1',
-    title: 'v1.5.1 (Terbaru) — Pratinjau Video Adaptif Potret & Lanskap',
+    version: '1.6.0',
+    title: 'v1.6.0 (Terbaru) — Tampilan Upload & Hasil Lebih Bersih',
     isLatest: true,
+    summary:
+      'Pemutar pratinjau video inline dihapus agar alur upload, antrean, dan hasil evaluasi tetap ringkas. Timestamp [MM:SS] kini tampil sebagai badge statis yang rapi.',
+    highlights: [
+      'Pemutar <video> inline beserta object URL dan auto-play-nya dihapus dari tampilan upload maupun hasil',
+      'Timestamp [MM:SS] pada transkrip dan temuan menjadi badge statis tanpa handler seek',
+      'Kartu antrean video, progress bar evaluasi, tab ringkasan/transkrip/laporan lengkap, dan Salin WhatsApp tetap berfungsi',
+    ],
+  },
+  {
+    version: '1.5.1',
+    title: 'v1.5.1 — Pratinjau Video Adaptif Potret & Lanskap',
     summary:
       'Wadah pemutar video kini mengikuti rasio asli video. Video potret (9:16) tampil ringkas tanpa bilah hitam lebar di samping, sedangkan video lanskap tetap melebar rapi hingga lebar kontainer.',
     highlights: [

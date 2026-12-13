@@ -877,52 +877,6 @@ export default function App() {
 
   const queueFull = videoQueue.length >= MAX_QUEUE_VIDEOS;
 
-  // Pratinjau video lokal: satu object URL untuk item antrean aktif (dibersihkan otomatis)
-  const previewItem = videoQueue[activeVideoTabIndex] || videoQueue[0] || null;
-  const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!previewItem) {
-      setPreviewUrl(null);
-      return;
-    }
-    const url = URL.createObjectURL(previewItem.file);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [previewItem?.id, previewItem?.file]);
-
-  // Auto-play senyap selama evaluasi berjalan; unmute/scrub manual tetap bebas
-  useEffect(() => {
-    const video = videoPreviewRef.current;
-    if (!isEvaluating || !video) return;
-    video.muted = true;
-    void video.play().catch(() => {});
-  }, [isEvaluating, previewUrl]);
-
-  const seekToTimestamp = (time: string) => {
-    const match = /(\d{1,2}):(\d{2})/.exec(time);
-    if (!match || !videoPreviewRef.current) return;
-    videoPreviewRef.current.currentTime = Number(match[1]) * 60 + Number(match[2]);
-    void videoPreviewRef.current.play().catch(() => {});
-  };
-
-  const renderVideoPreview = () =>
-    previewUrl ? (
-      <div className="w-fit max-w-full mx-auto rounded-2xl overflow-hidden bg-black">
-        <video
-          ref={videoPreviewRef}
-          src={previewUrl}
-          controls
-          playsInline
-          muted
-          preload="metadata"
-          aria-label={`Pratinjau ${previewItem?.name || 'video'}`}
-          className="block w-auto h-auto max-w-full max-h-[65vh] mx-auto"
-        />
-      </div>
-    ) : null;
-
   const renderQueueStatusBadge = (item: VideoQueueItem) => {
     switch (item.status) {
       case 'done':
@@ -1748,9 +1702,6 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Pratinjau video lokal terpilih (tampil segera setelah upload/rekam) */}
-                  {renderVideoPreview()}
-
                   <p className="text-[11px] sm:text-body-sm text-on-surface-variant italic">
                     Tips: Untuk video dari dashboard BRI, rekam terpisah per peserta (maks. 5 video) agar AI bisa mengevaluasi dan membuatkan ringkasan WA di tab masing-masing.
                   </p>
@@ -1999,9 +1950,6 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Pratinjau video lokal (di atas progres & laporan) */}
-                    {!standaloneResult && renderVideoPreview()}
-
                     {/* Status Sedang Diproses / Error untuk Tab Video Aktif yang belum selesai */}
                     {!standaloneResult && activeQueueItem && !activeQueueItem.result && (
                       <div className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-md">
@@ -2226,14 +2174,9 @@ export default function App() {
                                         className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
                                       >
                                         <div className="flex items-center gap-gutter-sm">
-                                          <button
-                                            type="button"
-                                            onClick={() => seekToTimestamp(f.time)}
-                                            aria-label={`Lompat ke ${f.time}`}
-                                            className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums hover:underline"
-                                          >
+                                          <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
                                             Timestamp {f.time}
-                                          </button>
+                                          </span>
                                         </div>
                                         <div>
                                           <p className="font-label text-label-md text-error">Salah karena apa?</p>
@@ -2267,14 +2210,9 @@ export default function App() {
                                 <div className="flex flex-col gap-gutter-sm max-h-[60vh] overflow-y-auto pr-1">
                                   {displayedRecord.transcript.map((row, idx) => (
                                     <div key={idx} className="flex items-start gap-gutter-sm">
-                                      <button
-                                        type="button"
-                                        onClick={() => seekToTimestamp(row.time)}
-                                        aria-label={`Lompat ke ${row.time}`}
-                                        className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums hover:underline"
-                                      >
+                                      <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
                                         [{row.time}]
-                                      </button>
+                                      </span>
                                       <p className="text-body-md text-on-surface-variant min-w-0 break-words">
                                         <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
                                       </p>
@@ -2307,14 +2245,9 @@ export default function App() {
                                   <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm max-h-[45vh] overflow-y-auto pr-1">
                                     {displayedRecord.transcript.map((row, idx) => (
                                       <div key={idx} className="flex items-start gap-gutter-sm">
-                                        <button
-                                          type="button"
-                                          onClick={() => seekToTimestamp(row.time)}
-                                          aria-label={`Lompat ke ${row.time}`}
-                                          className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums hover:underline"
-                                        >
+                                        <span className="font-mono text-mono-md bg-primary-container text-on-primary-container px-gutter-xs rounded-sm shrink-0 tabular-nums">
                                           [{row.time}]
-                                        </button>
+                                        </span>
                                         <p className="text-body-md text-on-surface-variant min-w-0 break-words">
                                           <strong className="font-semibold text-on-surface">{row.role}:</strong> {row.text}
                                         </p>
@@ -2341,14 +2274,9 @@ export default function App() {
                                         className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
                                       >
                                         <div className="flex items-center gap-gutter-sm">
-                                          <button
-                                            type="button"
-                                            onClick={() => seekToTimestamp(f.time)}
-                                            aria-label={`Lompat ke ${f.time}`}
-                                            className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums hover:underline"
-                                          >
+                                          <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
                                             Timestamp {f.time}
-                                          </button>
+                                          </span>
                                         </div>
                                         <div>
                                           <p className="font-label text-label-md text-error">Salah karena apa?</p>
