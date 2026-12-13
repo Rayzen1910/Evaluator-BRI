@@ -447,6 +447,72 @@ ATURAN AUDIO-ONLY PASS:
 - Jangan melaporkan gestur/postur/objek, jangan menilai benar/salah terhadap skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terdengar, verbatim [MM:SS], dari awal sampai akhir audio.${longNote}`;
 }
 
+export interface TranscriptPolishOptions {
+  guidesText?: string;
+  scriptKeywords?: string[];
+  startSec?: number;
+  endSec?: number;
+}
+
+export type TranscriptPolishInput =
+  | string
+  | ({ deepgramText?: string; text?: string; transcript?: string } & TranscriptPolishOptions);
+
+/**
+ * Pemoles transkrip Deepgram: teks verbatim Deepgram Nova-3 adalah GROUND TRUTH
+ * (kata, urutan, timestamp), audio/chunk yang dilampirkan hanya verifikasi bunyi.
+ * Gemini hanya memperbaiki ejaan fonetik + tanda baca/kapital + label peran —
+ * DILARANG berhalusinasi/menambah nama/kata yang tidak diucapkan pada segmen ini.
+ */
+export function buildTranscriptPolishPrompt(
+  deepgramInput: TranscriptPolishInput,
+  options: string | TranscriptPolishOptions = {}
+): string {
+  const obj: TranscriptPolishOptions & { deepgramText?: string; text?: string; transcript?: string } =
+    typeof deepgramInput === 'object' && deepgramInput !== null ? deepgramInput : {};
+  const deepgramText = (
+    typeof deepgramInput === 'string'
+      ? deepgramInput
+      : obj.deepgramText || obj.text || obj.transcript || ''
+  ).trim();
+  const opts: TranscriptPolishOptions =
+    typeof options === 'string' ? { guidesText: options } : options;
+  const guidesText = opts.guidesText || obj.guidesText || '';
+  const startSec = opts.startSec ?? obj.startSec;
+  const endSec = opts.endSec ?? obj.endSec;
+  const keywords = (opts.scriptKeywords || obj.scriptKeywords || extractScriptKeywords(guidesText))
+    .map((k) => String(k).trim())
+    .filter(Boolean)
+    .slice(0, 120);
+  const rangeNote =
+    Number.isFinite(startSec) && Number.isFinite(endSec) && (endSec as number) > (startSec as number)
+      ? `\nRentang segmen ini: detik ${startSec} sampai ${endSec} pada timeline video asli. Timestamp pada teks Deepgram sudah absolut — pertahankan persis, jangan dihitung ulang dari 00:00.`
+      : '';
+
+  return `POLISH TRANSKRIP DEEPGRAM — FORMATTER EJAAN & PERAN (BUKAN TRANSKRIPSI BARU).
+Anda adalah formatter transkrip roleplay layanan Bank Rakyat Indonesia (BRI). Anda menerima (A) audio/chunk yang dilampirkan dan (B) teks verbatim Deepgram Nova-3 di bawah. Teks Deepgram adalah GROUND TRUTH: kata yang diucapkan, urutan kata, angka/nama/nominal, dan timestamp [MM:SS] padanya adalah sumber kebenaran. Audio hanya dipakai untuk memeriksa bunyi kata yang ejaannya salah pada teks Deepgram. Tugas Anda HANYA: (1) memperbaiki salah eja fonetik, (2) mengubah ALL-CAPS menjadi Bahasa Indonesia yang bersih (kapitalisasi kalimat, tanda baca, tanpa huruf kapital semua), dan (3) memberi label peran Petugas/Nasabah.
+
+ATURAN KETAT — ANTI-HALUSINASI (WAJIB):
+- DILARANG KERAS berhalusinasi: jangan mengarang, menambal, atau memasukkan nama, kata, angka, atau kalimat yang TIDAK diucapkan pada segmen/audio ini dan tidak ada pada teks Deepgram segmen ini. Jangan menyalin baris skrip/panduan yang tidak terdengar.
+- Jangan menambah, menghapus, menggabungkan, atau mengurutkan ulang ucapan; jangan mengubah nominal rupiah, tanggal, nama, atau digit yang tertulis pada teks Deepgram kecuali bunyinya pada audio jelas merupakan kata lain yang sama bunyinya (salah eja fonetik).
+- Bila bunyi/ejaan meragukan, pertahankan kata dari teks Deepgram apa adanya atau tulis "[tidak terdengar jelas]" pada bagian itu — jangan menebak pengganti.
+
+PERBAIKAN EJAAN FONETIK (hanya kata yang memang terdengar mirip):
+- Petakan salah eja fonetik Deepgram ke istilah BRI yang benar bila bunyinya cocok, mis. \`MANG BRI\` -> \`Bank BRI\`, \`BERTERISASI\`/\`BERTERISASI\` -> \`bertransaksi\`.
+- Istilah inti BRI yang wajib dikenali dari bunyinya: Bank BRI, bertransaksi, BRImo, Reksadana, Tabungan Emas. Contoh istilah/glosarium tambahan hanya alat bantu dengar, BUKAN izin menambah kata:
+${BRI_GLOSSARY_HINTS}
+Kata kunci skrip (alat bantu dengar saja): ${keywords.length > 0 ? keywords.join(', ') : '(tidak ada)'}
+
+FORMAT OUTPUT (WAJIB):
+- Keluarkan HANYA baris transkrip yang sudah dipoles — tanpa penjelasan, tanpa JSON, tanpa temuan/findings, tanpa mengulang teks ALL-CAPS mentah Deepgram.
+- Satu baris per ucapan, pertahankan timestamp persis seperti teks Deepgram: [MM:SS] Peran: "isi ucapan dengan ejaan & tanda baca bersih".
+- Ganti label "Speaker 0/Speaker 1/..." menjadi Petugas atau Nasabah secara konsisten: nomor Speaker yang sama selalu label yang sama di seluruh output; Petugas = pegawai BRI yang melayani, Nasabah = pihak yang dilayani/dilayani lawan bicara. Jangan menciptakan label peran ketiga dan jangan mengganti nama orang dengan nama dari skrip.
+- Ubah seluruh teks ALL-CAPS menjadi kalimat Bahasa Indonesia normal (huruf kapital hanya di awal kalimat dan nama/istilah khusus seperti Bank BRI, BRImo), tambahkan tanda baca yang wajar, dan jangan menerjemahkan/menulis ulang makna ucapan.${rangeNote}
+
+[B] TEKS VERBATIM DEEPGRAM NOVA-3 (GROUND TRUTH — JANGAN DITIMPA TEKS ALL-CAPS INI PADA OUTPUT):
+${deepgramText || '(teks Deepgram kosong)'}`;
+}
+
 /**
  * PASS 2 — Audit skrip berbasis teks: observasi Pass 1 + panduan/skrip resmi.
  * Tidak mengirim video lagi; menghasilkan GeminiEvalJson final.

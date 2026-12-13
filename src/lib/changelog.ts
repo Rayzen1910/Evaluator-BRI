@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.3';
+export const CURRENT_APP_VERSION = '1.9.4';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.3',
-    title: 'v1.9.3 (Terbaru) — Perbaikan 500 Deepgram di Vercel & Filter Keyterm Generik',
+    version: '1.9.4',
+    title: 'v1.9.4 (Terbaru) — Deepgram Jadi Ground Truth, Gemini Memoles Ejaan & Label Peran',
     isLatest: true,
+    summary:
+      'Teks verbatim Deepgram Nova-3 di Stage 5 dan "Cek Audio" kini tidak lagi tampil mentah ALL-CAPS: Gemini menerima audio/chunk + teks Deepgram sekaligus untuk memperbaiki salah eja fonetik (mis. "MANG BRI" → "Bank BRI", "BERTERISASI" → "bertransaksi"), mengubahnya menjadi Bahasa Indonesia ber-tanda baca dengan label Petugas/Nasabah, dengan larangan keras berhalusinasi/menambah kata atau nama yang tidak diucapkan. Keyterm Deepgram juga kini selalu di-seed istilah inti BRI (Bank BRI, bertransaksi, BRImo, Reksadana, Tabungan Emas) di depan kata kunci skrip.',
+    highlights: [
+      'buildTranscriptPolishPrompt (evaluatorCore): Deepgram = ground truth, Gemini = formatter ejaan fonetik + ALL-CAPS → kalimat bersih + Speaker → Petugas/Nasabah; prompt melarang menambah kata/nama di luar segmen.',
+      'Stage 5 & recheckAudioSegment ("Cek Audio"): hasil Deepgram dipoles Gemini bersama audio/chunk-nya; bila pemolesan gagal, otomatis beralih ke transkripsi/re-verify Gemini — teks ALL-CAPS mentah tidak pernah dipakai apa adanya.',
+      'Keyterm Deepgram: Bank BRI, bertransaksi, BRImo, Reksadana, Tabungan Emas selalu pertama, lalu kata kunci skrip (total maks 30, tanpa duplikat/generik).',
+    ],
+  },
+  {
+    version: '1.9.3',
+    title: 'v1.9.3 — Perbaikan 500 Deepgram di Vercel & Filter Keyterm Generik',
     summary:
       '/api/deepgram/transcribe kini mandiri (tanpa impor lintas folder) dengan bodyParser nonaktif dan handler berlapis try/catch yang membalas error JSON bersih alih-alih 500 kosong di Vercel. Kata generik skrip (FILE, PANDUAN, ROLEPLAY, SCRIPT, CHECKLIST) disaring dari keyterm Deepgram, dan Stage 5 menampilkan pesan progres eksplisit saat beralih ke transkripsi Gemini.',
     highlights: [

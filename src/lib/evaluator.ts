@@ -17,6 +17,7 @@ import {
   buildPass2AuditPrompt,
   buildVisualMovementPrompt,
   buildAudioTranscriptPrompt,
+  buildTranscriptPolishPrompt,
   buildBoundedGuidesText,
   buildGuideImageParts,
   buildTargetedReverifyPrompt,
@@ -1305,10 +1306,16 @@ async function transcribeWithDeepgram(params: {
   }
   const genericKeyterms = new Set(['FILE', 'PANDUAN', 'ROLEPLAY', 'SCRIPT', 'CHECKLIST']);
   const keytermParams = new URLSearchParams();
-  for (const term of extractScriptKeywords(params.guidesText || '', 30)) {
+  // Istilah inti BRI selalu di-seed pertama; kata kunci skrip mengisi sisa kuota endpoint (maks 30).
+  const coreKeyterms = ['Bank BRI', 'bertransaksi', 'BRImo', 'Reksadana', 'Tabungan Emas'];
+  const seenKeyterms = new Set<string>();
+  for (const term of [...coreKeyterms, ...extractScriptKeywords(params.guidesText || '', 30)]) {
     const t = term.trim();
-    if (!t || genericKeyterms.has(t.toUpperCase())) continue;
+    const key = t.toLowerCase();
+    if (!t || genericKeyterms.has(t.toUpperCase()) || seenKeyterms.has(key)) continue;
+    seenKeyterms.add(key);
     keytermParams.append('keyterm', t);
+    if (seenKeyterms.size >= 30) break;
   }
   const qs = keytermParams.toString();
   const seen = new Set<string>();
@@ -1584,6 +1591,55 @@ async function generateDirectContent(params: {
         );
         audioText = '';
       }
+      // Deepgram = ground truth verbatim; Gemini hanya memoles ejaan/label peran (audio dilampirkan).
+      // Gagal/kosong -> audioText dikosongkan agar jalur transkripsi Gemini di bawah berjalan (tidak memakai teks ALL-CAPS mentah).
+      if (audioText) {
+        try {
+          stage(
+            5,
+            'Transkripsi audio-only',
+            'Memoles transkrip Deepgram dengan Gemini (perbaikan ejaan & label Petugas/Nasabah)...'
+          );
+          const polished = (
+            await callDirectGemini({
+              apiKey,
+              modelPresetId,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      fileData: {
+                        fileUri: audioFileUri || fileUri,
+                        mimeType: audioMimeType || (audioFileUri ? 'audio/wav' : mimeType),
+                      },
+                    },
+                    { text: buildTranscriptPolishPrompt(audioText, { guidesText }) },
+                  ],
+                },
+              ],
+              thinkingLevel: passThinkingLevel,
+              temperature: 0.1,
+              signal,
+              onWaitProgress: (sec) =>
+                stage(
+                  5,
+                  'Transkripsi audio-only',
+                  `Memoles transkrip Deepgram dengan Gemini... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+                ),
+            })
+          ).trim();
+          audioText = polished || '';
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          stage(
+            5,
+            'Transkripsi audio-only',
+            'Pemolesan transkrip Deepgram dengan Gemini gagal; beralih ke transkripsi Gemini...'
+          );
+          audioText = '';
+        }
+      }
     }
     if (!audioText) {
     const waitStage5 = (sec: number) =>
@@ -1855,17 +1911,18 @@ export async function recheckAudioSegment(
   }
   const reason = (hint || '').trim() || ('reason' in range ? String(range.reason || '') : '');
 
-  // Deepgram Nova-3 opsional untuk "Cek Audio": kunci kosong/gagal -> fallback Gemini di bawah.
+  // Deepgram Nova-3 opsional untuk "Cek Audio": teks verbatimnya menjadi ground truth
+  // yang dipoles Gemini bersama irisan audio di bawah; kunci kosong/gagal -> Gemini saja.
+  let deepgramText = '';
   try {
-    const deepgramText = await transcribeWithDeepgram({
+    deepgramText = await transcribeWithDeepgram({
       sourceFile: file,
       startSec,
       endSec,
       guidesText,
     });
-    if (deepgramText) return deepgramText;
   } catch {
-    // fallback ke Gemini
+    deepgramText = '';
   }
 
   let sliceFileName: string | undefined;
@@ -1887,33 +1944,48 @@ export async function recheckAudioSegment(
     });
     const modelLabel =
       FREE_GEMINI_MODELS.find((m) => m.id === model)?.label || model || 'Gemini';
-    return await executeWithModelBackoffRetry({
-      attemptFn: () =>
-        callDirectGemini({
-          apiKey,
-          modelPresetId: model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  fileData: { fileUri: ready.uri!, mimeType: ready.mimeType || 'audio/wav' },
-                },
-                {
-                  text: buildTargetedReverifyPrompt(
-                    { startSec, endSec, reason },
-                    reason,
-                    guidesText
-                  ),
-                },
-              ],
-            },
-          ],
-          temperature: 0.1,
-        }),
-      modelLabel,
-      onStatus: () => {},
-    });
+    const callGeminiText = (promptText: string) =>
+      callDirectGemini({
+        apiKey,
+        modelPresetId: model,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                fileData: { fileUri: ready.uri!, mimeType: ready.mimeType || 'audio/wav' },
+              },
+              { text: promptText },
+            ],
+          },
+        ],
+        temperature: 0.1,
+      });
+    const withRetry = (promptText: string) =>
+      executeWithModelBackoffRetry({
+        attemptFn: () => callGeminiText(promptText),
+        modelLabel,
+        onStatus: () => {},
+      });
+    if (!deepgramText) {
+      return await withRetry(
+        buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
+      );
+    }
+    try {
+      const polished = (
+        await withRetry(
+          buildTranscriptPolishPrompt(deepgramText, { guidesText, startSec, endSec })
+        )
+      ).trim();
+      if (polished) return polished;
+      throw new Error('empty_response: Pemolesan transkrip Deepgram tidak menghasilkan teks.');
+    } catch {
+      // Pemolesan gagal -> dengar ulang Gemini murni (tidak pernah menampilkan teks ALL-CAPS mentah Deepgram).
+      return await withRetry(
+        buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
+      );
+    }
   } finally {
     deleteDirectFile(apiKey, sliceFileName);
   }
