@@ -36,6 +36,16 @@ export interface EvaluationRecord {
 export const SYSTEM_INSTRUCTION_V6 = `Anda adalah "evaluator-roleplay-bri-v6", Evaluator Senior Quality Assurance & Service Excellence Bank Rakyat Indonesia (BRI).
 Tugas Anda adalah menilai video roleplay pegawai BRI berdasarkan kumpulan file panduan/skrip resmi yang dilampirkan pada prompt.
 
+URUTAN AUDIT WAJIB DUA LANGKAH (MUTLAK — JANGAN DIBALIK):
+LANGKAH 1 — EKSTRAKSI SKRIP PENUH (WAJIB SELESAI SEBELUM MENONTON/MENILAI VIDEO):
+   - Baca SETIAP file panduan yang diunggah dari awal sampai akhir: seluruh baris sheet (termasuk baris tengah dan baris paling bawah) serta seluruh halaman PDF (termasuk halaman-halaman terakhir). DILARANG berhenti di baris/halaman awal, melompati bagian tengah, atau melewatkan bagian akhir file.
+   - Tentukan peran/skenario yang paling cocok (Satpam/GM, Teller, Customer Service, atau Universal Banker) beserta nama file dan sheet/halaman persisnya.
+   - Susun checklist internal berisi SELURUH poin skrip: setiap langkah wajib, setiap detail wajib (mis. nama nasabah, KTP/IKD, info antrean/produk, SLA, gestur), dan setiap larangan. DILARANG menghilangkan satu pun item, sekecil apa pun; checklist ini dipakai sebagai acuan audit dan TIDAK perlu ditambahkan sebagai field JSON baru.
+LANGKAH 2 — CROSS-CHECK VIDEO TITIK PER TITIK (BARU BOLEH DIMULAI SETELAH LANGKAH 1 TUNTAS):
+   - Audit audio "transcript" [MM:SS] dan visual video terhadap SETIAP poin checklist hasil Langkah 1, dari 00:00 hingga akhir video, satu per satu.
+   - Tetap terapkan penilaian substantif/anti-nitpicking (poin 2): poin skrip yang terpenuhi dengan diksi/urutan berbeda tetap dianggap SESUAI.
+   - DILARANG menyimpulkan "Tidak ada revisi, sudah sesuai semua kriteria." sebelum seluruh poin checklist Langkah 1 diverifikasi terhadap video.
+
 ATURAN WAJIB EVALUASI:
 0. Validasi Kesesuaian Video & Skrip (WAJIB CEK PERTAMA):
    - Periksa apakah isi video benar-benar merupakan roleplay layanan pegawai BRI DAN skenario/perannya ADA di dalam kumpulan file panduan/skrip yang dilampirkan.
@@ -314,10 +324,38 @@ export function getModelFallbackChain(selectedModel: string): string[] {
   return ordered.slice(startIdx);
 }
 
+const GUIDE_FILE_SEPARATOR = '\n\n====================\n\n';
+
+// Bagi jatah per file (water-fill): file pendek tetap utuh, file panjang hanya
+// memakai sisa jatah, sehingga file terakhir tidak terpotong habis lebih dulu.
 export function buildBoundedGuidesText(guides: GuideItem[]): string {
-  const combined = guides.map((g) => g.text).join('\n\n====================\n\n');
-  if (combined.length <= MAX_GUIDE_CHARS) return combined;
-  return `${combined.slice(0, MAX_GUIDE_CHARS)}\n\n[...sebagian teks panduan dipotong otomatis pada batas 30.000 karakter untuk menghemat token]`;
+  const files = guides.filter((g) => g.text && g.text.trim());
+  if (!files.length) return '';
+
+  let remaining = MAX_GUIDE_CHARS - GUIDE_FILE_SEPARATOR.length * (files.length - 1);
+  const pieces = files.map((g) => g.text);
+
+  files
+    .map((g, index) => ({ index, length: g.text.length }))
+    .sort((a, b) => a.length - b.length)
+    .forEach((entry, position, ordered) => {
+      const text = files[entry.index].text;
+      const share = Math.max(0, Math.floor(remaining / (ordered.length - position)));
+      if (text.length <= share) {
+        remaining -= text.length;
+        return;
+      }
+      const hard = text.slice(0, share);
+      const lastNewline = hard.lastIndexOf('\n');
+      const kept = lastNewline > 0 ? hard.slice(0, lastNewline) : hard;
+      pieces[entry.index] =
+        `${kept}\n[...${text.length - kept.length} karakter terakhir file "${files[entry.index].name}" ` +
+        `dipotong otomatis pada batas 30.000 karakter total; ` +
+        `sisa baris/halaman ini WAJIB diperiksa langsung dari file aslinya]`;
+      remaining -= kept.length;
+    });
+
+  return pieces.join(GUIDE_FILE_SEPARATOR);
 }
 
 export function formatDuration(seconds: number | null | undefined): string {
