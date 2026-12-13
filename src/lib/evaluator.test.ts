@@ -7,6 +7,7 @@ import {
   detectScriptMismatch,
   formatDuration,
   formatModelRouteBadge,
+  formatGroqTranscript,
   formatWeekId,
   getModelFallbackChain,
   getMondayOfCurrentWeek,
@@ -15,6 +16,7 @@ import {
   MAX_GUIDE_CHARS,
   parseEvaluationMarkdown,
   resolveInitialModel,
+  STORAGE_KEYS,
 } from './evaluatorCore';
 import {
   getWibDateParts,
@@ -167,6 +169,24 @@ test('OpenRouter free models are selectable, routed separately, and secrets mask
   const masked = maskApiKeyValues('failed Bearer sk-or-abc123 key=secret123', ['secret123']);
   assert.equal(masked.includes('sk-or-abc123'), false);
   assert.equal(masked.includes('secret123'), false);
+});
+
+test('Groq transcript is timestamped, storage key is groq_api_key, and gsk_ secrets are masked', () => {
+  assert.equal(STORAGE_KEYS.GROQ_API_KEY, 'groq_api_key');
+  assert.equal(
+    formatGroqTranscript({
+      text: 'fallback penuh',
+      segments: [
+        { start: 5, end: 9, text: ' Selamat pagi. ' },
+        { start: 65, end: 70, text: 'Silakan duduk.' },
+        { start: 70, end: 71, text: '  ' },
+      ],
+    }),
+    '[00:05] Selamat pagi.\n[01:05] Silakan duduk.'
+  );
+  assert.equal(formatGroqTranscript({ text: 'hanya teks', segments: [] }), 'hanya teks');
+  const masked = maskApiKeyValues('Groq failed Bearer gsk_abc123XYZ', []);
+  assert.equal(masked.includes('gsk_abc123XYZ'), false);
 });
 
 test('buildBoundedGuidesText truncates text beyond MAX_GUIDE_CHARS', () => {

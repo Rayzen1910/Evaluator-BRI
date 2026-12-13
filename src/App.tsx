@@ -19,6 +19,7 @@ import {
   formatModelRouteBadge,
   formatWeekId,
   getCustomStoredApiKey,
+  getGroqApiKey,
   getMondayOfCurrentWeek,
   getOpenRouterApiKey,
   getUseServerDefaultKey,
@@ -35,6 +36,7 @@ import {
   safeSetItem,
   SAMPLE_RESULT,
   saveCustomStoredApiKey,
+  saveGroqApiKey,
   saveGuidesToStorage,
   saveOpenRouterApiKey,
   setUseServerDefaultKey,
@@ -115,6 +117,10 @@ export default function App() {
     getOpenRouterApiKey()
   );
   const [showSettingsOpenRouterKey, setShowSettingsOpenRouterKey] = useState(false);
+  // Opsional: Groq API Key untuk Whisper (stored locally in groq_api_key) — wajib untuk model OpenRouter :free
+  const [groqApiKey, setGroqApiKey] = useState<string>(() => getGroqApiKey());
+  const [settingsGroqInput, setSettingsGroqInput] = useState<string>(() => getGroqApiKey());
+  const [showSettingsGroqKey, setShowSettingsGroqKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
   const [showAllChangelog, setShowAllChangelog] = useState(false);
   const [extGuideOpen, setExtGuideOpen] = useState(false);
@@ -413,6 +419,31 @@ export default function App() {
   const handleResetSettingsOpenRouterApiKey = () => {
     persistOpenRouterApiKey('');
     setApiKeyFeedback('API Key OpenRouter dihapus.');
+    setTimeout(() => setApiKeyFeedback(''), 3500);
+  };
+
+  const persistGroqApiKey = (nextKey: string) => {
+    const trimmed = nextKey.trim();
+    saveGroqApiKey(trimmed);
+    setGroqApiKey(trimmed);
+    setSettingsGroqInput(trimmed);
+  };
+
+  const handleSaveSettingsGroqApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = settingsGroqInput.trim();
+    persistGroqApiKey(trimmed);
+    setApiKeyFeedback(
+      trimmed
+        ? 'API Key Groq berhasil disimpan di perangkat ini.'
+        : 'API Key Groq dikosongkan.'
+    );
+    setTimeout(() => setApiKeyFeedback(''), 3500);
+  };
+
+  const handleResetSettingsGroqApiKey = () => {
+    persistGroqApiKey('');
+    setApiKeyFeedback('API Key Groq dihapus.');
     setTimeout(() => setApiKeyFeedback(''), 3500);
   };
 
@@ -2558,9 +2589,10 @@ export default function App() {
                     OpenRouter API Key (Opsional)
                   </h4>
                   <p className="text-body-sm text-on-surface-variant">
-                    Hanya dipakai untuk model free omni-modal OpenRouter (Muse Ember 1.1 (Free) /
-                    Nemotron 3 Nano Omni (Free)). Tersimpan lokal di perangkat ini (
-                    <code>openrouter_api_key</code>) dan tidak mengubah Gemini API Key Anda.
+                    Hanya dipakai untuk model free OpenRouter (Muse Ember 1.1 (Free) /
+                    Nemotron 3 Nano Omni (Free)), bersama Groq API Key di bawah untuk transkripsi
+                    Whisper. Tersimpan lokal di perangkat ini (<code>openrouter_api_key</code>) dan
+                    tidak mengubah Gemini API Key Anda.
                   </p>
                 </div>
                 {openRouterApiKey && (
@@ -2611,6 +2643,71 @@ export default function App() {
                         delete_outline
                       </span>
                       <span>Hapus OpenRouter Key</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Groq (opsional, wajib untuk OpenRouter :free) — transkripsi Whisper di browser */}
+              <div className="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">
+                <div>
+                  <h4 className="font-headline text-headline-sm text-on-surface">
+                    Groq API Key (Opsional)
+                  </h4>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Dipakai untuk mentranskripsi audio video dengan Groq Whisper sebelum dikirim ke
+                    model OpenRouter <code>:free</code> (bersama frame JPEG), agar bisa jalan dengan
+                    saldo OpenRouter $0. Tersimpan lokal di perangkat ini (<code>groq_api_key</code>).
+                  </p>
+                </div>
+                {groqApiKey && (
+                  <span className="inline-flex w-fit items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                    Groq Terhubung
+                  </span>
+                )}
+                <form onSubmit={handleSaveSettingsGroqApiKey} className="flex flex-col gap-gutter-sm">
+                  <div className="relative flex items-center">
+                    <input
+                      type={showSettingsGroqKey ? 'text' : 'password'}
+                      value={settingsGroqInput}
+                      onChange={(e) => setSettingsGroqInput(e.target.value)}
+                      placeholder="Masukkan Groq API Key Anda (gsk_...)..."
+                      autoComplete="off"
+                      aria-label="Groq API Key"
+                      className="w-full min-h-[42px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsGroqKey(!showSettingsGroqKey)}
+                      aria-label={showSettingsGroqKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                      className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {showSettingsGroqKey ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                    <button
+                      type="submit"
+                      className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        save
+                      </span>
+                      <span>Simpan Groq Key</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!groqApiKey}
+                      onClick={handleResetSettingsGroqApiKey}
+                      className="min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all disabled:opacity-45"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        delete_outline
+                      </span>
+                      <span>Hapus Groq Key</span>
                     </button>
                   </div>
                 </form>

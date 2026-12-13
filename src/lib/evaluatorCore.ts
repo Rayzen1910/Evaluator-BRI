@@ -248,6 +248,7 @@ ${guidesText.trim() || '(tidak ada file panduan yang dilampirkan)'}${longNote}${
 export const STORAGE_KEYS = {
   CUSTOM_API_KEY: 'custom_gemini_api_key',
   OPENROUTER_API_KEY: 'openrouter_api_key',
+  GROQ_API_KEY: 'groq_api_key',
   API_KEY: 'bri_eval_gemini_key',
   LEGACY_API_KEY: 'gemini_api_key',
   USE_SERVER_DEFAULT_KEY: 'bri_eval_use_server_key',
@@ -316,8 +317,8 @@ export const OPENROUTER_MODEL_OPTIONS: GeminiModelOption[] = [
     label: 'Muse Ember 1.1 (Free)',
     shortLabel: 'Muse Ember Free',
     badge: 'OpenRouter Free',
-    pros: 'Model omni-modal gratis lewat OpenRouter; membaca video dan audio secara langsung.',
-    cons: 'Membutuhkan OpenRouter API Key pribadi dan kuota/laju model free dapat berubah.',
+    pros: 'Model gratis lewat OpenRouter; menilai transkrip Groq Whisper + frame JPEG video (tanpa biaya saldo OpenRouter).',
+    cons: 'Membutuhkan OpenRouter API Key pribadi dan Groq API Key untuk transkripsi; kuota/laju model free dapat berubah.',
   },
   {
     id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
@@ -348,7 +349,26 @@ export function maskApiKeyValues(text: string, secrets: Iterable<string | null |
   }
   return out
     .replace(/\bsk-or-[A-Za-z0-9_-]+/g, '***')
+    .replace(/\bgsk_[A-Za-z0-9_-]+/g, '***')
     .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1***');
+}
+
+export interface WhisperSegment {
+  start?: number;
+  end?: number;
+  text?: string;
+}
+
+/** Format respons Whisper verbose_json menjadi transkrip bertimestamp [MM:SS]. */
+export function formatGroqTranscript(payload: {
+  text?: string;
+  segments?: WhisperSegment[];
+}): string {
+  const segments = (payload.segments || []).filter((s) => s.text && s.text.trim());
+  if (segments.length > 0) {
+    return segments.map((s) => `[${formatDuration(s.start || 0)}] ${s.text!.trim()}`).join('\n');
+  }
+  return (payload.text || '').trim();
 }
 
 export const DEFAULT_GEMINI_MODEL = AUTO_MODEL_OPTION.id;

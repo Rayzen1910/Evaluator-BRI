@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.2';
+export const CURRENT_APP_VERSION = '1.7.3';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.2',
-    title: 'v1.7.2 (Terbaru) — Dukungan OpenRouter Free Omni-Modal (Opsional)',
+    version: '1.7.3',
+    title: 'v1.7.3 (Terbaru) — OpenRouter :free via Groq Whisper + Frame JPEG (Saldo $0)',
     isLatest: true,
+    summary:
+      'Model OpenRouter :free tidak lagi menerima upload video mentah. Audio video ditranskripsi di browser dengan Groq Whisper, lalu OpenRouter menerima transkrip bertimestamp + sampai 12 frame JPEG, sehingga bisa berjalan dengan saldo $0.',
+    highlights: [
+      'Groq API Key opsional (wajib untuk model OpenRouter :free) di Settings > Konfigurasi API Key, tersimpan sebagai groq_api_key di perangkat',
+      'Audio diekstrak di browser menjadi WAV 16kHz mono lalu ditranskripsi via Groq whisper-large-v3-turbo (language: id, verbose_json) menjadi transkrip [MM:SS]',
+      'Sampai 12 frame JPEG tersebar merata diambil via <canvas> dan dikirim sebagai image_url bersama SYSTEM_INSTRUCTION_V6 dan panduan resmi ke OpenRouter',
+      'Semua API key (termasuk Groq gsk_*) disensor dari pesan error; alur Gemini (server, BYOK, fallback, antrean) tidak berubah',
+    ],
+  },
+  {
+    version: '1.7.2',
+    title: 'v1.7.2 — Dukungan OpenRouter Free Omni-Modal (Opsional)',
     summary:
       'Model Muse Ember 1.1 (Free) dan Nemotron 3 Nano Omni (Free) dari OpenRouter kini dapat dipilih sebagai alternatif Gemini, dengan OpenRouter API Key opsional yang tersimpan terpisah di perangkat.',
     highlights: [
