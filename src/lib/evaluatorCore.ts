@@ -453,6 +453,8 @@ export interface TranscriptPolishOptions {
   scriptKeywords?: string[];
   startSec?: number;
   endSec?: number;
+  targetStartSec?: number;
+  targetEndSec?: number;
 }
 
 export type TranscriptPolishInput =
@@ -483,21 +485,30 @@ export function buildTranscriptPolishPrompt(
   const guidesText = opts.guidesText || obj.guidesText || '';
   const startSec = opts.startSec ?? obj.startSec;
   const endSec = opts.endSec ?? obj.endSec;
+  const targetStartSec = opts.targetStartSec ?? obj.targetStartSec;
+  const targetEndSec = opts.targetEndSec ?? obj.targetEndSec;
   const keywords = (opts.scriptKeywords || obj.scriptKeywords || extractScriptKeywords(guidesText))
     .map((k) => String(k).trim())
     .filter(Boolean)
     .slice(0, 120);
-  const rangeNote =
-    Number.isFinite(startSec) && Number.isFinite(endSec) && (endSec as number) > (startSec as number)
-      ? `\nRentang segmen ini: detik ${startSec} sampai ${endSec} pada timeline video asli. Timestamp pada teks Deepgram sudah absolut — pertahankan persis, jangan dihitung ulang dari 00:00.`
-      : '';
-  // Gap >8 detik dideteksi deterministik dari timestamp Deepgram [MM:SS]
-  // (termasuk awal/akhir chunk bila rentang segmen diketahui) agar Gemini
-  // tidak perlu menghitung selisih timestamp sendiri.
   const fmtTs = (sec: number): string => {
     const total = Math.max(0, Math.floor(sec));
     return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
   };
+  const hasTargetWindow =
+    Number.isFinite(targetStartSec) &&
+    Number.isFinite(targetEndSec) &&
+    (targetEndSec as number) > (targetStartSec as number);
+  const rangeNote =
+    (Number.isFinite(startSec) && Number.isFinite(endSec) && (endSec as number) > (startSec as number)
+      ? `\nRentang segmen ini: detik ${startSec} sampai ${endSec} pada timeline video asli. Timestamp pada teks STT sudah absolut — pertahankan persis, jangan dihitung ulang dari 00:00.`
+      : '') +
+    (hasTargetWindow
+      ? `\nRentang target yang diminta user: [${fmtTs(targetStartSec as number)}]–[${fmtTs(targetEndSec as number)}] (detik ${targetStartSec}–${targetEndSec}). Audio dan STT di luar rentang itu hanya konteks; pada output, kembalikan HANYA baris dialog yang terjadi di dalam rentang target [${fmtTs(targetStartSec as number)}]–[${fmtTs(targetEndSec as number)}].`
+      : '');
+  // Gap >8 detik dideteksi deterministik dari timestamp Deepgram [MM:SS]
+  // (termasuk awal/akhir chunk bila rentang segmen diketahui) agar Gemini
+  // tidak perlu menghitung selisih timestamp sendiri.
   const stamps: number[] = [];
   for (const m of deepgramText.matchAll(/\[(\d+):(\d{2})\]/g)) {
     stamps.push(Number(m[1]) * 60 + Number(m[2]));
@@ -537,6 +548,7 @@ Anda adalah formatter transkrip roleplay layanan Bank Rakyat Indonesia (BRI). An
 ATURAN KETAT — ANTI-HALUSINASI (WAJIB):
 - DILARANG KERAS berhalusinasi: jangan mengarang, menambal, atau memasukkan nama, kata, angka, atau kalimat yang TIDAK diucapkan pada segmen/audio ini dan tidak ada pada teks STT segmen ini — kecuali baris sisipan gap >8 detik yang kata-katanya jelas terdengar pada audio sesuai aturan gap di bawah. Jangan menyalin baris skrip/panduan yang tidak terdengar.
 - Pertahankan semua ucapan STT yang ada sebagai skeleton: jangan menambah (di luar baris sisipan gap >8 detik), menghapus, menggabungkan, atau mengurutkan ulang ucapan STT; jangan mengubah nominal rupiah, tanggal, nama, atau digit yang tertulis pada teks STT kecuali bunyinya pada audio jelas merupakan kata lain yang sama bunyinya (salah eja fonetik).
+- Jika teks STT menghasilkan kata atau nama diri yang tidak masuk akal / jelas bertentangan dengan bunyi audio aktual (misalnya kata kacau atau halusinasi di akhir klip atau bagian bising), percayai audio aktual di atas teks STT dan perbaiki sesuai ucapan yang benar-benar terdengar.
 - Bila bunyi/ejaan meragukan, pertahankan kata dari teks STT apa adanya atau tulis "[tidak terdengar jelas]" pada bagian itu — jangan menebak pengganti.
 
 PENGISIAN GAP PANJANG >8 DETIK (WAJIB DIPERIKSA — SATU-SATUNYA IZIN MENAMBAH BARIS):

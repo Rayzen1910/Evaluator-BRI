@@ -2193,16 +2193,21 @@ export async function recheckAudioSegment(
     throw new Error(`Rentang re-check tidak valid: [${startSec}, ${endSec}].`);
   }
   const reason = (hint || '').trim() || ('reason' in range ? String(range.reason || '') : '');
+  const dur = await getVideoDurationSeconds(file).catch(() => null);
+  const paddedStartSec = Math.max(0, startSec - 4);
+  const paddedEndSec = dur && Number.isFinite(dur) && dur > 0 ? Math.min(dur, endSec + 4) : endSec + 4;
 
   // Prioritas "Cek Audio": Groq Whisper -> Deepgram Nova-3 -> Gemini audio-only;
-  // teks verbatim STT dipoles Gemini bersama irisan audio di bawah.
+  // klip audio diberi padding +-4 dtk agar STT mendapat konteks sekitar tanpa halusinasi klip pendek.
   let sttText = '';
+  let engineTag: 'Groq Whisper' | 'Deepgram' | 'Gemini Audio' = 'Gemini Audio';
   try {
     sttText = await transcribeWithGroqWhisper({
       sourceFile: file,
-      startSec,
-      endSec,
+      startSec: paddedStartSec,
+      endSec: paddedEndSec,
     });
+    if (sttText) engineTag = 'Groq Whisper';
   } catch {
     sttText = '';
   }
@@ -2210,10 +2215,11 @@ export async function recheckAudioSegment(
     try {
       sttText = await transcribeWithDeepgram({
         sourceFile: file,
-        startSec,
-        endSec,
+        startSec: paddedStartSec,
+        endSec: paddedEndSec,
         guidesText,
       });
+      if (sttText) engineTag = 'Deepgram';
     } catch {
       sttText = '';
     }
@@ -2221,7 +2227,7 @@ export async function recheckAudioSegment(
 
   let sliceFileName: string | undefined;
   try {
-    const slice = await extractAudioBlobFromVideo(file, { start: startSec, end: endSec });
+    const slice = await extractAudioBlobFromVideo(file, { start: paddedStartSec, end: paddedEndSec });
     const sliceFile = toWavFile(slice, file.name, '_recheck');
     const uploaded = await uploadDirectWithApiKey({
       file: sliceFile,
@@ -2262,23 +2268,35 @@ export async function recheckAudioSegment(
         onStatus: () => {},
       });
     if (!sttText) {
-      return await withRetry(
-        buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
-      );
+      const geminiOut = (
+        await withRetry(
+          buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
+        )
+      ).trim();
+      return `[Engine: Gemini Audio]\n${geminiOut}`;
     }
     try {
       const polished = (
         await withRetry(
-          buildTranscriptPolishPrompt(sttText, { guidesText, startSec, endSec })
+          buildTranscriptPolishPrompt(sttText, {
+            guidesText,
+            startSec: paddedStartSec,
+            endSec: paddedEndSec,
+            targetStartSec: startSec,
+            targetEndSec: endSec,
+          })
         )
       ).trim();
-      if (polished) return polished;
+      if (polished) return `[Engine: ${engineTag}]\n${polished}`;
       throw new Error('empty_response: Pemolesan transkrip STT tidak menghasilkan teks.');
     } catch {
       // Pemolesan gagal -> dengar ulang Gemini murni (tidak pernah menampilkan teks mentah STT).
-      return await withRetry(
-        buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
-      );
+      const geminiOut = (
+        await withRetry(
+          buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
+        )
+      ).trim();
+      return `[Engine: Gemini Audio]\n${geminiOut}`;
     }
   } catch (err) {
     if (err instanceof Error) {
