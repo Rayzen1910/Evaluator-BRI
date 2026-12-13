@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
 import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { registerSW } from 'virtual:pwa-register';
 import {
   abortableDelay,
   ALL_MODEL_OPTIONS,
@@ -145,6 +146,30 @@ export default function App() {
   const [isDragging, setIsDragging] = useState(false);
   const isolateVoice = true; // always filter background noise
   const [isEvaluating, setIsEvaluating] = useState(false);
+
+  // Safe PWA update (registerType: 'prompt'): onNeedRefresh only announces a
+  // waiting SW — this page is never reloaded automatically. Applying the
+  // update is user-initiated from the banner below and stays blocked while
+  // an evaluation is running or videos are still queued.
+  const [pwaNeedRefresh, setPwaNeedRefresh] = useState(false);
+  const updateServiceWorkerRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
+
+  useEffect(() => {
+    const updateServiceWorker = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        setPwaNeedRefresh(true);
+      },
+      onRegisterError(error) {
+        console.error('PWA registration error:', error);
+      },
+    });
+    updateServiceWorkerRef.current = updateServiceWorker;
+    return () => {
+      updateServiceWorkerRef.current = null;
+    };
+  }, []);
+
   const [evalError, setEvalError] = useState('');
   const [mismatchReason, setMismatchReason] = useState<string | null>(null);
 
@@ -877,6 +902,13 @@ export default function App() {
 
   const queueFull = videoQueue.length >= MAX_QUEUE_VIDEOS;
 
+  // Manual PWA update only, and never during an active evaluation/queue.
+  const pwaUpdateBlocked = isEvaluating || videoQueue.length > 0;
+  const handleApplyPwaUpdate = () => {
+    if (isEvaluating || videoQueue.length > 0) return;
+    void updateServiceWorkerRef.current?.(true);
+  };
+
   const renderQueueStatusBadge = (item: VideoQueueItem) => {
     switch (item.status) {
       case 'done':
@@ -1016,6 +1048,45 @@ export default function App() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Safe PWA update prompt: never auto-reloads — user applies it manually. */}
+      {pwaNeedRefresh && (
+        <div
+          role="alert"
+          className="fixed bottom-20 sm:bottom-24 inset-x-3 sm:inset-x-auto sm:left-auto sm:right-4 z-50 sm:max-w-sm flex items-center gap-3 rounded-md border border-outline-variant bg-surface-container-lowest px-4 py-3 shadow-lg"
+        >
+          <span className="material-symbols-outlined text-primary shrink-0" aria-hidden="true">
+            update
+          </span>
+          <div className="flex-1 min-w-0">
+            <p className="text-body-sm font-label font-semibold text-on-surface">Versi baru tersedia — Muat Ulang</p>
+            {pwaUpdateBlocked && (
+              <p className="text-label-sm text-on-surface-variant">
+                Muat ulang ditunda selama evaluasi/antrean video aktif.
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleApplyPwaUpdate}
+            disabled={pwaUpdateBlocked}
+            title={pwaUpdateBlocked ? 'Selesaikan evaluasi/antrean video terlebih dahulu' : undefined}
+            className="shrink-0 rounded-full bg-primary text-on-primary px-3 py-1.5 text-label-sm font-label font-semibold hover:bg-primary-dim disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Muat Ulang
+          </button>
+          <button
+            type="button"
+            aria-label="Tutup pemberitahuan versi baru"
+            onClick={() => setPwaNeedRefresh(false)}
+            className="shrink-0 rounded-full p-1 text-on-surface-variant hover:text-on-surface"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              close
+            </span>
+          </button>
         </div>
       )}
 

@@ -14,7 +14,9 @@ export default defineConfig(() => {
         strategies: 'injectManifest',
         srcDir: 'src',
         filename: 'sw.ts',
-        registerType: 'autoUpdate',
+        // 'prompt': a new SW never reloads active sessions on its own; the
+        // user applies the update from the App.tsx banner when ready.
+        registerType: 'prompt',
         includeAssets: [
           'icon.svg',
           'apple-touch-icon.png',
