@@ -10,41 +10,51 @@ export interface VocalFilterChainNodes {
 
 /**
  * Menyambungkan rantai filter vokal manusia ke AudioContext (BaseAudioContext):
- * High-Pass 120 Hz -> Peaking EQ Boost 2.5 kHz (+6 dB) -> Low-Pass 7.5 kHz -> DynamicsCompressor
+ * High-Pass 100 Hz -> Peaking EQ Boost 2.5 kHz (+4 dB) -> Low-Pass 8 kHz
+ * -> DynamicsCompressor -> Makeup Gain (normalisasi suara pelan/jauh)
  */
 function connectVocalFilterChain(
   ctx: BaseAudioContext,
   input: AudioNode,
   output: AudioNode
 ): void {
+  // High-pass landai ~100 Hz: buang gemuruh AC/angin tanpa memotong nada dasar vokal.
   const highPass = ctx.createBiquadFilter();
   highPass.type = 'highpass';
-  highPass.frequency.value = 120;
+  highPass.frequency.value = 100;
   highPass.Q.value = 0.707;
 
+  // Presence boost 2.5 kHz: pertajam konsonan (s, t, k) agar kata tidak kabur.
   const vocalBoost = ctx.createBiquadFilter();
   vocalBoost.type = 'peaking';
   vocalBoost.frequency.value = 2500; // Rentang percakapan jarak dekat 1.5 kHz - 3.5 kHz
   vocalBoost.Q.value = 0.9;
-  vocalBoost.gain.value = 6;
+  vocalBoost.gain.value = 4;
 
+  // Low-pass 8 kHz: buang desis/bising di atas pita vokal tanpa meredam konsonan.
   const lowPass = ctx.createBiquadFilter();
   lowPass.type = 'lowpass';
-  lowPass.frequency.value = 7500;
+  lowPass.frequency.value = 8000;
   lowPass.Q.value = 0.707;
 
+  // Kompresor: rapatkan dinamika agar suara nasabah pelan/jauh ikut terangkat.
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -24;
+  compressor.threshold.value = -30;
   compressor.knee.value = 12;
   compressor.ratio.value = 4;
-  compressor.attack.value = 0.005;
+  compressor.attack.value = 0.003;
   compressor.release.value = 0.15;
+
+  // Makeup gain: normalisasi level setelah kompresi supaya vokal lebih jelas.
+  const makeupGain = ctx.createGain();
+  makeupGain.gain.value = 1.4;
 
   input.connect(highPass);
   highPass.connect(vocalBoost);
   vocalBoost.connect(lowPass);
   lowPass.connect(compressor);
-  compressor.connect(output);
+  compressor.connect(makeupGain);
+  makeupGain.connect(output);
 }
 
 /**
