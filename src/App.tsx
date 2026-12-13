@@ -22,6 +22,7 @@ import {
   formatWeekId,
   getCustomDeepgramKey,
   getCustomStoredApiKey,
+  getGeminiKeyStatuses,
   getMondayOfCurrentWeek,
   getUseServerDefaultKey,
   getVideoDurationSeconds,
@@ -35,6 +36,7 @@ import {
   parseImageFile,
   parsePdfFile,
   recheckAudioSegment,
+  resetGeminiKeyStatuses,
   resolveInitialModel,
   safeGetItem,
   safeRemoveItem,
@@ -45,6 +47,7 @@ import {
   saveGuidesToStorage,
   setUseServerDefaultKey,
   STORAGE_KEYS,
+  type GeminiKeyStatusRecord,
 } from './lib/evaluator';
 
 const MAX_QUEUE_VIDEOS = 5;
@@ -227,6 +230,16 @@ export default function App() {
   const [confirmOverwriteApiKey, setConfirmOverwriteApiKey] = useState(false);
   const [confirmDeleteApiKey, setConfirmDeleteApiKey] = useState(false);
   const customApiKeyCount = parseGeminiApiKeys(customApiKey).length;
+  const [keyStatuses, setKeyStatuses] = useState<GeminiKeyStatusRecord[]>(() =>
+    getGeminiKeyStatuses(parseGeminiApiKeys(getCustomStoredApiKey()))
+  );
+
+  useEffect(() => {
+    const sync = () => setKeyStatuses(getGeminiKeyStatuses(parseGeminiApiKeys(customApiKey)));
+    sync();
+    window.addEventListener('gemini-key-status-updated', sync);
+    return () => window.removeEventListener('gemini-key-status-updated', sync);
+  }, [customApiKey]);
   const [showAllChangelog, setShowAllChangelog] = useState(false);
   const [auditorNotes, setAuditorNotes] = useState<string>(() => safeGetItem('bri_auditor_notes') || '');
   const [auditorNotesOpen, setAuditorNotesOpen] = useState<boolean>(() =>
@@ -3273,6 +3286,46 @@ export default function App() {
                   {parseGeminiApiKeys(settingsApiInput).length > 1 &&
                     ` Terdeteksi ${parseGeminiApiKeys(settingsApiInput).length} key — urutan dari atas dipakai lebih dulu.`}
                 </p>
+                {keyStatuses.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-outline-variant bg-surface-container-low px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {keyStatuses.map((ks, idx) => {
+                        const badgeClass =
+                          ks.status === 'invalid'
+                            ? 'bg-error-container text-on-error-container'
+                            : ks.status === 'rate_limited'
+                              ? 'bg-warning-container text-on-warning-container'
+                              : 'bg-success-container text-on-success-container';
+                        const statusText =
+                          ks.status === 'invalid'
+                            ? 'Invalid 401/403'
+                            : ks.status === 'rate_limited'
+                              ? 'Limit 429'
+                              : `Aktif • ${ks.todayCount}x hari ini`;
+                        return (
+                          <span
+                            key={`${idx}-${ks.maskedKey}`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-label text-[11px] ${badgeClass}`}
+                          >
+                            <span className="font-mono opacity-80">#{idx + 1} {ks.maskedKey}</span>
+                            <span>·</span>
+                            <span>{statusText}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetGeminiKeyStatuses();
+                        setKeyStatuses(getGeminiKeyStatuses(parseGeminiApiKeys(customApiKey)));
+                      }}
+                      className="text-[11px] font-label text-primary hover:underline shrink-0"
+                    >
+                      Reset Status
+                    </button>
+                  </div>
+                )}
                 <div className="flex flex-col sm:flex-row gap-gutter-sm">
                   <button
                     type="submit"

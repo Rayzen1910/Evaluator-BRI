@@ -94,6 +94,144 @@ export function maskApiKeysInText(text: string, extraSecrets: Iterable<string> =
   return maskApiKeyValues(text, [...getCustomStoredApiKeys(), ...extraSecrets]);
 }
 
+const KEY_STATUS_STORAGE_KEY = 'gemini_key_statuses_v1';
+
+export type GeminiKeyStatusValue = 'ready' | 'rate_limited' | 'invalid';
+
+export interface GeminiKeyStatusRecord {
+  maskedKey: string;
+  status: GeminiKeyStatusValue;
+  lastErrorAt: number | null;
+  todayCount: number;
+  day: string;
+}
+
+function maskGeminiKey(key: string): string {
+  const t = key.trim();
+  if (t.length <= 10) return '***';
+  return `${t.slice(0, 6)}...${t.slice(-4)}`;
+}
+
+function hashGeminiKey(key: string): string {
+  let h = 0x811c9dc5;
+  const t = key.trim();
+  for (let i = 0; i < t.length; i++) {
+    h ^= t.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function todayDayKey(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function readKeyStatusMap(): Record<string, GeminiKeyStatusRecord> {
+  const raw = safeGetItem(KEY_STATUS_STORAGE_KEY);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, GeminiKeyStatusRecord>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function notifyKeyStatusUpdated(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gemini-key-status-updated'));
+  }
+}
+
+function writeKeyStatusMap(map: Record<string, GeminiKeyStatusRecord>): void {
+  safeSetItem(KEY_STATUS_STORAGE_KEY, JSON.stringify(map));
+  notifyKeyStatusUpdated();
+}
+
+function recordGeminiKeySuccess(apiKey: string): void {
+  const trimmed = apiKey.trim();
+  if (!trimmed) return;
+  const id = hashGeminiKey(trimmed);
+  const today = todayDayKey();
+  const map = readKeyStatusMap();
+  const prev = map[id];
+  const prevCount = prev && prev.day === today ? prev.todayCount : 0;
+  map[id] = {
+    maskedKey: maskGeminiKey(trimmed),
+    status: 'ready',
+    lastErrorAt: prev?.lastErrorAt ?? null,
+    todayCount: prevCount + 1,
+    day: today,
+  };
+  writeKeyStatusMap(map);
+}
+
+function recordGeminiKeyError(apiKey: string, errStatus?: number, rawErr?: unknown): void {
+  const trimmed = apiKey.trim();
+  if (!trimmed) return;
+  const isInvalid = errStatus === 401 || errStatus === 403;
+  const isQuota = errStatus === 429 || (rawErr !== undefined && isDailyQuotaError(rawErr));
+  if (!isInvalid && !isQuota) return;
+  const id = hashGeminiKey(trimmed);
+  const today = todayDayKey();
+  const map = readKeyStatusMap();
+  const prev = map[id];
+  map[id] = {
+    maskedKey: maskGeminiKey(trimmed),
+    status: isInvalid ? 'invalid' : 'rate_limited',
+    lastErrorAt: Date.now(),
+    todayCount: prev && prev.day === today ? prev.todayCount : 0,
+    day: today,
+  };
+  writeKeyStatusMap(map);
+}
+
+/** Membaca status lokal per-key (key mentah selalu di-mask; todayCount otomatis reset harian). */
+export function getGeminiKeyStatuses(
+  keys: string[] = getCustomStoredApiKeys()
+): GeminiKeyStatusRecord[] {
+  const today = todayDayKey();
+  const map = readKeyStatusMap();
+  return keys
+    .map((k) => k.trim())
+    .filter(Boolean)
+    .map((k) => {
+      const entry = map[hashGeminiKey(k)];
+      if (!entry) {
+        return {
+          maskedKey: maskGeminiKey(k),
+          status: 'ready' as const,
+          lastErrorAt: null,
+          todayCount: 0,
+          day: today,
+        };
+      }
+      return {
+        maskedKey: maskGeminiKey(k),
+        status: entry.status,
+        lastErrorAt: entry.lastErrorAt ?? null,
+        todayCount: entry.day === today ? entry.todayCount : 0,
+        day: today,
+      };
+    });
+}
+
+/** Reset status lokal per-key (semua key jika argumen dikosongkan). */
+export function resetGeminiKeyStatuses(keys?: string[]): void {
+  if (!keys || keys.length === 0) {
+    safeRemoveItem(KEY_STATUS_STORAGE_KEY);
+    notifyKeyStatusUpdated();
+    return;
+  }
+  const map = readKeyStatusMap();
+  for (const k of keys) {
+    const trimmed = k.trim();
+    if (trimmed) delete map[hashGeminiKey(trimmed)];
+  }
+  writeKeyStatusMap(map);
+}
+
 export function getUseServerDefaultKey(): boolean {
   return safeGetItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY) === '1';
 }
@@ -1136,6 +1274,7 @@ async function callDirectGemini(params: {
         });
 
         if (!res.ok) {
+          recordGeminiKeyError(apiKey, res.status);
           const errBody = await res.text().catch(() => '');
           const safeErrBody = maskApiKeysInText(errBody.slice(0, 180), [apiKey]);
           throw new AnalyzeHttpError(
@@ -1170,6 +1309,7 @@ async function callDirectGemini(params: {
             'truncated_json'
           );
         }
+        recordGeminiKeySuccess(apiKey);
         return rawText;
       } catch (err) {
         // Timeout (bukan batal manual) -> 408 agar retry/fallback lapisan pemanggil berjalan,
@@ -1499,6 +1639,7 @@ async function generateDirectContent(params: {
   isolateVoice: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
+  stageCheckpoint?: { visualText?: string };
   onStatus?: (status: string) => void;
   onProgress?: (pct: number) => void;
   onStageProgress?: StageProgressCallback;
@@ -1534,45 +1675,58 @@ async function generateDirectContent(params: {
     durationSeconds > 0 &&
     durationSeconds <= 180;
 
-  // Stage 3-4: satu panggilan visual/movement (HIGH); stage 4 dilaporkan saat observasinya selesai.
-  stage(3, 'Observasi visual & gerakan', 'Mengamati gestur, postur & objek frame demi frame...');
-  onProgress?.(58);
-  const visualText = (
-    await callDirectGemini({
-      apiKey,
-      modelPresetId,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              fileData: { fileUri, mimeType },
-              ...(useFps2 ? { videoMetadata: { fps: 2 } } : {}),
-            },
-            { text: buildVisualMovementPrompt({ durationSeconds, auditMode: params.auditMode }) },
-          ],
-        },
-      ],
-      mediaResolution: 'HIGH',
-      thinkingLevel: passThinkingLevel,
-      temperature: 0.1,
-      signal,
-      onWaitProgress: (sec) =>
-        stage(
-          3,
-          'Observasi visual & gerakan',
-          `Mengamati gestur, postur & objek frame demi frame... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
-        ),
-    })
-  ).trim();
-  if (!visualText) {
-    throw new AnalyzeHttpError(
-      'empty_response: Observasi visual (Stage 3-4) tidak menghasilkan teks.',
-      502,
-      'empty_response'
+  // Stage 3-4: satu panggilan visual/movement (HIGH); gunakan checkpoint bila sudah ada (fallback/rotasi Stage 5).
+  let visualText = (params.stageCheckpoint?.visualText || '').trim();
+  if (visualText) {
+    stage(
+      4,
+      'Observasi visual & gerakan',
+      `Memakai hasil observasi visual tersimpan (${visualText.length} karakter), lanjut Stage 5...`
     );
+    onProgress?.(68);
+  } else {
+    stage(3, 'Observasi visual & gerakan', 'Mengamati gestur, postur & objek frame demi frame...');
+    onProgress?.(58);
+    visualText = (
+      await callDirectGemini({
+        apiKey,
+        modelPresetId,
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                fileData: { fileUri, mimeType },
+                ...(useFps2 ? { videoMetadata: { fps: 2 } } : {}),
+              },
+              { text: buildVisualMovementPrompt({ durationSeconds, auditMode: params.auditMode }) },
+            ],
+          },
+        ],
+        mediaResolution: 'HIGH',
+        thinkingLevel: passThinkingLevel,
+        temperature: 0.1,
+        signal,
+        onWaitProgress: (sec) =>
+          stage(
+            3,
+            'Observasi visual & gerakan',
+            `Mengamati gestur, postur & objek frame demi frame... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+          ),
+      })
+    ).trim();
+    if (!visualText) {
+      throw new AnalyzeHttpError(
+        'empty_response: Observasi visual (Stage 3-4) tidak menghasilkan teks.',
+        502,
+        'empty_response'
+      );
+    }
+    if (params.stageCheckpoint) {
+      params.stageCheckpoint.visualText = visualText;
+    }
+    stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${visualText.length} karakter)...`);
   }
-  stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${visualText.length} karakter)...`);
 
   // Stage 5: audio-only 100% pada WAV murni (tanpa videoMetadata/frame); fallback ke video bila ekstraksi gagal.
   // Dilewati hanya untuk visual_inspection (deteksi Stage 1); roleplay/hybrid tetap menjalankan Stage 5.
@@ -2032,7 +2186,10 @@ type EvaluateVideoDirectParams = {
 };
 
 async function evaluateVideoDirectWithKey(
-  params: EvaluateVideoDirectParams & { hasNextKey?: boolean }
+  params: EvaluateVideoDirectParams & {
+    hasNextKey?: boolean;
+    stageCheckpoint?: { visualText?: string };
+  }
 ): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
     apiKey,
@@ -2063,10 +2220,9 @@ async function evaluateVideoDirectWithKey(
   };
   // Stage aktif terakhir (3-6 dari generateDirectContent) agar status retry backoff
   // tetap ter-update via onStageProgress, bukan hanya teks status.
-  const activeStage: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string } = {
-    n: 3,
-    label: 'Observasi visual & gerakan',
-  };
+  const activeStage: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string } = params.stageCheckpoint?.visualText
+    ? { n: 5, label: 'Transkripsi audio-only' }
+    : { n: 3, label: 'Observasi visual & gerakan' };
   const trackedOnStageProgress: StageProgressCallback = (n, label, detail) => {
     activeStage.n = n;
     activeStage.label = label;
@@ -2174,6 +2330,7 @@ async function evaluateVideoDirectWithKey(
               isolateVoice,
               durationSeconds,
               compactRetry: false,
+              stageCheckpoint: params.stageCheckpoint,
               onStatus,
               onProgress,
               onStageProgress: trackedOnStageProgress,
@@ -2234,6 +2391,7 @@ async function evaluateVideoDirectWithKey(
               isolateVoice,
               durationSeconds,
               compactRetry: true,
+              stageCheckpoint: params.stageCheckpoint,
               onStatus,
               onProgress,
               onStageProgress: trackedOnStageProgress,
@@ -2293,6 +2451,7 @@ async function evaluateVideoDirectWithKey(
       isolateVoice,
       durationSeconds,
       compactRetry: true,
+      stageCheckpoint: params.stageCheckpoint,
       onStatus,
       onProgress,
       onStageProgress: trackedOnStageProgress,
@@ -2321,17 +2480,20 @@ async function evaluateVideoDirect(
   if (keys.length === 0) {
     throw new Error('Gemini API Key belum diatur. Isi di Settings > Konfigurasi API Key.');
   }
+  const stageCheckpoint: { visualText?: string } = {};
   for (let ki = 0; ki < keys.length; ki++) {
     try {
       return await evaluateVideoDirectWithKey({
         ...params,
         apiKey: keys[ki],
         hasNextKey: ki < keys.length - 1,
+        stageCheckpoint,
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       if (err instanceof Error) err.message = maskApiKeysInText(err.message, keys);
       const errStatus = getAnalyzeErrorStatus(err);
+      recordGeminiKeyError(keys[ki], errStatus, err);
       const isQuota = errStatus === 429 || isDailyQuotaError(err);
       const isAuthError = errStatus === 401 || errStatus === 403;
       if ((!isQuota && !isAuthError) || ki >= keys.length - 1) throw err;
