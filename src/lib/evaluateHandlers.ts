@@ -16,13 +16,13 @@ export const MODEL_CHAIN = [
     presetId: "gemini-4-hydrogen",
     apiModel: "gemini-4-hydrogen",
     label: "Gemini 4 Hydrogen",
-    thinkingLevel: ThinkingLevel.MEDIUM,
+    thinkingLevel: ThinkingLevel.HIGH,
   },
   {
     presetId: "gemini-4-hydrogen-fast",
     apiModel: "gemini-4-hydrogen",
     label: "Gemini 4 Hydrogen (Cepat)",
-    thinkingLevel: ThinkingLevel.LOW,
+    thinkingLevel: ThinkingLevel.MEDIUM,
   },
   {
     presetId: "gemini-3.8-flash",
@@ -148,6 +148,13 @@ function getHttpStatusFromError(err: unknown): number | undefined {
   const msg = typeof record.message === "string" ? record.message : "";
   const match = msg.match(/\b(400|401|403|404|408|413|429|500|502|503|504)\b/);
   return match ? Number(match[1]) : undefined;
+}
+
+function isThinkingLevelUnsupported(err: unknown): boolean {
+  const status = getHttpStatusFromError(err);
+  if (status !== 400 && status !== 404) return false;
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  return !msg || msg.includes("thinking") || msg.includes("invalid argument");
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -580,24 +587,41 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
 
       try {
         const ai = getGeminiClient(apiKey);
-        const config: Record<string, unknown> = {
-          systemInstruction,
-          mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
-          responseMimeType: "application/json",
-          abortSignal: req.signal,
+        const requestedThinking: ThinkingLevel | undefined = modelSpec.thinkingLevel
+          ? compactRetry
+            ? ThinkingLevel.LOW
+            : modelSpec.thinkingLevel
+          : undefined;
+
+        const startStream = (thinkingLevel: ThinkingLevel | undefined) => {
+          const config: Record<string, unknown> = {
+            systemInstruction,
+            mediaResolution: MediaResolution.MEDIA_RESOLUTION_LOW,
+            responseMimeType: "application/json",
+            temperature: 0.1,
+            abortSignal: req.signal,
+          };
+          if (thinkingLevel) {
+            config.thinkingConfig = { thinkingLevel };
+          }
+          return ai.models.generateContentStream({
+            model: modelSpec.apiModel,
+            contents: [createPartFromUri(fileUri, mimeType), effectivePrompt],
+            config,
+          });
         };
 
-        if (modelSpec.thinkingLevel) {
-          config.thinkingConfig = {
-            thinkingLevel: compactRetry ? ThinkingLevel.LOW : modelSpec.thinkingLevel,
-          };
+        let streamResp;
+        try {
+          streamResp = await startStream(requestedThinking);
+        } catch (err) {
+          // Tier yang tidak mendukung HIGH: turunkan sekali ke MEDIUM, jangan putus rantai fallback.
+          if (requestedThinking === ThinkingLevel.HIGH && isThinkingLevelUnsupported(err)) {
+            streamResp = await startStream(ThinkingLevel.MEDIUM);
+          } else {
+            throw err;
+          }
         }
-
-        const streamResp = await ai.models.generateContentStream({
-          model: modelSpec.apiModel,
-          contents: [createPartFromUri(fileUri, mimeType), effectivePrompt],
-          config,
-        });
 
         let fullText = "";
         let lastProgressSentAt = 0;

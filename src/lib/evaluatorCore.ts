@@ -121,7 +121,13 @@ ATURAN KHUSUS "whatsappLines":
 ATURAN KHUSUS VIDEO PANJANG (>3 MENIT / 5–15 MENIT):
 - Tetap tonton dan audit seluruh video dari awal (00:00) hingga akhir tanpa melewatkan dialog maupun temuan penting.
 - Pada array "transcript", tetap catat seluruh dialog secara utuh dari awal sampai akhir video dengan format [MM:SS], peran pembicara (Satpam/GM, Teller, CS, Nasabah), dan isi ucapan (jaga catatan gestur tetap ringkas agar JSON tetap lengkap dan tidak terpotong).
-- Pastikan seluruh JSON valid dan lengkap ditutup dengan kurung kurawal penutup.`;
+- Pastikan seluruh JSON valid dan lengkap ditutup dengan kurung kurawal penutup.
+
+PASS VERIFIKASI AKHIR (WAJIB SEBELUM MENGELUARKAN JSON):
+   - Pastikan SETIAP poin checklist skrip hasil Langkah 1 telah diaudit terhadap video satu per satu; jangan ada satu pun poin, larangan, atau detail wajib yang terlewat atau belum diperiksa.
+   - Hitung ulang seluruh perhitungan durasi SLA dari timestamp 00:00 sampai akhir video (core vs total, di luar idle dan edukasi produk) dan pastikan angka pada "slaStatus" konsisten dengan "transcript"; DILARANG menebak durasi.
+   - Sapu ulang seluruh "findings" untuk memastikan nol temuan halusinasi (setiap temuan didukung bukti audio/visual nyata) dan tidak ada penyebutan nama wajib pegawai/nasabah yang terlewat dari skrip.
+   - Jika masih ada poin, nama, atau angka yang belum terverifikasi, perbaiki lebih dulu sebelum mengeluarkan JSON; output akhir tetap SATU objek JSON valid tanpa teks tambahan.`;
 
 export const VOCAL_ISOLATION_INSTRUCTION = `
 
