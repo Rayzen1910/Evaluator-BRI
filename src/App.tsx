@@ -149,6 +149,10 @@ export default function App() {
   const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
   const [showAllChangelog, setShowAllChangelog] = useState(false);
+  const [auditorNotes, setAuditorNotes] = useState<string>(() => safeGetItem('bri_auditor_notes') || '');
+  const [auditorNotesOpen, setAuditorNotesOpen] = useState<boolean>(() =>
+    Boolean(safeGetItem('bri_auditor_notes')?.trim())
+  );
   const [extGuideOpen, setExtGuideOpen] = useState(false);
   const EXT_LATEST_VERSION = '1.0.1';
   const [briExtVersion, setBriExtVersion] = useState<string>(() => {
@@ -662,6 +666,7 @@ export default function App() {
             isolateVoice,
             durationSeconds: dur,
             guides,
+            auditorNotes: auditorNotes.trim() || undefined,
             onProgress: (pct) => updateQueueItem(item.id, { progress: pct }),
             onStatus: (detail) => updateQueueItem(item.id, { statusDetail: detail }),
             onStageChange: (stage) =>
@@ -1194,6 +1199,10 @@ export default function App() {
     </div>
   );
 
+  const uncertainFindingTimes = new Set(
+    (displayedRecord?.findings || []).filter((f) => f.confidence === 'uncertain').map((f) => f.time)
+  );
+
   const renderTranscriptRows = (maxHeightClass: string) => (
     <div className={`flex flex-col gap-gutter-sm ${maxHeightClass} overflow-y-auto pr-1`}>
       {(displayedRecord?.transcript || []).map((row, idx) => (
@@ -1210,7 +1219,11 @@ export default function App() {
               disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
               onClick={() => void handleRowAudioRecheck(idx)}
               aria-label={`Cek audio baris ${row.time}`}
-              className="shrink-0 min-h-[32px] px-2 py-1 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-[11px] inline-flex items-center gap-1 hover:bg-surface-container disabled:opacity-50"
+              className={`shrink-0 min-h-[32px] px-2 py-1 rounded border font-label text-[11px] inline-flex items-center gap-1 disabled:opacity-50 ${
+                uncertainFindingTimes.has(row.time)
+                  ? 'bg-tertiary text-on-tertiary border-tertiary font-semibold hover:opacity-95'
+                  : 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container'
+              }`}
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 mic
@@ -1223,6 +1236,62 @@ export default function App() {
       ))}
     </div>
   );
+
+  const renderConfidenceBadge = (confidence?: 'verified' | 'uncertain') =>
+    confidence === 'verified' ? (
+      <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[11px] shrink-0">
+        Terverifikasi
+      </span>
+    ) : (
+      <span className="px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[11px] shrink-0">
+        Perlu Cek
+      </span>
+    );
+
+  const handleFindingAudioRecheck = (time: string) => {
+    const rows = displayedRecord?.transcript || [];
+    const sec = parseClockToSec(time);
+    const idx = rows.findIndex(
+      (r) => r.time === time || (sec != null && parseClockToSec(r.time) === sec)
+    );
+    if (resultTab === 'summary') setResultTab('transcript');
+    if (idx < 0) {
+      setRecheckError(`Baris transkrip untuk timestamp ${time} tidak ditemukan, cek audio tidak bisa dimulai.`);
+      return;
+    }
+    void handleRowAudioRecheck(idx);
+  };
+
+  const renderAiAccuracyMeter = () => {
+    const raw = displayedRecord?.aiAccuracyScore;
+    if (raw == null || !Number.isFinite(raw)) return null;
+    const score = Math.max(1, Math.min(100, Math.round(raw)));
+    const toneClass =
+      score >= 85
+        ? 'bg-success-container text-on-success-container'
+        : score >= 65
+          ? 'bg-warning-container text-on-warning-container'
+          : 'bg-error-container text-on-error-container';
+    const barClass = score >= 85 ? 'bg-success' : score >= 65 ? 'bg-warning' : 'bg-error';
+    return (
+      <div className={`border-b border-outline-variant px-3.5 sm:px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm ${toneClass}`}>
+        <p className="font-label text-label-md">Akurasi Analisis AI: {score}%</p>
+        <div
+          role="progressbar"
+          aria-valuenow={score}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={`Akurasi Analisis AI ${score}%`}
+          className="h-2.5 rounded-full bg-surface-container-lowest/70 overflow-hidden"
+        >
+          <div className={`h-full rounded-full ${barClass}`} style={{ width: `${score}%` }} />
+        </div>
+        {displayedRecord?.aiAccuracyReason && (
+          <p className="text-body-sm">{displayedRecord.aiAccuracyReason}</p>
+        )}
+      </div>
+    );
+  };
 
   // Manual PWA update only, and never during an active evaluation/queue.
   const pwaUpdateBlocked = isEvaluating || videoQueue.length > 0;
@@ -1787,6 +1856,46 @@ export default function App() {
                     >
                       <span>Reset Panduan</span>
                     </button>
+                  </div>
+
+                  {/* Catatan Khusus Auditor: collapsible, tersimpan otomatis di bri_auditor_notes */}
+                  <div className="border border-outline-variant rounded-md overflow-hidden">
+                    <button
+                      type="button"
+                      aria-expanded={auditorNotesOpen}
+                      onClick={() => setAuditorNotesOpen(!auditorNotesOpen)}
+                      className="w-full min-h-[44px] px-gutter-md py-gutter-sm bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 text-left"
+                    >
+                      <span className="font-label text-label-md text-on-surface inline-flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                          edit_note
+                        </span>
+                        <span>Catatan Khusus Auditor</span>
+                      </span>
+                      <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">
+                        {auditorNotesOpen ? 'expand_less' : 'expand_more'}
+                      </span>
+                    </button>
+                    {auditorNotesOpen && (
+                      <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-gutter-sm">
+                        <label htmlFor="auditor-notes-input" className="text-body-sm text-on-surface-variant">
+                          Aturan penilaian wajib tambahan untuk evaluasi berikutnya. Tersimpan otomatis di perangkat
+                          ini.
+                        </label>
+                        <textarea
+                          id="auditor-notes-input"
+                          value={auditorNotes}
+                          disabled={isEvaluating}
+                          onChange={(e) => {
+                            setAuditorNotes(e.target.value);
+                            safeSetItem('bri_auditor_notes', e.target.value);
+                          }}
+                          rows={4}
+                          placeholder="mis. Wajib flag nominal salah apa pun; fokus pada readback angka…"
+                          className="w-full px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+                        />
+                      </div>
+                    )}
                   </div>
                 </section>
 
@@ -2443,6 +2552,7 @@ export default function App() {
 
                         {/* Sub-Tab Pemisah: Ringkasan & SLA | Transkrip & Gestur | Laporan Lengkap AI */}
                         <div className="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden">
+                          {renderAiAccuracyMeter()}
                           <div
                             role="tablist"
                             aria-label="Detail laporan evaluasi"
@@ -2540,10 +2650,35 @@ export default function App() {
                                         key={idx}
                                         className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
                                       >
-                                        <div className="flex items-center gap-gutter-sm">
+                                        <div className="flex flex-wrap items-center gap-gutter-sm">
                                           <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
                                             Timestamp {f.time}
                                           </span>
+                                          {renderConfidenceBadge(f.confidence)}
+                                          <button
+                                            type="button"
+                                            disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
+                                            onClick={() => handleFindingAudioRecheck(f.time)}
+                                            aria-label={`Cek audio temuan ${f.time}`}
+                                            className={`shrink-0 min-h-[32px] px-2 py-1 rounded border font-label text-[11px] inline-flex items-center gap-1 disabled:opacity-50 ${
+                                              f.confidence === 'verified'
+                                                ? 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container'
+                                                : 'bg-tertiary text-on-tertiary border-tertiary font-semibold hover:opacity-95'
+                                            }`}
+                                          >
+                                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                              mic
+                                            </span>
+                                            <span>
+                                              {recheckBusyKey &&
+                                              Number(recheckBusyKey.replace('row-', '')) ===
+                                                (displayedRecord?.transcript || []).findIndex(
+                                                  (r) => r.time === f.time
+                                                )
+                                                ? 'Mengecek…'
+                                                : 'Cek Audio'}
+                                            </span>
+                                          </button>
                                         </div>
                                         <div>
                                           <p className="font-label text-label-md text-error">Salah karena apa?</p>
@@ -2623,10 +2758,35 @@ export default function App() {
                                         key={idx}
                                         className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
                                       >
-                                        <div className="flex items-center gap-gutter-sm">
+                                        <div className="flex flex-wrap items-center gap-gutter-sm">
                                           <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
                                             Timestamp {f.time}
                                           </span>
+                                          {renderConfidenceBadge(f.confidence)}
+                                          <button
+                                            type="button"
+                                            disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
+                                            onClick={() => handleFindingAudioRecheck(f.time)}
+                                            aria-label={`Cek audio temuan ${f.time}`}
+                                            className={`shrink-0 min-h-[32px] px-2 py-1 rounded border font-label text-[11px] inline-flex items-center gap-1 disabled:opacity-50 ${
+                                              f.confidence === 'verified'
+                                                ? 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container'
+                                                : 'bg-tertiary text-on-tertiary border-tertiary font-semibold hover:opacity-95'
+                                            }`}
+                                          >
+                                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                              mic
+                                            </span>
+                                            <span>
+                                              {recheckBusyKey &&
+                                              Number(recheckBusyKey.replace('row-', '')) ===
+                                                (displayedRecord?.transcript || []).findIndex(
+                                                  (r) => r.time === f.time
+                                                )
+                                                ? 'Mengecek…'
+                                                : 'Cek Audio'}
+                                            </span>
+                                          </button>
                                         </div>
                                         <div>
                                           <p className="font-label text-label-md text-error">Salah karena apa?</p>
@@ -2950,6 +3110,7 @@ export default function App() {
               </header>
 
               <div className="flex flex-col gap-gutter-sm">
+                {/* v1.8.1: entri terbaru di paling atas CHANGELOG_DATA (src/lib/changelog.ts), ditampilkan di sini. */}
                 {(showAllChangelog ? CHANGELOG_DATA : CHANGELOG_DATA.slice(0, 1)).map((entry) => (
                   <article
                     key={entry.version}

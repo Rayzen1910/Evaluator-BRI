@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.0';
+export const CURRENT_APP_VERSION = '1.8.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.0',
-    title: 'v1.9.0 (Terbaru) — Glosarium BRI, Catatan Auditor, Validasi SLA & Skor Akurasi AI Jujur',
+    version: '1.8.1',
+    title: 'v1.8.1 (Terbaru) — Meter Akurasi AI, Badge Confidence & Catatan Khusus Auditor',
     isLatest: true,
+    summary:
+      'UI hasil evaluasi kini menampilkan meter Akurasi Analisis AI 1–100% (hijau ≥85, kuning 65–84, merah <65) beserta alasan satu kalimatnya, badge Terverifikasi/Perlu Cek pada setiap temuan dengan tombol Cek Audio yang disorot pada temuan Perlu Cek, dan input Catatan Khusus Auditor yang collapsible serta tersimpan otomatis di perangkat (localStorage bri_auditor_notes) untuk diteruskan ke evaluasi berikutnya sebagai auditorNotes.',
+    highlights: [
+      'Meter Akurasi Analisis AI di bagian atas tab hasil dengan bar berwarna sesuai skor (aiAccuracyScore) dan alasan satu kalimat (aiAccuracyReason)',
+      'Badge Terverifikasi (confidence verified) / Perlu Cek (uncertain) per temuan di tab Ringkasan & Laporan Lengkap; tombol Cek Audio disorot pada item Perlu Cek dan pada baris transkrip bertimestamp sama',
+      'Textarea Catatan Khusus Auditor (collapsible) di kartu Panduan, tersimpan di localStorage bri_auditor_notes dan diteruskan sebagai auditorNotes ke evaluateVideoViaServer → evaluateVideoDirect',
+    ],
+  },
+  {
+    version: '1.9.0',
+    title: 'v1.9.0 — Glosarium BRI, Catatan Auditor, Validasi SLA & Skor Akurasi AI Jujur',
     summary:
       'Prompt audio kini menerima glosarium perbankan BRI dan kata kunci dinamis yang diekstrak dari skrip (produk, nominal, frasa wajib) agar angka/produk tidak salah dengar; auditor dapat menyertakan catatan khusus opsional (auditorNotes) yang disuntikkan sebagai aturan penilaian wajib pada audit Pass 2. Setiap temuan kini berlabel confidence verified/uncertain, timestamp yang melebihi durasi video di-clamp/dibuang, durasi inti SLA dihitung matematis ulang, dan hasil dilengkapi skor akurasi AI jujur 1–100 beserta alasan satu kalimat (diturunkan untuk audio/visual tidak jelas, temuan uncertain, koreksi timestamp/SLA, dan mismatch re-verify Stage 7).',
     highlights: [
