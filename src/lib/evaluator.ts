@@ -3,7 +3,6 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
 import {
-  ALL_MODEL_OPTIONS,
   FREE_GEMINI_MODELS,
   getModelFallbackChain,
   GuideItem,
@@ -15,12 +14,8 @@ import {
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
   PASS2_RESPONSE_SCHEMA,
-  buildBoundedGuidesText,
   buildPass1ObservePrompt,
   buildPass2AuditPrompt,
-  formatDuration,
-  formatGroqTranscript,
-  isOpenRouterModel,
   maskApiKeyValues,
   postValidateEvaluationResult,
   tryParseEvalJson,
@@ -56,34 +51,8 @@ export function saveCustomStoredApiKey(key: string): void {
   }
 }
 
-export function getOpenRouterApiKey(): string {
-  return (safeGetItem(STORAGE_KEYS.OPENROUTER_API_KEY) || '').trim();
-}
-
-export function saveOpenRouterApiKey(key: string): void {
-  const trimmed = key.trim();
-  if (trimmed) {
-    safeSetItem(STORAGE_KEYS.OPENROUTER_API_KEY, trimmed);
-  } else {
-    safeRemoveItem(STORAGE_KEYS.OPENROUTER_API_KEY);
-  }
-}
-
-export function getGroqApiKey(): string {
-  return (safeGetItem(STORAGE_KEYS.GROQ_API_KEY) || '').trim();
-}
-
-export function saveGroqApiKey(key: string): void {
-  const trimmed = key.trim();
-  if (trimmed) {
-    safeSetItem(STORAGE_KEYS.GROQ_API_KEY, trimmed);
-  } else {
-    safeRemoveItem(STORAGE_KEYS.GROQ_API_KEY);
-  }
-}
-
 export function maskApiKeysInText(text: string): string {
-  return maskApiKeyValues(text, [getOpenRouterApiKey(), getGroqApiKey(), getCustomStoredApiKey()]);
+  return maskApiKeyValues(text, [getCustomStoredApiKey()]);
 }
 
 export function getUseServerDefaultKey(): boolean {
@@ -344,25 +313,6 @@ function isDailyQuotaError(err: unknown): boolean {
   return /free-models-per-day|daily|per[\s_-]*day|rpd|day[\s_-]*limit|limit harian/i.test(msg);
 }
 
-/** Kegagalan permanen untuk sesi ini (kunci/kuota harian): retry OpenRouter percuma, langsung ke Gemini. */
-function isOpenRouterHardFail(err: unknown): boolean {
-  const status = getAnalyzeErrorStatus(err);
-  if (status === 401 || status === 402) return true;
-  if (status !== 429) return false;
-  const msg = err instanceof Error ? err.message : String(err || '');
-  return /free-models-per-day|per[\s_-]*day|daily/i.test(msg);
-}
-
-/** Sisipkan transkrip Groq yang sudah dibuat sebagai konteks tambahan pada prompt fallback Gemini. */
-function appendGroqTranscript(prompt: string, transcript?: string): string {
-  const text = (transcript || '').trim();
-  if (!text) return prompt;
-  return (
-    `${prompt}\n\n` +
-    `TRANSKRIP WHISPER (Groq whisper-large-v3-turbo, timestamp [MM:SS]) — transkrip yang sudah dibuat sebelum fallback dari OpenRouter; gunakan sebagai konteks tambahan di samping audio/video:\n${text}\n`
-  );
-}
-
 /**
  * Menjalankan permintaan analisis dengan retry exponential backoff (5s, 10s, 20s)
  * maksimal 3x pada model yang sama saat terjadi error HTTP 503, 429, atau 500.
@@ -372,9 +322,8 @@ async function executeWithModelBackoffRetry(params: {
   modelLabel: string;
   onStatus: (status: string) => void;
   signal?: AbortSignal;
-  shouldThrowImmediately?: (err: unknown) => boolean;
 }): Promise<string> {
-  const { attemptFn, modelLabel, onStatus, signal, shouldThrowImmediately } = params;
+  const { attemptFn, modelLabel, onStatus, signal } = params;
 
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -389,8 +338,7 @@ async function executeWithModelBackoffRetry(params: {
         status === 401 ||
         status === 402 ||
         status === 403 ||
-        isDailyQuotaError(err) ||
-        shouldThrowImmediately?.(err)
+        isDailyQuotaError(err)
       ) {
         throw err;
       }
@@ -1260,335 +1208,6 @@ async function generateDirectContent(params: {
   return postValidateRawText(rawText, durationSeconds);
 }
 
-function encodeWavMono16(buffer: AudioBuffer): Blob {
-  const samples = buffer.getChannelData(0);
-  const sampleRate = buffer.sampleRate;
-  const out = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(out);
-  const writeStr = (offset: number, s: string) => {
-    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
-  };
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + samples.length * 2, true);
-  writeStr(8, 'WAVEfmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, 'data');
-  view.setUint32(40, samples.length * 2, true);
-  for (let i = 0; i < samples.length; i++) {
-    const v = Math.max(-1, Math.min(1, samples[i]));
-    view.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
-  }
-  return new Blob([out], { type: 'audio/wav' });
-}
-
-/** Ekstrak audio video di browser menjadi WAV 16kHz mono untuk Groq Whisper. */
-async function extractAudioWav16kMono(file: File, signal?: AbortSignal): Promise<Blob> {
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) throw new Error('Web Audio API tidak tersedia di browser ini untuk transkripsi Groq.');
-  const decodeCtx = new AudioCtx();
-  try {
-    const decoded = await decodeCtx.decodeAudioData(await file.arrayBuffer());
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const sampleRate = 16000;
-    const offline = new OfflineAudioContext(
-      1,
-      Math.max(1, Math.ceil(decoded.duration * sampleRate)),
-      sampleRate
-    );
-    const src = offline.createBufferSource();
-    src.buffer = decoded;
-    src.connect(offline.destination);
-    src.start(0);
-    return encodeWavMono16(await offline.startRendering());
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    throw new Error(
-      maskApiKeysInText(
-        `Gagal mengekstrak audio dari video untuk transkripsi Groq Whisper: ${err instanceof Error ? err.message : String(err || '')}`
-      )
-    );
-  } finally {
-    void decodeCtx.close().catch(() => {});
-  }
-}
-
-// shortcut: single WAV upload, no chunking — upgrade if videos exceed Groq's 25 MB limit.
-async function transcribeVideoWithGroq(
-  file: File,
-  groqApiKey: string,
-  signal?: AbortSignal
-): Promise<string> {
-  const wav = await extractAudioWav16kMono(file, signal);
-  const form = new FormData();
-  form.append('file', wav, 'audio.wav');
-  form.append('model', 'whisper-large-v3-turbo');
-  form.append('language', 'id');
-  form.append('response_format', 'verbose_json');
-  const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
-    method: 'POST',
-    signal,
-    headers: { Authorization: `Bearer ${groqApiKey}` },
-    body: form,
-  });
-  const bodyText = await res.text();
-  if (!res.ok) {
-    const hint =
-      res.status === 401 || res.status === 403
-        ? 'Groq API Key tidak valid atau akses ditolak. Periksa kembali di menu Settings > Konfigurasi API Key (Groq). '
-        : '';
-    throw new AnalyzeHttpError(
-      maskApiKeysInText(`Groq Whisper error (${res.status}): ${hint}${bodyText.slice(0, 500)}`),
-      res.status
-    );
-  }
-  let parsed: { text?: string; segments?: Array<{ start?: number; end?: number; text?: string }> };
-  try {
-    parsed = JSON.parse(bodyText) as typeof parsed;
-  } catch {
-    throw new AnalyzeHttpError('empty_response: Respons Groq Whisper bukan JSON valid.', 502, 'empty_response');
-  }
-  return formatGroqTranscript(parsed);
-}
-
-/** Sampel sampai 12 frame JPEG tersebar merata (tengah tiap segmen) via <video>+<canvas>. */
-async function sampleVideoFrames(
-  file: File,
-  durationSeconds: number | null | undefined,
-  signal?: AbortSignal
-): Promise<Array<{ url: string; atSec: number }>> {
-  if (typeof document === 'undefined') throw new Error('Browser tidak mendukung pengambilan frame video.');
-  const url = URL.createObjectURL(file);
-  const video = document.createElement('video');
-  video.muted = true;
-  video.playsInline = true;
-  video.preload = 'auto';
-  try {
-    await new Promise<void>((resolve, reject) => {
-      video.onloadedmetadata = () => resolve();
-      video.onerror = () => reject(new Error('Gagal membaca video untuk pengambilan frame.'));
-      video.src = url;
-    });
-    const duration =
-      durationSeconds && Number.isFinite(durationSeconds) && durationSeconds > 0
-        ? durationSeconds
-        : video.duration;
-    if (!Number.isFinite(duration) || duration <= 0) {
-      throw new Error('Durasi video tidak terbaca untuk pengambilan frame.');
-    }
-    const count = 12;
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas 2D tidak tersedia untuk pengambilan frame.');
-    const frames: Array<{ url: string; atSec: number }> = [];
-    for (let i = 0; i < count; i++) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const atSec = Math.min(duration * ((i + 0.5) / count), Math.max(0, duration - 0.1));
-      await new Promise<void>((resolve, reject) => {
-        const timer = window.setTimeout(() => reject(new Error('Timeout saat mengambil frame video.')), 8000);
-        video.onseeked = () => {
-          window.clearTimeout(timer);
-          resolve();
-        };
-        video.onerror = () => {
-          window.clearTimeout(timer);
-          reject(new Error('Gagal membaca video untuk pengambilan frame.'));
-        };
-        video.currentTime = atSec;
-      });
-      const srcW = video.videoWidth || 640;
-      const srcH = video.videoHeight || 360;
-      const scale = Math.min(1, 768 / srcW);
-      canvas.width = Math.max(1, Math.round(srcW * scale));
-      canvas.height = Math.max(1, Math.round(srcH * scale));
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      frames.push({ url: canvas.toDataURL('image/jpeg', 0.7), atSec });
-    }
-    return frames;
-  } finally {
-    video.removeAttribute('src');
-    video.load();
-    URL.revokeObjectURL(url);
-  }
-}
-
-/**
- * Evaluasi langsung via OpenRouter (:free, saldo $0). Video TIDAK dikirim mentah:
- * audio ditranskripsi di browser via Groq Whisper, lalu OpenRouter menerima
- * transkrip bertimestamp + sampai 12 frame image_url bersama SYSTEM_INSTRUCTION_V6
- * dan panduan terbatas (buildBoundedGuidesText); respons diparsing menjadi GeminiEvalJson.
- */
-export async function evaluateVideoOpenRouter(params: {
-  apiKey?: string;
-  groqApiKey?: string;
-  file: File;
-  initialModel: string;
-  userPrompt: string;
-  isolateVoice: boolean;
-  durationSeconds?: number | null;
-  guides?: GuideItem[];
-  onProgress: (pct: number) => void;
-  onStatus: (status: string) => void;
-  onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
-  signal?: AbortSignal;
-  /** Transkrip Groq yang sudah dibuat percobaan sebelumnya; bila ada, transkripsi dilewati. */
-  transcript?: string;
-  onTranscript?: (transcript: string) => void;
-  /** Mode Auto: gagal 401/402/429 kuota harian langsung dilempar tanpa backoff retry. */
-  failFastOnHardFail?: boolean;
-}): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
-  const {
-    file,
-    initialModel,
-    userPrompt,
-    isolateVoice,
-    durationSeconds,
-    guides,
-    onProgress,
-    onStatus,
-    onStageChange,
-    signal,
-  } = params;
-  const apiKey = (params.apiKey || '').trim() || getOpenRouterApiKey();
-  if (!apiKey) {
-    throw new Error(
-      'API Key OpenRouter belum diisi. Isi di menu Settings > Konfigurasi API Key (OpenRouter), lalu coba lagi.'
-    );
-  }
-  const groqApiKey = (params.groqApiKey || '').trim() || getGroqApiKey();
-  if (!groqApiKey) {
-    throw new Error(
-      'Groq API Key belum diisi. Model OpenRouter :free butuh transkrip Groq Whisper (bukan upload video mentah) agar bisa jalan dengan saldo $0. Isi Groq API Key di menu Settings > Konfigurasi API Key (Groq), lalu coba lagi.'
-    );
-  }
-
-  const modelLabel = ALL_MODEL_OPTIONS.find((m) => m.id === initialModel)?.label || initialModel;
-  const systemText = isolateVoice
-    ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
-    : SYSTEM_INSTRUCTION_V6;
-  // userPrompt dari App biasanya sudah memuat buildBoundedGuidesText(guides);
-  // guard dedupe ini hanya menambahkannya bila caller belum menyertakannya.
-  const guidesText = guides?.length ? buildBoundedGuidesText(guides) : '';
-  const textPrompt =
-    guidesText && !userPrompt.includes(guidesText.slice(0, 80))
-      ? `${userPrompt}\n\nKUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:\n${guidesText}`
-      : userPrompt;
-
-  onStageChange?.('analyzing');
-  let transcript = (params.transcript || '').trim();
-  if (!transcript) {
-    onStatus('Mengekstrak audio & mentranskripsi dengan Groq Whisper...');
-    onProgress(35);
-    transcript = await transcribeVideoWithGroq(file, groqApiKey, signal);
-  }
-  params.onTranscript?.(transcript);
-  onStatus('Mengambil frame video untuk OpenRouter...');
-  onProgress(50);
-  const frames = await sampleVideoFrames(file, durationSeconds, signal);
-  onStatus(`Menganalisis (${modelLabel})...`);
-  onProgress(60);
-  const frameLines = frames
-    .map((frame, index) => `Frame ${index + 1}: ${formatDuration(frame.atSec)}`)
-    .join('\n');
-  const userText =
-    `${textPrompt}\n\n` +
-    `TRANSKRIP WHISPER (Groq whisper-large-v3-turbo, timestamp [MM:SS]):\n${transcript || '(transkrip kosong)'}\n\n` +
-    `FRAME VIDEO TERLAMPIR (JPEG, urutan waktu):\n${frameLines}\n` +
-    'Nilai gestur, ekspresi, dan kepatuhan visual hanya dari frame tersebut; nilai ucapan dari transkrip bertimestamp di atas.';
-
-  const rawText = await executeWithModelBackoffRetry({
-    attemptFn: async () => {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model: initialModel,
-          temperature: 0.1,
-          messages: [
-            { role: 'system', content: systemText },
-            {
-              role: 'user',
-              content: [
-                { type: 'text', text: userText },
-                ...frames.map((frame) => ({
-                  type: 'image_url',
-                  image_url: { url: frame.url },
-                })),
-              ],
-            },
-          ],
-        }),
-      });
-
-      const bodyText = await res.text();
-      if (!res.ok) {
-        const hint =
-          res.status === 401 || res.status === 403
-            ? 'API Key OpenRouter tidak valid atau akses ditolak. Periksa kembali di menu Settings > Konfigurasi API Key (OpenRouter). '
-            : '';
-        throw new AnalyzeHttpError(
-          maskApiKeysInText(`OpenRouter error (${res.status}): ${hint}${bodyText.slice(0, 500)}`),
-          res.status
-        );
-      }
-
-      let content = '';
-      try {
-        const parsed = JSON.parse(bodyText) as {
-          choices?: Array<{ message?: { content?: unknown } }>;
-        };
-        const rawContent = parsed.choices?.[0]?.message?.content;
-        content = Array.isArray(rawContent)
-          ? rawContent
-              .map((part) =>
-                part && typeof part === 'object' && 'text' in part
-                  ? String((part as { text?: unknown }).text || '')
-                  : ''
-              )
-              .join('')
-          : String(rawContent || '');
-      } catch {
-        throw new AnalyzeHttpError(
-          'empty_response: Respons OpenRouter bukan JSON valid.',
-          502,
-          'empty_response'
-        );
-      }
-
-      const evalJson = tryParseEvalJson(content);
-      if (!evalJson) {
-        throw new AnalyzeHttpError(
-          maskApiKeysInText('empty_response: Respons OpenRouter kosong atau bukan JSON evaluasi yang valid.'),
-          502,
-          'empty_response'
-        );
-      }
-      return postValidateRawText(JSON.stringify(evalJson), durationSeconds);
-    },
-    modelLabel,
-    onStatus,
-    signal,
-    shouldThrowImmediately: params.failFastOnHardFail ? isOpenRouterHardFail : undefined,
-  });
-
-  onProgress(100);
-  onStatus('Selesai');
-  return { rawText, usedModel: initialModel, didFallback: false };
-}
-
 async function evaluateVideoDirect(params: {
   apiKey: string;
   file: File;
@@ -1602,8 +1221,6 @@ async function evaluateVideoDirect(params: {
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
   onFallback?: (modelId: string) => void;
   signal?: AbortSignal;
-  /** Transkrip Groq dari percobaan OpenRouter yang gagal; disisipkan ke prompt Gemini. */
-  transcript?: string;
 }): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
     apiKey,
@@ -1619,23 +1236,6 @@ async function evaluateVideoDirect(params: {
     onFallback,
     signal,
   } = params;
-  // Prompt Gemini (rantai getModelFallbackChain) membawa transkrip Groq bila OpenRouter sudah ditranskripsi.
-  const effectivePrompt = appendGroqTranscript(userPrompt, params.transcript);
-
-  if (isOpenRouterModel(initialModel)) {
-    return evaluateVideoOpenRouter({
-      file,
-      initialModel,
-      userPrompt,
-      isolateVoice,
-      durationSeconds,
-      guides,
-      onProgress,
-      onStatus,
-      onStageChange,
-      signal,
-    });
-  }
 
   onStatus('Mengunggah Video...');
   onStageChange?.('uploading');
@@ -1684,7 +1284,7 @@ async function evaluateVideoDirect(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt: effectivePrompt,
+              userPrompt: userPrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: false,
@@ -1728,7 +1328,7 @@ async function evaluateVideoDirect(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt: effectivePrompt,
+              userPrompt: userPrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: true,
@@ -1777,7 +1377,7 @@ async function evaluateVideoDirect(params: {
       fileUri: readyFile.uri!,
       mimeType: readyFile.mimeType || file.type || 'video/mp4',
       modelPresetId: lowestModelId,
-      userPrompt: effectivePrompt,
+      userPrompt: userPrompt,
       isolateVoice,
       durationSeconds,
       compactRetry: true,
@@ -1824,61 +1424,7 @@ export async function evaluateVideoViaServer(params: {
     onFallback,
     signal,
   } = params;
-  let { initialModel } = params;
-  let groqTranscript = '';
-
-  if (isOpenRouterModel(initialModel)) {
-    if (params.selectedModel !== 'auto') {
-      return evaluateVideoOpenRouter({
-        file,
-        initialModel,
-        userPrompt,
-        isolateVoice,
-        durationSeconds,
-        guides,
-        onProgress,
-        onStatus,
-        onStageChange,
-        signal,
-      });
-    }
-    // Auto + OpenRouter & Groq terisi: Muse Ember -> Nemotron -> Gemini.
-    // 401/402/429 free-models-per-day: langsung ke Gemini, tanpa mencoba model OpenRouter berikutnya.
-    const orChain = getModelFallbackChain(initialModel).filter(isOpenRouterModel);
-    for (let i = 0; i < orChain.length; i++) {
-      try {
-        const result = await evaluateVideoOpenRouter({
-          file,
-          initialModel: orChain[i],
-          userPrompt,
-          isolateVoice,
-          durationSeconds,
-          guides,
-          onProgress,
-          onStatus,
-          onStageChange,
-          signal,
-          transcript: groqTranscript || undefined,
-          onTranscript: (text) => {
-            groqTranscript = text;
-          },
-          failFastOnHardFail: true,
-        });
-        return { ...result, didFallback: i > 0 };
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        onStageChange?.('fallback');
-        if (isOpenRouterHardFail(err)) {
-          onFallback?.('gemini-4-hydrogen');
-          onStatus('OpenRouter tidak tersedia (kuota harian/saldo/kunci), beralih ke Gemini...');
-          break;
-        }
-        if (i < orChain.length - 1) onFallback?.(orChain[i + 1]);
-      }
-    }
-    // getModelFallbackChain('gemini-4-hydrogen') = hydrogen -> hydrogen-fast -> 3.8-flash -> 3.6-flash.
-    initialModel = 'gemini-4-hydrogen';
-  }
+  const { initialModel } = params;
 
   const customApiKey = getCustomStoredApiKey();
   if (customApiKey) {
@@ -1894,11 +1440,8 @@ export async function evaluateVideoViaServer(params: {
       onStageChange,
       onFallback,
       signal,
-      transcript: groqTranscript || undefined,
     });
   }
-
-  const geminiUserPrompt = appendGroqTranscript(userPrompt, groqTranscript);
 
   onStatus('Mengunggah Video...');
   onStageChange?.('uploading');
@@ -1944,7 +1487,7 @@ export async function evaluateVideoViaServer(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt: geminiUserPrompt,
+              userPrompt: userPrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: false,
@@ -1988,7 +1531,7 @@ export async function evaluateVideoViaServer(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt: geminiUserPrompt,
+              userPrompt: userPrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: true,
@@ -2036,7 +1579,7 @@ export async function evaluateVideoViaServer(params: {
             fileUri: readyFile.uri!,
             mimeType: readyFile.mimeType || file.type || 'video/mp4',
             modelPresetId: modelId,
-            userPrompt: geminiUserPrompt,
+            userPrompt: userPrompt,
             isolateVoice,
             durationSeconds,
             compactRetry: true,

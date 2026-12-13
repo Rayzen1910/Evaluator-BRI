@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.6';
+export const CURRENT_APP_VERSION = '1.7.7';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.6',
-    title: 'v1.7.6 (Terbaru) — Auto: Fallback Otomatis OpenRouter ke Gemini',
+    version: '1.7.7',
+    title: 'v1.7.7 (Terbaru) — Auto Kembali Gemini-Only, OpenRouter & Groq Dihapus',
     isLatest: true,
+    summary:
+      'Integrasi OpenRouter dan Groq Whisper dihapus: pemilih model, mode Auto, dan rantai fallback kini murni Gemini (4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash). Kolom API Key OpenRouter/Groq dan panduan opsionalnya di Pengaturan juga dihapus; kunci lama yang tersimpan di perangkat tidak lagi dibaca.',
+    highlights: [
+      'Model OpenRouter meta/muse-ember-1.1:free dan nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free dihapus dari pemilih model',
+      'Handler audio-frame OpenRouter/Groq Whisper (transkripsi WAV, frame JPEG, panggilan OpenRouter) dihapus dari jalur evaluasi langsung maupun server',
+      'Auto (resolveInitialModel) dan MODEL_CHAIN kembali eksklusif Gemini sesuai urutan hydrogen → hydrogen-fast → 3.8-flash → 3.6-flash',
+      'Input OpenRouter API Key, Groq API Key, dan accordion Panduan OpenRouter & Groq dihapus dari menu Settings',
+    ],
+  },
+  {
+    version: '1.7.6',
+    title: 'v1.7.6 — Auto: Fallback Otomatis OpenRouter ke Gemini',
     summary:
       'Di mode Auto, bila model OpenRouter :free gagal permanen (HTTP 401, 402, atau 429 free-models-per-day), evaluasi langsung beralih ke rantai Gemini tanpa mencoba model OpenRouter lain atau mengulang backoff. Transkrip Groq Whisper yang sudah dibuat sebelum kegagalan dipakai ulang sebagai konteks tambahan pada prompt Gemini.',
     highlights: [

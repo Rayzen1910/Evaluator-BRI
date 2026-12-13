@@ -247,8 +247,6 @@ ${guidesText.trim() || '(tidak ada file panduan yang dilampirkan)'}${longNote}${
 
 export const STORAGE_KEYS = {
   CUSTOM_API_KEY: 'custom_gemini_api_key',
-  OPENROUTER_API_KEY: 'openrouter_api_key',
-  GROQ_API_KEY: 'groq_api_key',
   API_KEY: 'bri_eval_gemini_key',
   LEGACY_API_KEY: 'gemini_api_key',
   USE_SERVER_DEFAULT_KEY: 'bri_eval_use_server_key',
@@ -311,64 +309,16 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
   },
 ];
 
-export const OPENROUTER_MODEL_OPTIONS: GeminiModelOption[] = [
-  {
-    id: 'meta/muse-ember-1.1:free',
-    label: 'Muse Ember 1.1 (Free)',
-    shortLabel: 'Muse Ember Free',
-    badge: 'OpenRouter Free',
-    pros: 'Model gratis lewat OpenRouter; menilai transkrip Groq Whisper + frame JPEG video (tanpa biaya saldo OpenRouter).',
-    cons: 'Membutuhkan OpenRouter API Key pribadi dan Groq API Key untuk transkripsi; kuota/laju model free dapat berubah.',
-  },
-  {
-    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-    label: 'Nemotron 3 Nano Omni (Free)',
-    shortLabel: 'Nemotron Omni Free',
-    badge: 'OpenRouter Free',
-    pros: 'Model omni-modal gratis lewat OpenRouter dengan penalaran bawaan.',
-    cons: 'Membutuhkan OpenRouter API Key pribadi dan kuota/laju model free dapat berubah.',
-  },
-];
+export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [AUTO_MODEL_OPTION, ...FREE_GEMINI_MODELS];
 
-export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [
-  AUTO_MODEL_OPTION,
-  ...FREE_GEMINI_MODELS,
-  ...OPENROUTER_MODEL_OPTIONS,
-];
-
-export function isOpenRouterModel(modelId: string): boolean {
-  return OPENROUTER_MODEL_OPTIONS.some((m) => m.id === modelId);
-}
-
-/** Sembunyikan nilai secret (dan token Bearer/sk-or-*) sebelum pesan error ditampilkan. */
+/** Sembunyikan nilai secret (dan token Bearer) sebelum pesan error ditampilkan. */
 export function maskApiKeyValues(text: string, secrets: Iterable<string | null | undefined>): string {
   let out = String(text || '');
   for (const secret of secrets) {
     const value = (secret || '').trim();
     if (value) out = out.split(value).join('***');
   }
-  return out
-    .replace(/\bsk-or-[A-Za-z0-9_-]+/g, '***')
-    .replace(/\bgsk_[A-Za-z0-9_-]+/g, '***')
-    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1***');
-}
-
-export interface WhisperSegment {
-  start?: number;
-  end?: number;
-  text?: string;
-}
-
-/** Format respons Whisper verbose_json menjadi transkrip bertimestamp [MM:SS]. */
-export function formatGroqTranscript(payload: {
-  text?: string;
-  segments?: WhisperSegment[];
-}): string {
-  const segments = (payload.segments || []).filter((s) => s.text && s.text.trim());
-  if (segments.length > 0) {
-    return segments.map((s) => `[${formatDuration(s.start || 0)}] ${s.text!.trim()}`).join('\n');
-  }
-  return (payload.text || '').trim();
+  return out.replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1***');
 }
 
 export const DEFAULT_GEMINI_MODEL = AUTO_MODEL_OPTION.id;
@@ -494,11 +444,6 @@ export const SAMPLE_RESULT: EvaluationRecord = {
 
 export function getModelFallbackChain(selectedModel: string): string[] {
   const gemini = FREE_GEMINI_MODELS.map((m) => m.id);
-  // Rute Auto-OR: Muse Ember -> Nemotron -> seluruh rantai Gemini.
-  const orIdx = OPENROUTER_MODEL_OPTIONS.findIndex((m) => m.id === selectedModel);
-  if (orIdx !== -1) {
-    return [...OPENROUTER_MODEL_OPTIONS.slice(orIdx).map((m) => m.id), ...gemini];
-  }
   const startIdx = gemini.indexOf(selectedModel);
   if (startIdx === -1) return gemini;
   return gemini.slice(startIdx);
@@ -572,10 +517,6 @@ export function formatDuration(seconds: number | null | undefined): string {
 
 export function resolveInitialModel(selectedModel: string, durationSeconds: number | null): string {
   if (selectedModel !== 'auto') return selectedModel;
-  // Auto: prioritaskan OpenRouter+Groq bila kedua kunci terisi di perangkat.
-  const hasOpenRouterKey = (safeGetItem(STORAGE_KEYS.OPENROUTER_API_KEY) || '').trim();
-  const hasGroqKey = (safeGetItem(STORAGE_KEYS.GROQ_API_KEY) || '').trim();
-  if (hasOpenRouterKey && hasGroqKey) return 'meta/muse-ember-1.1:free';
   if (durationSeconds === null) return 'gemini-4-hydrogen';
   if (durationSeconds < 120) return 'gemini-3.6-flash';
   if (durationSeconds >= 420) return 'gemini-3.8-flash';

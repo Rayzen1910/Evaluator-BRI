@@ -7,16 +7,13 @@ import {
   detectScriptMismatch,
   formatDuration,
   formatModelRouteBadge,
-  formatGroqTranscript,
   formatWeekId,
   getModelFallbackChain,
   getMondayOfCurrentWeek,
-  isOpenRouterModel,
   maskApiKeyValues,
   MAX_GUIDE_CHARS,
   parseEvaluationMarkdown,
   resolveInitialModel,
-  STORAGE_KEYS,
 } from './evaluatorCore';
 import {
   getWibDateParts,
@@ -108,29 +105,18 @@ test('resolveInitialModel routes Auto mode by video duration and respects manual
   ]);
 });
 
-test('resolveInitialModel Auto prioritizes OpenRouter+Groq keys, then Nemotron, then Gemini', () => {
+test('resolveInitialModel Auto is Gemini-only regardless of stale stored keys', () => {
   const store: Record<string, string> = { openrouter_api_key: 'sk-or-x', groq_api_key: 'gsk_x' };
   const g = globalThis as { window?: unknown };
   const hadWindow = 'window' in g;
   const prevWindow = g.window;
   g.window = { localStorage: { getItem: (key: string) => store[key] ?? null } };
   try {
-    assert.equal(resolveInitialModel('auto', 90), 'meta/muse-ember-1.1:free');
-    assert.equal(resolveInitialModel('auto', null), 'meta/muse-ember-1.1:free');
-    // Manual selection is never overridden by stored keys.
-    assert.equal(resolveInitialModel('gemini-3.8-flash', 90), 'gemini-3.8-flash');
-    assert.deepEqual(getModelFallbackChain('meta/muse-ember-1.1:free'), [
-      'meta/muse-ember-1.1:free',
-      'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-      'gemini-4-hydrogen',
-      'gemini-4-hydrogen-fast',
-      'gemini-3.8-flash',
-      'gemini-3.6-flash',
-    ]);
-    // Only one of the two keys -> standard Gemini Auto routing by duration.
-    delete store.groq_api_key;
     assert.equal(resolveInitialModel('auto', 90), 'gemini-3.6-flash');
+    assert.equal(resolveInitialModel('auto', 150), 'gemini-4-hydrogen');
     assert.equal(resolveInitialModel('auto', 480), 'gemini-3.8-flash');
+    assert.equal(resolveInitialModel('auto', null), 'gemini-4-hydrogen');
+    assert.equal(resolveInitialModel('gemini-3.8-flash', 90), 'gemini-3.8-flash');
   } finally {
     if (hadWindow) g.window = prevWindow;
     else delete g.window;
@@ -178,48 +164,20 @@ test('detectScriptMismatch and parseEvaluationMarkdown parse structured JSON out
   assert.equal(cleanWhatsAppText(['```text\nHalo BRI\n```']), 'Halo BRI');
 });
 
-test('OpenRouter free models are selectable, routed separately, and secrets masked', () => {
-  assert.ok(ALL_MODEL_OPTIONS.some((m) => m.id === 'meta/muse-ember-1.1:free' && m.label === 'Muse Ember 1.1 (Free)'));
-  assert.ok(
-    ALL_MODEL_OPTIONS.some(
-      (m) =>
-        m.id === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' &&
-        m.label === 'Nemotron 3 Nano Omni (Free)'
-    )
+test('model selector is Gemini-only and secrets are masked', () => {
+  assert.deepEqual(
+    ALL_MODEL_OPTIONS.map((m) => m.id),
+    ['auto', 'gemini-4-hydrogen', 'gemini-4-hydrogen-fast', 'gemini-3.8-flash', 'gemini-3.6-flash']
   );
-  assert.equal(isOpenRouterModel('meta/muse-ember-1.1:free'), true);
-  assert.equal(isOpenRouterModel('gemini-4-hydrogen'), false);
-  // OpenRouter ids must not leak into a Gemini model's fallback chain.
   assert.equal(getModelFallbackChain('gemini-4-hydrogen').includes('meta/muse-ember-1.1:free'), false);
   assert.equal(
     getModelFallbackChain('gemini-4-hydrogen').includes('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'),
     false
   );
-  assert.equal(
-    formatModelRouteBadge('meta/muse-ember-1.1:free', 'meta/muse-ember-1.1:free', false),
-    'Muse Ember Free'
-  );
-  const masked = maskApiKeyValues('failed Bearer sk-or-abc123 key=secret123', ['secret123']);
-  assert.equal(masked.includes('sk-or-abc123'), false);
+  assert.equal(formatModelRouteBadge('gemini-4-hydrogen', 'gemini-4-hydrogen', false), '4 Hydrogen');
+  const masked = maskApiKeyValues('failed Bearer abc123XYZ key=secret123', ['secret123']);
+  assert.equal(masked.includes('abc123XYZ'), false);
   assert.equal(masked.includes('secret123'), false);
-});
-
-test('Groq transcript is timestamped, storage key is groq_api_key, and gsk_ secrets are masked', () => {
-  assert.equal(STORAGE_KEYS.GROQ_API_KEY, 'groq_api_key');
-  assert.equal(
-    formatGroqTranscript({
-      text: 'fallback penuh',
-      segments: [
-        { start: 5, end: 9, text: ' Selamat pagi. ' },
-        { start: 65, end: 70, text: 'Silakan duduk.' },
-        { start: 70, end: 71, text: '  ' },
-      ],
-    }),
-    '[00:05] Selamat pagi.\n[01:05] Silakan duduk.'
-  );
-  assert.equal(formatGroqTranscript({ text: 'hanya teks', segments: [] }), 'hanya teks');
-  const masked = maskApiKeyValues('Groq failed Bearer gsk_abc123XYZ', []);
-  assert.equal(masked.includes('gsk_abc123XYZ'), false);
 });
 
 test('buildBoundedGuidesText truncates text beyond MAX_GUIDE_CHARS', () => {
