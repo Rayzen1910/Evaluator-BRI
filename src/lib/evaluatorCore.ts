@@ -247,6 +247,7 @@ ${guidesText.trim() || '(tidak ada file panduan yang dilampirkan)'}${longNote}${
 
 export const STORAGE_KEYS = {
   CUSTOM_API_KEY: 'custom_gemini_api_key',
+  OPENROUTER_API_KEY: 'openrouter_api_key',
   API_KEY: 'bri_eval_gemini_key',
   LEGACY_API_KEY: 'gemini_api_key',
   USE_SERVER_DEFAULT_KEY: 'bri_eval_use_server_key',
@@ -309,7 +310,46 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
   },
 ];
 
-export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [AUTO_MODEL_OPTION, ...FREE_GEMINI_MODELS];
+export const OPENROUTER_MODEL_OPTIONS: GeminiModelOption[] = [
+  {
+    id: 'meta/muse-ember-1.1:free',
+    label: 'Muse Ember 1.1 (Free)',
+    shortLabel: 'Muse Ember Free',
+    badge: 'OpenRouter Free',
+    pros: 'Model omni-modal gratis lewat OpenRouter; membaca video dan audio secara langsung.',
+    cons: 'Membutuhkan OpenRouter API Key pribadi dan kuota/laju model free dapat berubah.',
+  },
+  {
+    id: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+    label: 'Nemotron 3 Nano Omni (Free)',
+    shortLabel: 'Nemotron Omni Free',
+    badge: 'OpenRouter Free',
+    pros: 'Model omni-modal gratis lewat OpenRouter dengan penalaran bawaan.',
+    cons: 'Membutuhkan OpenRouter API Key pribadi dan kuota/laju model free dapat berubah.',
+  },
+];
+
+export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [
+  AUTO_MODEL_OPTION,
+  ...FREE_GEMINI_MODELS,
+  ...OPENROUTER_MODEL_OPTIONS,
+];
+
+export function isOpenRouterModel(modelId: string): boolean {
+  return OPENROUTER_MODEL_OPTIONS.some((m) => m.id === modelId);
+}
+
+/** Sembunyikan nilai secret (dan token Bearer/sk-or-*) sebelum pesan error ditampilkan. */
+export function maskApiKeyValues(text: string, secrets: Iterable<string | null | undefined>): string {
+  let out = String(text || '');
+  for (const secret of secrets) {
+    const value = (secret || '').trim();
+    if (value) out = out.split(value).join('***');
+  }
+  return out
+    .replace(/\bsk-or-[A-Za-z0-9_-]+/g, '***')
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1***');
+}
 
 export const DEFAULT_GEMINI_MODEL = AUTO_MODEL_OPTION.id;
 
@@ -518,7 +558,7 @@ export function formatModelRouteBadge(
   usedModel: string,
   didFallback: boolean
 ): string {
-  const short = FREE_GEMINI_MODELS.find((m) => m.id === usedModel)?.shortLabel || usedModel;
+  const short = ALL_MODEL_OPTIONS.find((m) => m.id === usedModel)?.shortLabel || usedModel;
   if (selectedMode === 'auto') {
     return didFallback ? `Auto -> Fallback ${short}` : `Auto -> ${short}`;
   }

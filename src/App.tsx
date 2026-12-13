@@ -20,6 +20,7 @@ import {
   formatWeekId,
   getCustomStoredApiKey,
   getMondayOfCurrentWeek,
+  getOpenRouterApiKey,
   getUseServerDefaultKey,
   getVideoDurationSeconds,
   GuideItem,
@@ -35,6 +36,7 @@ import {
   SAMPLE_RESULT,
   saveCustomStoredApiKey,
   saveGuidesToStorage,
+  saveOpenRouterApiKey,
   setUseServerDefaultKey,
   STORAGE_KEYS,
 } from './lib/evaluator';
@@ -107,6 +109,12 @@ export default function App() {
   const [showInlineApiKey, setShowInlineApiKey] = useState(false);
   const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
   const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
+  // Opsional: OpenRouter API Key (stored locally in openrouter_api_key, terpisah dari Gemini)
+  const [openRouterApiKey, setOpenRouterApiKey] = useState<string>(() => getOpenRouterApiKey());
+  const [settingsOpenRouterInput, setSettingsOpenRouterInput] = useState<string>(() =>
+    getOpenRouterApiKey()
+  );
+  const [showSettingsOpenRouterKey, setShowSettingsOpenRouterKey] = useState(false);
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
   const [showAllChangelog, setShowAllChangelog] = useState(false);
   const [extGuideOpen, setExtGuideOpen] = useState(false);
@@ -383,6 +391,31 @@ export default function App() {
     setTimeout(() => setApiKeyFeedback(''), 3500);
   };
 
+  const persistOpenRouterApiKey = (nextKey: string) => {
+    const trimmed = nextKey.trim();
+    saveOpenRouterApiKey(trimmed);
+    setOpenRouterApiKey(trimmed);
+    setSettingsOpenRouterInput(trimmed);
+  };
+
+  const handleSaveSettingsOpenRouterApiKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = settingsOpenRouterInput.trim();
+    persistOpenRouterApiKey(trimmed);
+    setApiKeyFeedback(
+      trimmed
+        ? 'API Key OpenRouter berhasil disimpan di perangkat ini.'
+        : 'API Key OpenRouter dikosongkan.'
+    );
+    setTimeout(() => setApiKeyFeedback(''), 3500);
+  };
+
+  const handleResetSettingsOpenRouterApiKey = () => {
+    persistOpenRouterApiKey('');
+    setApiKeyFeedback('API Key OpenRouter dihapus.');
+    setTimeout(() => setApiKeyFeedback(''), 3500);
+  };
+
   const handleConfirmClearLocalCache = async () => {
     const nowWeekId = formatWeekId(getMondayOfCurrentWeek());
     await clearGuidesFromStorage(nowWeekId);
@@ -613,6 +646,7 @@ export default function App() {
             userPrompt,
             isolateVoice,
             durationSeconds: dur,
+            guides,
             onProgress: (pct) => updateQueueItem(item.id, { progress: pct }),
             onStatus: (detail) => updateQueueItem(item.id, { statusDetail: detail }),
             onStageChange: (stage) =>
@@ -2516,6 +2550,71 @@ export default function App() {
                   </button>
                 </div>
               </form>
+
+              {/* OpenRouter (opsional) — terpisah dari Gemini API Key di atas */}
+              <div className="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">
+                <div>
+                  <h4 className="font-headline text-headline-sm text-on-surface">
+                    OpenRouter API Key (Opsional)
+                  </h4>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Hanya dipakai untuk model free omni-modal OpenRouter (Muse Ember 1.1 (Free) /
+                    Nemotron 3 Nano Omni (Free)). Tersimpan lokal di perangkat ini (
+                    <code>openrouter_api_key</code>) dan tidak mengubah Gemini API Key Anda.
+                  </p>
+                </div>
+                {openRouterApiKey && (
+                  <span className="inline-flex w-fit items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                    OpenRouter Terhubung
+                  </span>
+                )}
+                <form onSubmit={handleSaveSettingsOpenRouterApiKey} className="flex flex-col gap-gutter-sm">
+                  <div className="relative flex items-center">
+                    <input
+                      type={showSettingsOpenRouterKey ? 'text' : 'password'}
+                      value={settingsOpenRouterInput}
+                      onChange={(e) => setSettingsOpenRouterInput(e.target.value)}
+                      placeholder="Masukkan OpenRouter API Key Anda (sk-or-...)..."
+                      autoComplete="off"
+                      aria-label="OpenRouter API Key"
+                      className="w-full min-h-[42px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsOpenRouterKey(!showSettingsOpenRouterKey)}
+                      aria-label={showSettingsOpenRouterKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                      className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {showSettingsOpenRouterKey ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                    <button
+                      type="submit"
+                      className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        save
+                      </span>
+                      <span>Simpan OpenRouter Key</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!openRouterApiKey}
+                      onClick={handleResetSettingsOpenRouterApiKey}
+                      className="min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all disabled:opacity-45"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        delete_outline
+                      </span>
+                      <span>Hapus OpenRouter Key</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
             </section>
 
             {/* Kartu 2: Panduan Singkat & Manajemen Penyimpanan */}

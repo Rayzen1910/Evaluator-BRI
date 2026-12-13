@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.1';
+export const CURRENT_APP_VERSION = '1.7.2';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.1',
-    title: 'v1.7.1 (Terbaru) — Reasoning-First Schema & Validasi Otomatis Pass 2',
+    version: '1.7.2',
+    title: 'v1.7.2 (Terbaru) — Dukungan OpenRouter Free Omni-Modal (Opsional)',
     isLatest: true,
+    summary:
+      'Model Muse Ember 1.1 (Free) dan Nemotron 3 Nano Omni (Free) dari OpenRouter kini dapat dipilih sebagai alternatif Gemini, dengan OpenRouter API Key opsional yang tersimpan terpisah di perangkat.',
+    highlights: [
+      'Pilihan model baru di pemilih model: Muse Ember 1.1 (Free) dan Nemotron 3 Nano Omni (Free) lewat OpenRouter',
+      'Pengaturan OpenRouter API Key opsional di Settings > Konfigurasi API Key (tersimpan sebagai openrouter_api_key) tanpa mengubah Gemini API Key',
+      'Saat model OpenRouter dipilih, video dikirim langsung sebagai video_url base64 ke OpenRouter bersama SYSTEM_INSTRUCTION_V6 dan panduan resmi, lalu hasilnya diparsing menjadi JSON evaluasi yang sama',
+      'API key disensor dari pesan error; alur Gemini (server, BYOK, fallback, antrean) tidak berubah',
+    ],
+  },
+  {
+    version: '1.7.1',
+    title: 'v1.7.1 — Reasoning-First Schema & Validasi Otomatis Pass 2',
     summary:
       'Tahap 2 kini memakai responseJsonSchema reasoning-first (scriptChecklist wajib pertama sebelum kesimpulan) dan post-validasi TypeScript deterministik untuk menyelaraskan findings, ringkasan WhatsApp, dan status SLA dengan durasi video.',
     highlights: [

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ALL_MODEL_OPTIONS,
   buildBoundedGuidesText,
   cleanWhatsAppText,
   detectScriptMismatch,
@@ -9,6 +10,8 @@ import {
   formatWeekId,
   getModelFallbackChain,
   getMondayOfCurrentWeek,
+  isOpenRouterModel,
+  maskApiKeyValues,
   MAX_GUIDE_CHARS,
   parseEvaluationMarkdown,
   resolveInitialModel,
@@ -97,6 +100,7 @@ test('resolveInitialModel routes Auto mode by video duration and respects manual
   assert.equal(resolveInitialModel('gemini-3.6-flash', 300), 'gemini-3.6-flash');
   assert.deepEqual(getModelFallbackChain('gemini-4-hydrogen'), [
     'gemini-4-hydrogen',
+    'gemini-4-hydrogen-fast',
     'gemini-3.8-flash',
     'gemini-3.6-flash',
   ]);
@@ -141,6 +145,28 @@ test('detectScriptMismatch and parseEvaluationMarkdown parse structured JSON out
   assert.equal(parsed.findings?.length, 1);
   assert.deepEqual(parsed.whatsappLines, ['Video 1 — Budi', '01:55 - Belum edukasi BRImo sebelum penutup']);
   assert.equal(cleanWhatsAppText(['```text\nHalo BRI\n```']), 'Halo BRI');
+});
+
+test('OpenRouter free models are selectable, routed separately, and secrets masked', () => {
+  assert.ok(ALL_MODEL_OPTIONS.some((m) => m.id === 'meta/muse-ember-1.1:free' && m.label === 'Muse Ember 1.1 (Free)'));
+  assert.ok(
+    ALL_MODEL_OPTIONS.some(
+      (m) =>
+        m.id === 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free' &&
+        m.label === 'Nemotron 3 Nano Omni (Free)'
+    )
+  );
+  assert.equal(isOpenRouterModel('meta/muse-ember-1.1:free'), true);
+  assert.equal(isOpenRouterModel('gemini-4-hydrogen'), false);
+  // OpenRouter ids must not leak into the Gemini fallback chain.
+  assert.equal(getModelFallbackChain('meta/muse-ember-1.1:free').includes('meta/muse-ember-1.1:free'), false);
+  assert.equal(
+    formatModelRouteBadge('meta/muse-ember-1.1:free', 'meta/muse-ember-1.1:free', false),
+    'Muse Ember Free'
+  );
+  const masked = maskApiKeyValues('failed Bearer sk-or-abc123 key=secret123', ['secret123']);
+  assert.equal(masked.includes('sk-or-abc123'), false);
+  assert.equal(masked.includes('secret123'), false);
 });
 
 test('buildBoundedGuidesText truncates text beyond MAX_GUIDE_CHARS', () => {

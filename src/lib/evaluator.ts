@@ -3,6 +3,7 @@ import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import mammoth from 'mammoth';
 import {
+  ALL_MODEL_OPTIONS,
   FREE_GEMINI_MODELS,
   getModelFallbackChain,
   GuideItem,
@@ -14,8 +15,11 @@ import {
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
   PASS2_RESPONSE_SCHEMA,
+  buildBoundedGuidesText,
   buildPass1ObservePrompt,
   buildPass2AuditPrompt,
+  isOpenRouterModel,
+  maskApiKeyValues,
   postValidateEvaluationResult,
   tryParseEvalJson,
 } from './evaluatorCore';
@@ -48,6 +52,23 @@ export function saveCustomStoredApiKey(key: string): void {
     safeRemoveItem(STORAGE_KEYS.API_KEY);
     safeRemoveItem(STORAGE_KEYS.LEGACY_API_KEY);
   }
+}
+
+export function getOpenRouterApiKey(): string {
+  return (safeGetItem(STORAGE_KEYS.OPENROUTER_API_KEY) || '').trim();
+}
+
+export function saveOpenRouterApiKey(key: string): void {
+  const trimmed = key.trim();
+  if (trimmed) {
+    safeSetItem(STORAGE_KEYS.OPENROUTER_API_KEY, trimmed);
+  } else {
+    safeRemoveItem(STORAGE_KEYS.OPENROUTER_API_KEY);
+  }
+}
+
+export function maskApiKeysInText(text: string): string {
+  return maskApiKeyValues(text, [getOpenRouterApiKey(), getCustomStoredApiKey()]);
 }
 
 export function getUseServerDefaultKey(): boolean {
@@ -1197,6 +1218,151 @@ async function generateDirectContent(params: {
   return postValidateRawText(rawText, durationSeconds);
 }
 
+async function fileToBase64DataUri(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  const CHUNK = 0x8000;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return `data:${file.type || 'video/mp4'};base64,${btoa(binary)}`;
+}
+
+/**
+ * Evaluasi langsung via OpenRouter (model omni-modal free). Video dikirim sebagai
+ * video_url base64 data URI bersama SYSTEM_INSTRUCTION_V6 dan panduan terbatas
+ * (buildBoundedGuidesText); respons diparsing menjadi GeminiEvalJson.
+ */
+export async function evaluateVideoOpenRouter(params: {
+  apiKey?: string;
+  file: File;
+  initialModel: string;
+  userPrompt: string;
+  isolateVoice: boolean;
+  durationSeconds?: number | null;
+  guides?: GuideItem[];
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
+  signal?: AbortSignal;
+}): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+  const {
+    file,
+    initialModel,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    guides,
+    onProgress,
+    onStatus,
+    onStageChange,
+    signal,
+  } = params;
+  const apiKey = (params.apiKey || '').trim() || getOpenRouterApiKey();
+  if (!apiKey) {
+    throw new Error(
+      'API Key OpenRouter belum diisi. Isi di menu Settings > Konfigurasi API Key (OpenRouter), lalu coba lagi.'
+    );
+  }
+
+  const modelLabel = ALL_MODEL_OPTIONS.find((m) => m.id === initialModel)?.label || initialModel;
+  const systemText = isolateVoice
+    ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
+    : SYSTEM_INSTRUCTION_V6;
+  // userPrompt dari App biasanya sudah memuat buildBoundedGuidesText(guides);
+  // guard dedupe ini hanya menambahkannya bila caller belum menyertakannya.
+  const guidesText = guides?.length ? buildBoundedGuidesText(guides) : '';
+  const textPrompt =
+    guidesText && !userPrompt.includes(guidesText.slice(0, 80))
+      ? `${userPrompt}\n\nKUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:\n${guidesText}`
+      : userPrompt;
+
+  onStageChange?.('analyzing');
+  onStatus(`Menganalisis (${modelLabel})...`);
+  onProgress(60);
+  const videoUrl = await fileToBase64DataUri(file);
+
+  const rawText = await executeWithModelBackoffRetry({
+    attemptFn: async () => {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: initialModel,
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: systemText },
+            {
+              role: 'user',
+              content: [
+                { type: 'text', text: textPrompt },
+                { type: 'video_url', video_url: { url: videoUrl } },
+              ],
+            },
+          ],
+        }),
+      });
+
+      const bodyText = await res.text();
+      if (!res.ok) {
+        const hint =
+          res.status === 401 || res.status === 403
+            ? 'API Key OpenRouter tidak valid atau akses ditolak. Periksa kembali di menu Settings > Konfigurasi API Key (OpenRouter). '
+            : '';
+        throw new AnalyzeHttpError(
+          maskApiKeysInText(`OpenRouter error (${res.status}): ${hint}${bodyText.slice(0, 500)}`),
+          res.status
+        );
+      }
+
+      let content = '';
+      try {
+        const parsed = JSON.parse(bodyText) as {
+          choices?: Array<{ message?: { content?: unknown } }>;
+        };
+        const rawContent = parsed.choices?.[0]?.message?.content;
+        content = Array.isArray(rawContent)
+          ? rawContent
+              .map((part) =>
+                part && typeof part === 'object' && 'text' in part
+                  ? String((part as { text?: unknown }).text || '')
+                  : ''
+              )
+              .join('')
+          : String(rawContent || '');
+      } catch {
+        throw new AnalyzeHttpError(
+          'empty_response: Respons OpenRouter bukan JSON valid.',
+          502,
+          'empty_response'
+        );
+      }
+
+      const evalJson = tryParseEvalJson(content);
+      if (!evalJson) {
+        throw new AnalyzeHttpError(
+          maskApiKeysInText('empty_response: Respons OpenRouter kosong atau bukan JSON evaluasi yang valid.'),
+          502,
+          'empty_response'
+        );
+      }
+      return postValidateRawText(JSON.stringify(evalJson), durationSeconds);
+    },
+    modelLabel,
+    onStatus,
+    signal,
+  });
+
+  onProgress(100);
+  onStatus('Selesai');
+  return { rawText, usedModel: initialModel, didFallback: false };
+}
+
 async function evaluateVideoDirect(params: {
   apiKey: string;
   file: File;
@@ -1204,6 +1370,7 @@ async function evaluateVideoDirect(params: {
   userPrompt: string;
   isolateVoice: boolean;
   durationSeconds?: number | null;
+  guides?: GuideItem[];
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
@@ -1217,12 +1384,28 @@ async function evaluateVideoDirect(params: {
     userPrompt,
     isolateVoice,
     durationSeconds,
+    guides,
     onProgress,
     onStatus,
     onStageChange,
     onFallback,
     signal,
   } = params;
+
+  if (isOpenRouterModel(initialModel)) {
+    return evaluateVideoOpenRouter({
+      file,
+      initialModel,
+      userPrompt,
+      isolateVoice,
+      durationSeconds,
+      guides,
+      onProgress,
+      onStatus,
+      onStageChange,
+      signal,
+    });
+  }
 
   onStatus('Mengunggah Video...');
   onStageChange?.('uploading');
@@ -1392,6 +1575,7 @@ export async function evaluateVideoViaServer(params: {
   userPrompt: string;
   isolateVoice?: boolean;
   durationSeconds?: number | null;
+  guides?: GuideItem[];
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
@@ -1404,12 +1588,28 @@ export async function evaluateVideoViaServer(params: {
     userPrompt,
     isolateVoice = true,
     durationSeconds,
+    guides,
     onProgress,
     onStatus,
     onStageChange,
     onFallback,
     signal,
   } = params;
+
+  if (isOpenRouterModel(initialModel)) {
+    return evaluateVideoOpenRouter({
+      file,
+      initialModel,
+      userPrompt,
+      isolateVoice,
+      durationSeconds,
+      guides,
+      onProgress,
+      onStatus,
+      onStageChange,
+      signal,
+    });
+  }
 
   const customApiKey = getCustomStoredApiKey();
   if (customApiKey) {
