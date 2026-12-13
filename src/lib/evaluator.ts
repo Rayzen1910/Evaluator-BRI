@@ -385,9 +385,15 @@ async function executeWithModelBackoffRetry(params: {
   attemptFn: () => Promise<string>;
   modelLabel: string;
   onStatus: (status: string) => void;
+  onStageProgress?: StageProgressCallback;
+  stage?: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string };
   signal?: AbortSignal;
 }): Promise<string> {
-  const { attemptFn, modelLabel, onStatus, signal } = params;
+  const { attemptFn, modelLabel, onStatus, onStageProgress, stage, signal } = params;
+  const emitRetryStatus = (msg: string) => {
+    onStatus(msg);
+    if (stage) onStageProgress?.(stage.n, stage.label, msg);
+  };
 
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -421,10 +427,10 @@ async function executeWithModelBackoffRetry(params: {
 
         for (let sec = waitSec; sec >= 1; sec--) {
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-          onStatus(`${reason}, mencoba ulang otomatis (${attempt + 1}/3) dalam ${sec} dtk...`);
+          emitRetryStatus(`${reason}, coba ulang ${attempt + 1}/3 dalam ${sec} dtk...`);
           await abortableDelay(1000, signal);
         }
-        onStatus(`Mencoba ulang ${modelLabel} (${attempt + 1}/3)...`);
+        emitRetryStatus(`Mencoba ulang ${modelLabel} (${attempt + 1}/3)...`);
         continue;
       }
 
@@ -1022,9 +1028,17 @@ async function callDirectGemini(params: {
   temperature?: number;
   compactRetry?: boolean;
   signal?: AbortSignal;
+  onWaitProgress?: (elapsedSec: number) => void;
 }): Promise<string> {
-  const { apiKey, modelPresetId, contents, systemInstruction, compactRetry = false, signal } =
-    params;
+  const {
+    apiKey,
+    modelPresetId,
+    contents,
+    systemInstruction,
+    compactRetry = false,
+    signal,
+    onWaitProgress,
+  } = params;
 
   const spec =
     DIRECT_MODEL_MAP[modelPresetId] ||
@@ -1079,48 +1093,84 @@ async function callDirectGemini(params: {
     };
 
     const request = async (body: string): Promise<string> => {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        signal,
-        headers: { 'Content-Type': 'application/json' },
-        body,
-      });
-
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => '');
-        throw new AnalyzeHttpError(
-          errBody.slice(0, 180) || `Gemini API Error (${res.status})`,
-          res.status
-        );
+      // Timeout per-request: fetch yang macet diabort setelah 120 dtk (bukan hang selamanya);
+      // abort eksternal (tombol batal) tetap diteruskan apa adanya.
+      const controller = new AbortController();
+      const startedAt = Date.now();
+      let timedOut = false;
+      const timeoutTimer = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 120_000);
+      const waitTimer = onWaitProgress
+        ? window.setInterval(() => {
+            onWaitProgress(Math.round((Date.now() - startedAt) / 1000));
+          }, 5000)
+        : undefined;
+      const onExternalAbort = () => controller.abort(signal?.reason);
+      if (signal?.aborted) {
+        controller.abort(signal.reason);
+      } else {
+        signal?.addEventListener('abort', onExternalAbort, { once: true });
       }
+      try {
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        });
 
-      const data = (await res.json()) as {
-        candidates?: Array<{
-          finishReason?: string;
-          content?: { parts?: Array<{ text?: string }> };
-        }>;
-      };
-      const candidate = data.candidates?.[0];
-      const rawText = (candidate?.content?.parts || [])
-        .map((p) => p.text || '')
-        .join('')
-        .trim();
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => '');
+          throw new AnalyzeHttpError(
+            errBody.slice(0, 180) || `Gemini API Error (${res.status})`,
+            res.status
+          );
+        }
 
-      if (!rawText) {
-        throw new AnalyzeHttpError(
-          'empty_response: AI mengembalikan respons kosong.',
-          502,
-          'empty_response'
-        );
+        const data = (await res.json()) as {
+          candidates?: Array<{
+            finishReason?: string;
+            content?: { parts?: Array<{ text?: string }> };
+          }>;
+        };
+        const candidate = data.candidates?.[0];
+        const rawText = (candidate?.content?.parts || [])
+          .map((p) => p.text || '')
+          .join('')
+          .trim();
+
+        if (!rawText) {
+          throw new AnalyzeHttpError(
+            'empty_response: AI mengembalikan respons kosong.',
+            502,
+            'empty_response'
+          );
+        }
+        if (candidate?.finishReason === 'MAX_TOKENS') {
+          throw new AnalyzeHttpError(
+            'truncated_json: Hasil JSON dari AI terpotong karena respons terlalu panjang.',
+            502,
+            'truncated_json'
+          );
+        }
+        return rawText;
+      } catch (err) {
+        // Timeout (bukan batal manual) -> 408 agar retry/fallback lapisan pemanggil berjalan,
+        // bukan berhenti sebagai AbortError.
+        if (timedOut && !signal?.aborted) {
+          throw new AnalyzeHttpError(
+            'timeout: Respons Gemini tidak selesai dalam 120 dtk.',
+            408
+          );
+        }
+        throw err;
+      } finally {
+        window.clearTimeout(timeoutTimer);
+        if (waitTimer !== undefined) window.clearInterval(waitTimer);
+        signal?.removeEventListener('abort', onExternalAbort);
       }
-      if (candidate?.finishReason === 'MAX_TOKENS') {
-        throw new AnalyzeHttpError(
-          'truncated_json: Hasil JSON dari AI terpotong karena respons terlalu panjang.',
-          502,
-          'truncated_json'
-        );
-      }
-      return rawText;
     };
 
     // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, buang responseJsonSchema bila ditolak,
@@ -1481,6 +1531,12 @@ async function generateDirectContent(params: {
       thinkingLevel: passThinkingLevel,
       temperature: 0.1,
       signal,
+      onWaitProgress: (sec) =>
+        stage(
+          3,
+          'Observasi visual & gerakan',
+          `Mengamati gestur, postur & objek frame demi frame... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+        ),
     })
   ).trim();
   if (!visualText) {
@@ -1523,7 +1579,18 @@ async function generateDirectContent(params: {
       }
     }
     if (!audioText) {
-    const transcribeAudio = async (uri: string, audioMime: string, promptText: string) =>
+    const waitStage5 = (sec: number) =>
+      stage(
+        5,
+        'Transkripsi audio-only',
+        `Mendengarkan audio murni & mentranskripsikan verbatim... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+      );
+    const transcribeAudio = async (
+      uri: string,
+      audioMime: string,
+      promptText: string,
+      onWaitProgress: (elapsedSec: number) => void = waitStage5
+    ) =>
       (
         await callDirectGemini({
           apiKey,
@@ -1537,6 +1604,7 @@ async function generateDirectContent(params: {
           thinkingLevel: passThinkingLevel,
           temperature: 0.1,
           signal,
+          onWaitProgress,
         })
       ).trim();
     const singlePassPrompt = () =>
@@ -1594,7 +1662,13 @@ async function generateDirectContent(params: {
           const chunkText = await transcribeAudio(
             ready.uri!,
             ready.mimeType || 'audio/wav',
-            buildAudioTranscriptPrompt(guidesText, startSec)
+            buildAudioTranscriptPrompt(guidesText, startSec),
+            (sec) =>
+              stage(
+                5,
+                'Transkripsi audio-only',
+                `Audio ${i + 1}/${ranges.length}: mentranskripsikan ${startSec}-${endSec} dtk... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+              )
           );
           if (!chunkText) {
             throw new AnalyzeHttpError(
@@ -1662,6 +1736,12 @@ async function generateDirectContent(params: {
       responseJsonSchema: PASS2_RESPONSE_SCHEMA,
       temperature: 0.1,
       signal,
+      onWaitProgress: (sec) =>
+        stage(
+          6,
+          'Cross-check kesesuaian skrip',
+          `Mengaudit checklist skrip terhadap observasi visual + audio... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+        ),
     })
   ).trim();
   onProgress?.(94);
@@ -1726,6 +1806,12 @@ async function generateDirectContent(params: {
       thinkingLevel: passThinkingLevel,
       temperature: 0.1,
       signal,
+      onWaitProgress: (sec) =>
+        stage(
+          7,
+          'Re-verify audio terarget',
+          `Mengecek ulang rentang ${range.startSec}-${range.endSec} dtk (${range.reason || 'poin meragukan'})... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+        ),
     });
     onProgress?.(98);
     return mergeReverifyIntoResult(validatedText, reverifyText, range, durationSeconds);
@@ -1870,6 +1956,17 @@ async function evaluateVideoDirect(params: {
     onStageProgress?.(n, label, detail);
     onStatus(detail);
   };
+  // Stage aktif terakhir (3-6 dari generateDirectContent) agar status retry backoff
+  // tetap ter-update via onStageProgress, bukan hanya teks status.
+  const activeStage: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string } = {
+    n: 3,
+    label: 'Observasi visual & gerakan',
+  };
+  const trackedOnStageProgress: StageProgressCallback = (n, label, detail) => {
+    activeStage.n = n;
+    activeStage.label = label;
+    onStageProgress?.(n, label, detail);
+  };
 
   // Stage 1: checklist skrip dibangun dari guidesText + panduan gambar (diaudit reasoning-first pada Stage 6).
   stage(
@@ -1974,11 +2071,13 @@ async function evaluateVideoDirect(params: {
               compactRetry: false,
               onStatus,
               onProgress,
-              onStageProgress,
+              onStageProgress: trackedOnStageProgress,
               signal,
             }),
           modelLabel,
           onStatus,
+          onStageProgress: trackedOnStageProgress,
+          stage: activeStage,
           signal,
         });
         onProgress(100);
@@ -2026,7 +2125,7 @@ async function evaluateVideoDirect(params: {
               compactRetry: true,
               onStatus,
               onProgress,
-              onStageProgress,
+              onStageProgress: trackedOnStageProgress,
               signal,
             });
             onProgress(100);
@@ -2059,7 +2158,9 @@ async function evaluateVideoDirect(params: {
 
     for (let sec = 60; sec >= 1; sec--) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      onStatus(`Semua model sedang sibuk. Mencoba lagi (${lowestLabel}) dalam ${sec} dtk...`);
+      const busyMsg = `Semua model sedang sibuk. Mencoba lagi (${lowestLabel}) dalam ${sec} dtk...`;
+      onStatus(busyMsg);
+      onStageProgress?.(activeStage.n, activeStage.label, busyMsg);
       await abortableDelay(1000, signal);
     }
 
@@ -2083,7 +2184,7 @@ async function evaluateVideoDirect(params: {
       compactRetry: true,
       onStatus,
       onProgress,
-      onStageProgress,
+      onStageProgress: trackedOnStageProgress,
       signal,
     });
     onProgress(100);

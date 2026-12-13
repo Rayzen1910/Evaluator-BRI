@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.1';
+export const CURRENT_APP_VERSION = '1.9.2';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.1',
-    title: 'v1.9.1 (Terbaru) — Deepgram Nova-3 Opsional di Stage 5 & Cek Audio',
+    version: '1.9.2',
+    title: 'v1.9.2 (Terbaru) — Timeout 120 Detik & Progres Live Stage 3–6',
     isLatest: true,
+    summary:
+      'Permintaan Gemini generateContent kini dibungkus AbortController dengan timeout 120 detik per request, sehingga request yang macet berhenti bersih lalu memicu retry/fallback alih-alih hang selamanya. Selama menunggu lama dan retry backoff 429/503/500, detail tahap Stage 3–6 diperbarui live (hitungan mundur coba ulang + elapsed detik) lewat onStageProgress agar persentase tidak terlihat beku.',
+    highlights: [
+      'callDirectGemini: AbortController timeout 120_000 ms per request generateContent; timeout dilempar sebagai error 408 yang dapat di-retry/fallback (batal manual tetap AbortError).',
+      'onWaitProgress tiap 5 dtk memperbarui detail Stage 3/5/6/7 ("menunggu respons Gemini N dtk (timeout 120 dtk)..."); retry 429/503/500 kini "Server sibuk (503), coba ulang 2/3 dalam 10 dtk..." via onStageProgress + onStatus.',
+    ],
+  },
+  {
+    version: '1.9.1',
+    title: 'v1.9.1 — Deepgram Nova-3 Opsional di Stage 5 & Cek Audio',
     summary:
       'Stage 5 (selain mode visual_inspection) dan tombol "Cek Audio" kini dapat memakai Deepgram Nova-3 bila Deepgram API Key opsional diisi di Settings: audio WAV 24 kHz diiris 70 detik (overlap 3 detik, di bawah batas Vercel) dengan keyterm BRI dari skrip, lalu diformat [MM:SS] Speaker. Bila kunci kosong atau Deepgram gagal, transkripsi otomatis fallback ke Gemini 24 kHz — evaluasi tidak berhenti.',
     highlights: [
