@@ -26,6 +26,7 @@ import {
   getUseServerDefaultKey,
   getVideoDurationSeconds,
   GuideItem,
+  isValidGeminiApiKey,
   loadGuidesFromStorage,
   parseDocxFile,
   parseEvaluationMarkdown,
@@ -214,6 +215,7 @@ export default function App() {
     getUseServerDefaultKey()
   );
   const [inlineApiKey, setInlineApiKey] = useState('');
+  const [inlineApiKeyError, setInlineApiKeyError] = useState('');
   const [showInlineApiKey, setShowInlineApiKey] = useState(false);
   const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
   const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
@@ -505,9 +507,16 @@ export default function App() {
 
   const handleSaveInlineApiKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = inlineApiKey.trim();
-    if (!trimmed) return;
-    persistCustomApiKey(trimmed);
+    const keys = parseGeminiApiKeys(inlineApiKey);
+    if (keys.length === 0) return;
+    if (keys.some((k) => !isValidGeminiApiKey(k))) {
+      setInlineApiKeyError(
+        'Format API Key tidak valid. Gunakan key berawalan AQ. atau AIza dari Google AI Studio.'
+      );
+      return;
+    }
+    setInlineApiKeyError('');
+    persistCustomApiKey(keys.join('\n'));
     setInlineApiKey('');
     setShowInlineApiKey(false);
   };
@@ -523,7 +532,7 @@ export default function App() {
     const count = parseGeminiApiKeys(normalized).length;
     setApiKeyFeedback(
       count > 0
-        ? `Berhasil disimpan: ${count} API Key di perangkat ini. Bila kuota Key #1 habis (429), evaluasi otomatis beralih ke key berikutnya.`
+        ? `Berhasil disimpan: ${count} API Key di perangkat ini. Bila Key #1 habis kuota (429) atau ditolak (401/403), evaluasi otomatis beralih ke key berikutnya.`
         : 'API Key mandiri dikosongkan.'
     );
     setTimeout(() => setApiKeyFeedback(''), 3500);
@@ -531,7 +540,15 @@ export default function App() {
 
   const handleSaveSettingsApiKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const normalized = parseGeminiApiKeys(settingsApiInput).join('\n');
+    const keys = parseGeminiApiKeys(settingsApiInput);
+    if (keys.some((k) => !isValidGeminiApiKey(k))) {
+      setApiKeyFeedback(
+        'Error: Format API Key tidak valid. Gunakan key berawalan AQ. atau AIza dari Google AI Studio.'
+      );
+      setTimeout(() => setApiKeyFeedback(''), 4000);
+      return;
+    }
+    const normalized = keys.join('\n');
     // Timpa daftar key lama wajib konfirmasi dulu; simpan tanpa perubahan langsung tersimpan.
     if (normalized && customApiKey && normalized !== customApiKey) {
       setConfirmOverwriteApiKey(true);
@@ -1844,8 +1861,11 @@ export default function App() {
                       id="inline-api-key"
                       type={showInlineApiKey ? 'text' : 'password'}
                       value={inlineApiKey}
-                      onChange={(e) => setInlineApiKey(e.target.value)}
-                      placeholder="Tempel API Key dari Google AI Studio..."
+                      onChange={(e) => {
+                        setInlineApiKey(e.target.value);
+                        if (inlineApiKeyError) setInlineApiKeyError('');
+                      }}
+                      placeholder="Tempel API Key (AQ. atau AIza) dari Google AI Studio..."
                       autoComplete="off"
                       className="w-full min-h-[44px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
                     />
@@ -1860,6 +1880,11 @@ export default function App() {
                       </span>
                     </button>
                   </div>
+                  {inlineApiKeyError && (
+                    <p role="alert" className="text-[12px] text-error font-medium">
+                      {inlineApiKeyError}
+                    </p>
+                  )}
                   <p className="text-[12px] text-on-surface-variant">
                     Tersimpan aman hanya di perangkat Anda sendiri (<code>custom_gemini_api_key</code>) dan bisa diubah kapan saja di menu <strong>Settings</strong>.
                   </p>
@@ -3154,7 +3179,7 @@ export default function App() {
                     </h3>
                     <p className="text-body-sm text-on-surface-variant">
                       Setiap pengguna disarankan memakai API Key pribadi agar kuota tidak bentrok.
-                      Boleh isi lebih dari satu key — bila kuota Key #1 habis (429), evaluasi
+                      Boleh isi lebih dari satu key — bila Key #1 habis kuota (429) atau ditolak (401/403), evaluasi
                       otomatis beralih ke key berikutnya.
                     </p>
                   </div>
@@ -3203,7 +3228,14 @@ export default function App() {
               </div>
 
               {apiKeyFeedback && (
-                <div role="status" className="bg-success-container text-on-success-container rounded p-gutter-sm text-body-sm">
+                <div
+                  role="status"
+                  className={`rounded p-gutter-sm text-body-sm ${
+                    apiKeyFeedback.startsWith('Error:')
+                      ? 'bg-error-container text-on-error-container'
+                      : 'bg-success-container text-on-success-container'
+                  }`}
+                >
                   {apiKeyFeedback}
                 </div>
               )}
@@ -3219,7 +3251,7 @@ export default function App() {
                     rows={3}
                     value={settingsApiInput}
                     onChange={(e) => setSettingsApiInput(e.target.value)}
-                    placeholder={'Tempel satu API Key per baris (atau pisahkan dengan koma)...\nContoh:\nAIza...\nAIza...'}
+                    placeholder={'Tempel satu API Key per baris (atau pisahkan dengan koma)...\nContoh:\nAQ....\nAIza...'}
                     autoComplete="off"
                     spellCheck={false}
                     style={{ WebkitTextSecurity: showSettingsApiKey ? 'none' : 'disc' } as React.CSSProperties}

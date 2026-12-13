@@ -693,12 +693,29 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
 
 export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [AUTO_MODEL_OPTION, ...FREE_GEMINI_MODELS];
 
-/** Pecah daftar API key (satu per baris / koma / spasi), buang kosong & duplikat, urutan tetap. */
+/** Pecah daftar API key (satu per baris / koma / spasi), buang tanda kutip, kosong & duplikat, urutan tetap. */
 export function parseGeminiApiKeys(raw: string | null | undefined): string[] {
-  return [...new Set((raw || '').split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
+  return [
+    ...new Set(
+      (raw || '')
+        .split(/[\s,;]+/)
+        .map((k) => k.trim().replace(/^["'`]+|["'`]+$/g, '').trim())
+        .filter(Boolean)
+    ),
+  ];
 }
 
-/** Sembunyikan nilai secret (dan token Bearer) sebelum pesan error ditampilkan. */
+/** Validasi format dasar Gemini API Key (mendukung prefix AQ. dan AIza). */
+export function isValidGeminiApiKey(key: string): boolean {
+  const trimmed = key.trim();
+  return (
+    (trimmed.startsWith('AQ.') || trimmed.startsWith('AIza')) &&
+    trimmed.length >= 10 &&
+    !/\s/.test(trimmed)
+  );
+}
+
+/** Sembunyikan nilai secret (token Bearer, ?key=, x-goog-api-key, AQ./AIza) sebelum pesan error ditampilkan. */
 export function maskApiKeyValues(text: string, secrets: Iterable<string | null | undefined>): string {
   let out = String(text || '');
   for (const secret of secrets) {
@@ -707,7 +724,10 @@ export function maskApiKeyValues(text: string, secrets: Iterable<string | null |
   }
   return out
     .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1***')
-    .replace(/([?&]key=)[^&\s"']+/gi, '$1***');
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1***')
+    .replace(/(x-goog-api-key["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1***')
+    .replace(/\bAQ\.[A-Za-z0-9._-]{8,}/g, 'AQ.***')
+    .replace(/\bAIza[A-Za-z0-9_-]{12,}/g, 'AIza***');
 }
 
 export const DEFAULT_GEMINI_MODEL = AUTO_MODEL_OPTION.id;

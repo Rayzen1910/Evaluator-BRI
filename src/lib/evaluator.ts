@@ -867,11 +867,12 @@ async function uploadDirectWithApiKey(params: {
 
   onStatus('Mengunggah Video...');
   const startRes = await fetch(
-    `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`,
+    'https://generativelanguage.googleapis.com/upload/v1beta/files',
     {
       method: 'POST',
       signal,
       headers: {
+        'x-goog-api-key': apiKey,
         'X-Goog-Upload-Protocol': 'resumable',
         'X-Goog-Upload-Command': 'start',
         'X-Goog-Upload-Header-Content-Length': String(file.size),
@@ -972,8 +973,11 @@ async function waitDirectFileReady(params: {
     await abortableDelay(3000, signal);
 
     const statusRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/${current.name}?key=${encodeURIComponent(apiKey)}`,
-      { signal }
+      `https://generativelanguage.googleapis.com/v1beta/${current.name}`,
+      {
+        signal,
+        headers: { 'x-goog-api-key': apiKey },
+      }
     );
     if (!statusRes.ok) {
       throw new Error(`Gagal memeriksa status video di Gemini (${statusRes.status}).`);
@@ -1058,7 +1062,7 @@ async function callDirectGemini(params: {
     (spec.thinkingLevel ? (compactRetry ? 'LOW' : spec.thinkingLevel) : undefined);
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     spec.apiModel
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  )}:generateContent`;
 
   const callGemini = async (options: {
     contents: unknown[];
@@ -1124,14 +1128,18 @@ async function callDirectGemini(params: {
         const res = await fetch(endpoint, {
           method: 'POST',
           signal: controller.signal,
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           body,
         });
 
         if (!res.ok) {
           const errBody = await res.text().catch(() => '');
+          const safeErrBody = maskApiKeysInText(errBody.slice(0, 180), [apiKey]);
           throw new AnalyzeHttpError(
-            errBody.slice(0, 180) || `Gemini API Error (${res.status})`,
+            safeErrBody || `Gemini API Error (${res.status})`,
             res.status
           );
         }
@@ -1266,10 +1274,11 @@ async function callDirectGemini(params: {
 
 function deleteDirectFile(apiKey: string, name: string | undefined): void {
   if (!name) return;
-  void fetch(
-    `https://generativelanguage.googleapis.com/v1beta/${name}?key=${encodeURIComponent(apiKey)}`,
-    { method: 'DELETE', keepalive: true }
-  ).catch(() => {});
+  void fetch(`https://generativelanguage.googleapis.com/v1beta/${name}`, {
+    method: 'DELETE',
+    keepalive: true,
+    headers: { 'x-goog-api-key': apiKey },
+  }).catch(() => {});
 }
 
 function toWavFile(blob: Blob, sourceName: string, suffix = ''): File {
@@ -2301,9 +2310,9 @@ async function evaluateVideoDirectWithKey(
 
 /**
  * Rotasi multi-key Gemini: coba tiap key tersimpan berurutan. Bila satu key kena 429 persisten
- * (backoff per panggilan di evaluateVideoDirectWithKey sudah habis), lanjut ke key berikut —
- * seluruh alur diulang sehingga video/audio otomatis di-upload ulang karena fileUri Gemini
- * terikat proyek/key asal upload.
+ * (backoff per panggilan di evaluateVideoDirectWithKey sudah habis) atau ditolak (401/403), lanjut ke
+ * key berikut — seluruh alur diulang sehingga video/audio otomatis di-upload ulang karena fileUri
+ * Gemini terikat proyek/key asal upload.
  */
 async function evaluateVideoDirect(
   params: EvaluateVideoDirectParams
@@ -2322,14 +2331,20 @@ async function evaluateVideoDirect(
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
       if (err instanceof Error) err.message = maskApiKeysInText(err.message, keys);
-      const isQuota = getAnalyzeErrorStatus(err) === 429 || isDailyQuotaError(err);
-      if (!isQuota || ki >= keys.length - 1) throw err;
-      const msg = `Kuota Key #${ki + 1} penuh, beralih ke Key #${ki + 2}...`;
+      const errStatus = getAnalyzeErrorStatus(err);
+      const isQuota = errStatus === 429 || isDailyQuotaError(err);
+      const isAuthError = errStatus === 401 || errStatus === 403;
+      if ((!isQuota && !isAuthError) || ki >= keys.length - 1) throw err;
+      const msg = isAuthError
+        ? `Key #${ki + 1} ditolak (${errStatus}), beralih ke Key #${ki + 2}...`
+        : `Kuota Key #${ki + 1} penuh, beralih ke Key #${ki + 2}...`;
       params.onStatus(msg);
       params.onStageProgress?.(2, 'Mengunggah video & audio', msg);
     }
   }
-  throw new Error('Semua API Key habis kuotanya (429). Periksa kembali daftar key di Settings > Konfigurasi API Key.');
+  throw new Error(
+    'Semua API Key gagal atau habis kuotanya (429/401/403). Periksa kembali daftar key di Settings > Konfigurasi API Key.'
+  );
 }
 
 export async function evaluateVideoViaServer(params: {

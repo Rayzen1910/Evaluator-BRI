@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.6';
+export const CURRENT_APP_VERSION = '1.9.7';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.6',
-    title: 'v1.9.6 (Terbaru) — Audit Keamanan, Efisiensi RAM Audio & Stabilitas Riwayat',
+    version: '1.9.7',
+    title: 'v1.9.7 (Terbaru) — Dukungan API Key AQ. & Rotasi Otomatis 401/403',
     isLatest: true,
+    summary:
+      'Memperbaiki error 401 ACCESS_TOKEN_TYPE_UNSUPPORTED pada API Key baru Google AI Studio berawalan AQ. dengan mengirim key via header x-goog-api-key, memperluas rotasi multi-key ke error 401/403 selain 429, serta memperketat validasi dan sanitasi token.',
+    highlights: [
+      'Autentikasi AQ. & AIza: seluruh request Gemini File API (upload/status/delete) & generateContent kini memakai header x-goog-api-key tanpa ?key= di URL.',
+      'Validasi & Parser: mendukung prefix AQ. dan AIza serta membersihkan spasi dan tanda kutip saat menyimpan key.',
+      'Rotasi & Keamanan: evaluateVideoDirect otomatis beralih ke key berikutnya pada 401/403 maupun 429, dan maskApiKeyValues menyamarkan x-goog-api-key serta token AQ./AIza.',
+    ],
+  },
+  {
+    version: '1.9.6',
+    title: 'v1.9.6 — Audit Keamanan, Efisiensi RAM Audio & Stabilitas Riwayat',
     summary:
       'Memperketat sanitasi API Key pada seluruh respons error server & recheck audio, mengurangi puncak pemakaian RAM browser saat pemotongan WAV 24 kHz pada video panjang dengan dekode audio satu kali, menambahkan batas ukuran payload pada handler lokal & Deepgram, serta menormalkan data riwayat lama agar bebas crash.',
     highlights: [
