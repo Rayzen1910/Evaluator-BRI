@@ -180,6 +180,42 @@ function isMediaResolutionUnsupported(err: unknown): boolean {
   return msg.includes("media") || msg.includes("resolution") || msg.includes("invalid argument");
 }
 
+function isVideoMetadataUnsupported(err: unknown): boolean {
+  const status = getHttpStatusFromError(err);
+  if (status !== 400 && status !== 404) return false;
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  return (
+    msg.includes("videometadata") ||
+    msg.includes("video_metadata") ||
+    msg.includes("fps") ||
+    msg.includes("invalid argument")
+  );
+}
+
+function containsVideoMetadata(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsVideoMetadata);
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>).some(
+      ([key, val]) => key === "videoMetadata" || containsVideoMetadata(val)
+    );
+  }
+  return false;
+}
+
+function stripVideoMetadata<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripVideoMetadata(item)) as T;
+  }
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (key !== "videoMetadata") out[key] = stripVideoMetadata(val);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -645,55 +681,66 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           };
 
           const startStream = (
+            contents: ContentListUnion,
             mediaResolution: MediaResolution | undefined,
             thinkingLevel: ThinkingLevel | undefined,
             responseJsonSchema: unknown
           ) =>
             ai.models.generateContentStream({
               model: modelSpec.apiModel,
-              contents: options.contents,
+              contents,
               config: buildConfig(mediaResolution, thinkingLevel, responseJsonSchema),
             });
 
           let streamResp;
           {
-            // Fallback aman bertahap: mediaResolution (Pass 1 mulai MEDIUM) -> LOW, thinking -> (tanpa thinking),
+            // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, mediaResolution
+            // (Pass 1 mulai HIGH) -> MEDIUM -> LOW, thinking -> (tanpa thinking),
             // dan responseJsonSchema dibuang bila ditolak model (prompt JSON tetap berlaku).
+            let curContents: ContentListUnion = options.contents;
+            let curHasVideoMetadata = containsVideoMetadata(curContents);
             let curMedia = options.mediaResolution;
             let curThinking = options.thinkingLevel ?? requestedThinking;
             let curSchema = options.responseJsonSchema;
             for (let attempt = 0; ; attempt++) {
               try {
-                streamResp = await startStream(curMedia, curThinking, curSchema);
+                streamResp = await startStream(curContents, curMedia, curThinking, curSchema);
                 break;
               } catch (err) {
                 let degraded = false;
-                if (curSchema && isResponseJsonSchemaUnsupported(err)) {
-                  curSchema = undefined;
+                if (curHasVideoMetadata && isVideoMetadataUnsupported(err)) {
+                  // fps ditolak model/tier ini: coba lagi tanpa videoMetadata, kualitas lain tetap.
+                  curContents = stripVideoMetadata(curContents);
+                  curHasVideoMetadata = false;
                   degraded = true;
-                }
-                if (curMedia && isMediaResolutionUnsupported(err)) {
-                  if (curMedia === MediaResolution.MEDIA_RESOLUTION_HIGH) {
-                    curMedia = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
-                    degraded = true;
-                  } else if (curMedia === MediaResolution.MEDIA_RESOLUTION_MEDIUM) {
-                    curMedia = MediaResolution.MEDIA_RESOLUTION_LOW;
+                } else {
+                  if (curSchema && isResponseJsonSchemaUnsupported(err)) {
+                    curSchema = undefined;
                     degraded = true;
                   }
-                }
-                if (curThinking && isThinkingLevelUnsupported(err)) {
-                  if (curThinking === ThinkingLevel.HIGH) {
-                    curThinking = ThinkingLevel.MEDIUM;
-                    degraded = true;
-                  } else if (curThinking === ThinkingLevel.MEDIUM) {
-                    curThinking = undefined;
-                    degraded = true;
-                  } else if (curThinking === ThinkingLevel.LOW) {
-                    curThinking = undefined;
-                    degraded = true;
+                  if (curMedia && isMediaResolutionUnsupported(err)) {
+                    if (curMedia === MediaResolution.MEDIA_RESOLUTION_HIGH) {
+                      curMedia = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
+                      degraded = true;
+                    } else if (curMedia === MediaResolution.MEDIA_RESOLUTION_MEDIUM) {
+                      curMedia = MediaResolution.MEDIA_RESOLUTION_LOW;
+                      degraded = true;
+                    }
+                  }
+                  if (curThinking && isThinkingLevelUnsupported(err)) {
+                    if (curThinking === ThinkingLevel.HIGH) {
+                      curThinking = ThinkingLevel.MEDIUM;
+                      degraded = true;
+                    } else if (curThinking === ThinkingLevel.MEDIUM) {
+                      curThinking = undefined;
+                      degraded = true;
+                    } else if (curThinking === ThinkingLevel.LOW) {
+                      curThinking = undefined;
+                      degraded = true;
+                    }
                   }
                 }
-                if (!degraded || attempt >= 3) throw err;
+                if (!degraded || attempt >= 5) throw err;
               }
             }
           }
@@ -716,11 +763,18 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           message: "Tahap 1/2: Menyusun transkrip audio & visual...",
           chars: 0,
         });
+        const pass1ThinkingLevel =
+          modelSpec.presetId === "gemini-4-hydrogen" ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM;
+        const pass1VideoPartBase = createPartFromUri(fileUri, mimeType);
+        const pass1VideoPart =
+          durationSeconds !== undefined && durationSeconds <= 180
+            ? { ...pass1VideoPartBase, videoMetadata: { fps: 2 } }
+            : pass1VideoPartBase;
         const pass1Text = (
           await streamPass({
-            contents: [createPartFromUri(fileUri, mimeType), pass1Prompt],
-            mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
-            thinkingLevel: ThinkingLevel.LOW,
+            contents: [pass1VideoPart, pass1Prompt],
+            mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
+            thinkingLevel: pass1ThinkingLevel,
             temperature: 0.1,
           })
         ).trim();

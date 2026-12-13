@@ -911,6 +911,30 @@ async function waitDirectFileReady(params: {
   return current;
 }
 
+function containsVideoMetadata(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(containsVideoMetadata);
+  if (value && typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>).some(
+      ([key, val]) => key === 'videoMetadata' || containsVideoMetadata(val)
+    );
+  }
+  return false;
+}
+
+function stripVideoMetadata<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripVideoMetadata(item)) as T;
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (key !== 'videoMetadata') out[key] = stripVideoMetadata(val);
+    }
+    return out as T;
+  }
+  return value;
+}
+
 async function generateDirectContent(params: {
   apiKey: string;
   fileUri: string;
@@ -961,6 +985,7 @@ async function generateDirectContent(params: {
     temperature: number;
   }): Promise<string> => {
     const buildBody = (
+      contents: unknown[],
       mediaResolution: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
       thinking: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
       responseJsonSchema: unknown
@@ -984,7 +1009,7 @@ async function generateDirectContent(params: {
         ...(options.systemInstruction
           ? { systemInstruction: { parts: [{ text: options.systemInstruction }] } }
           : {}),
-        contents: options.contents,
+        contents,
         generationConfig,
       });
     };
@@ -1034,76 +1059,102 @@ async function generateDirectContent(params: {
       return rawText;
     };
 
-    // Fallback aman bertahap: buang responseJsonSchema bila ditolak, mediaResolution (Pass 1 mulai MEDIUM) -> LOW,
-    // dan thinking -> (tanpa thinking).
+    // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, buang responseJsonSchema bila ditolak,
+    // mediaResolution (Pass 1 mulai HIGH) -> MEDIUM -> LOW, dan thinking -> (tanpa thinking).
+    let curContents = options.contents;
+    let curHasVideoMetadata = containsVideoMetadata(curContents);
     let curMedia = options.mediaResolution;
     let curThinking = options.thinkingLevel ?? thinkingLevel;
     let curSchema = options.responseJsonSchema;
     for (let attempt = 0; ; attempt++) {
       try {
-        return await request(buildBody(curMedia, curThinking, curSchema));
+        return await request(buildBody(curContents, curMedia, curThinking, curSchema));
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
         const status = getAnalyzeErrorStatus(err);
         if (status !== 400 && status !== 404) throw err;
         const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
         let degraded = false;
-        const schemaIssue =
-          Boolean(curSchema) &&
-          (msg.includes('responsejsonschema') ||
-            msg.includes('response_json_schema') ||
-            msg.includes('schema') ||
+        const videoMetadataIssue =
+          curHasVideoMetadata &&
+          (msg.includes('videometadata') ||
+            msg.includes('video_metadata') ||
+            msg.includes('fps') ||
             msg.includes('invalid argument'));
-        if (schemaIssue) {
-          curSchema = undefined;
+        if (videoMetadataIssue) {
+          // fps ditolak model/tier ini: coba lagi tanpa videoMetadata, kualitas lain tetap.
+          curContents = stripVideoMetadata(curContents);
+          curHasVideoMetadata = false;
           degraded = true;
-        }
-        const mediaIssue =
-          Boolean(curMedia) && (msg.includes('media') || msg.includes('resolution'));
-        if (mediaIssue) {
-          if (curMedia === 'HIGH') {
-            curMedia = 'MEDIUM';
-            degraded = true;
-          } else if (curMedia === 'MEDIUM') {
-            curMedia = 'LOW';
-            degraded = true;
-          }
-        }
-        const thinkingIssue =
-          Boolean(curThinking) &&
-          (msg.includes('thinking') || msg.includes('invalid argument'));
-        if (thinkingIssue) {
-          if (curThinking === 'HIGH') {
-            curThinking = 'MEDIUM';
-            degraded = true;
-          } else if (curThinking === 'MEDIUM') {
-            curThinking = undefined;
-            degraded = true;
-          } else if (curThinking === 'LOW') {
-            curThinking = undefined;
+        } else {
+          const schemaIssue =
+            Boolean(curSchema) &&
+            (msg.includes('responsejsonschema') ||
+              msg.includes('response_json_schema') ||
+              msg.includes('schema') ||
+              msg.includes('invalid argument'));
+          if (schemaIssue) {
+            curSchema = undefined;
             degraded = true;
           }
+          const mediaIssue =
+            Boolean(curMedia) &&
+            (msg.includes('media') || msg.includes('resolution') || msg.includes('invalid argument'));
+          if (mediaIssue) {
+            if (curMedia === 'HIGH') {
+              curMedia = 'MEDIUM';
+              degraded = true;
+            } else if (curMedia === 'MEDIUM') {
+              curMedia = 'LOW';
+              degraded = true;
+            }
+          }
+          const thinkingIssue =
+            Boolean(curThinking) &&
+            (msg.includes('thinking') || msg.includes('invalid argument'));
+          if (thinkingIssue) {
+            if (curThinking === 'HIGH') {
+              curThinking = 'MEDIUM';
+              degraded = true;
+            } else if (curThinking === 'MEDIUM') {
+              curThinking = undefined;
+              degraded = true;
+            } else if (curThinking === 'LOW') {
+              curThinking = undefined;
+              degraded = true;
+            }
+          }
         }
-        if (!degraded || attempt >= 3) throw err;
+        if (!degraded || attempt >= 5) throw err;
       }
     }
   };
 
   // PASS 1 — observasi video/audio murni tanpa skrip (fileData sebelum prompt teks).
   onStatus?.('Tahap 1/2: Menyusun transkrip audio & visual...');
+  const pass1ThinkingLevel: 'HIGH' | 'MEDIUM' =
+    modelPresetId === 'gemini-4-hydrogen' ? 'HIGH' : 'MEDIUM';
+  const pass1UseFps2 =
+    durationSeconds != null &&
+    Number.isFinite(durationSeconds) &&
+    durationSeconds > 0 &&
+    durationSeconds <= 180;
   const pass1Text = (
     await callGemini({
       contents: [
         {
           role: 'user',
           parts: [
-            { fileData: { fileUri, mimeType } },
+            {
+              fileData: { fileUri, mimeType },
+              ...(pass1UseFps2 ? { videoMetadata: { fps: 2 } } : {}),
+            },
             { text: buildPass1ObservePrompt({ isolateVoice, durationSeconds }) },
           ],
         },
       ],
-      mediaResolution: 'MEDIUM',
-      thinkingLevel: 'LOW',
+      mediaResolution: 'HIGH',
+      thinkingLevel: pass1ThinkingLevel,
       temperature: 0.1,
     })
   ).trim();
