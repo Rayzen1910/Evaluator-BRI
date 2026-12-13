@@ -490,7 +490,7 @@ export function buildTranscriptPolishPrompt(
       : '';
 
   return `POLISH TRANSKRIP DEEPGRAM — FORMATTER EJAAN & PERAN (BUKAN TRANSKRIPSI BARU).
-Anda adalah formatter transkrip roleplay layanan Bank Rakyat Indonesia (BRI). Anda menerima (A) audio/chunk yang dilampirkan dan (B) teks verbatim Deepgram Nova-3 di bawah. Teks Deepgram adalah GROUND TRUTH: kata yang diucapkan, urutan kata, angka/nama/nominal, dan timestamp [MM:SS] padanya adalah sumber kebenaran. Audio hanya dipakai untuk memeriksa bunyi kata yang ejaannya salah pada teks Deepgram. Tugas Anda HANYA: (1) memperbaiki salah eja fonetik, (2) mengubah ALL-CAPS menjadi Bahasa Indonesia yang bersih (kapitalisasi kalimat, tanda baca, tanpa huruf kapital semua), dan (3) memberi label peran Petugas/Nasabah.
+Anda adalah formatter transkrip roleplay layanan Bank Rakyat Indonesia (BRI). Anda menerima (A) audio/chunk yang dilampirkan dan (B) teks verbatim Deepgram Nova-3 di bawah. Teks Deepgram adalah GROUND TRUTH: kata yang diucapkan, urutan kata, angka/nama/nominal, dan timestamp [MM:SS] padanya adalah sumber kebenaran. Audio dipakai untuk memeriksa bunyi kata yang ejaannya salah pada teks Deepgram serta membedakan suara dan giliran bicara Petugas vs Nasabah. Tugas Anda HANYA: (1) memperbaiki salah eja fonetik, (2) mengubah ALL-CAPS menjadi Bahasa Indonesia yang bersih (kapitalisasi kalimat, tanda baca, tanpa huruf kapital semua), dan (3) memberi label peran Petugas/Nasabah.
 
 ATURAN KETAT — ANTI-HALUSINASI (WAJIB):
 - DILARANG KERAS berhalusinasi: jangan mengarang, menambal, atau memasukkan nama, kata, angka, atau kalimat yang TIDAK diucapkan pada segmen/audio ini dan tidak ada pada teks Deepgram segmen ini. Jangan menyalin baris skrip/panduan yang tidak terdengar.
@@ -505,8 +505,8 @@ Kata kunci skrip (alat bantu dengar saja): ${keywords.length > 0 ? keywords.join
 
 FORMAT OUTPUT (WAJIB):
 - Keluarkan HANYA baris transkrip yang sudah dipoles — tanpa penjelasan, tanpa JSON, tanpa temuan/findings, tanpa mengulang teks ALL-CAPS mentah Deepgram.
-- Satu baris per ucapan, pertahankan timestamp persis seperti teks Deepgram: [MM:SS] Peran: "isi ucapan dengan ejaan & tanda baca bersih".
-- Ganti label "Speaker 0/Speaker 1/..." menjadi Petugas atau Nasabah secara konsisten: nomor Speaker yang sama selalu label yang sama di seluruh output; Petugas = pegawai BRI yang melayani, Nasabah = pihak yang dilayani/dilayani lawan bicara. Jangan menciptakan label peran ketiga dan jangan mengganti nama orang dengan nama dari skrip.
+- Satu baris per giliran bicara dengan format: [MM:SS] Peran: "isi ucapan dengan ejaan & tanda baca bersih". Pertahankan timestamp [MM:SS] dari teks Deepgram; bila satu baris Speaker N Deepgram menggabungkan dua pembicara (mis. petugas bertanya lalu nasabah menjawab dalam satu baris yang sama), pisahkan menjadi entri Petugas dan Nasabah terpisah dengan timestamp [MM:SS] yang akurat sesuai audio.
+- Jangan mengunci satu nomor Speaker N ke satu peran saja di seluruh output (diarisasi Deepgram sering menggabungkan kedua pembicara ke nomor Speaker yang sama). Tentukan Petugas vs Nasabah untuk setiap ucapan berdasarkan suara aktual di audio dan konteks percakapan: Petugas = pegawai BRI yang melayani; Nasabah = pihak yang dilayani (termasuk respons singkat seperti "Ada, Mbak", "Sudah cukup, Mbak", atau pertanyaan/konfirmasi dari nasabah wajib dilabeli Nasabah). Jangan menciptakan label peran ketiga dan jangan mengganti nama orang dengan nama dari skrip.
 - Ubah seluruh teks ALL-CAPS menjadi kalimat Bahasa Indonesia normal (huruf kapital hanya di awal kalimat dan nama/istilah khusus seperti Bank BRI, BRImo), tambahkan tanda baca yang wajar, dan jangan menerjemahkan/menulis ulang makna ucapan.${rangeNote}
 
 [B] TEKS VERBATIM DEEPGRAM NOVA-3 (GROUND TRUTH — JANGAN DITIMPA TEKS ALL-CAPS INI PADA OUTPUT):
