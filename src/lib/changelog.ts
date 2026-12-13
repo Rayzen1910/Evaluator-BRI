@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.5';
+export const CURRENT_APP_VERSION = '1.9.6';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.5',
-    title: 'v1.9.5 (Terbaru) — Multi-Key Gemini dengan Rotasi Otomatis saat Kuota 429 Habis',
+    version: '1.9.6',
+    title: 'v1.9.6 (Terbaru) — Audit Keamanan, Efisiensi RAM Audio & Stabilitas Riwayat',
     isLatest: true,
+    summary:
+      'Memperketat sanitasi API Key pada seluruh respons error server & recheck audio, mengurangi puncak pemakaian RAM browser saat pemotongan WAV 24 kHz pada video panjang dengan dekode audio satu kali, menambahkan batas ukuran payload pada handler lokal & Deepgram, serta menormalkan data riwayat lama agar bebas crash.',
+    highlights: [
+      'Keamanan: maskServerError di evaluateHandlers & masking di recheckAudioSegment mencegah kebocoran ?key=/API Key pada pesan error.',
+      'Performa & Memori: decodeVideoAudioBuffer mendekode track audio video sekali saja per sesi chunking dan menghapus duplikasi ArrayBuffer (.slice(0)).',
+      'Reliabilitas: batas payload 10 MB di server.ts (mountWebHandler) & api/deepgram/transcribe.ts serta normalisasi record riwayat di App.tsx.',
+    ],
+  },
+  {
+    version: '1.9.5',
+    title: 'v1.9.5 — Multi-Key Gemini dengan Rotasi Otomatis saat Kuota 429 Habis',
     summary:
       'Settings kini menerima banyak Gemini API Key sekaligus (satu per baris atau pisahkan koma, badge menampilkan jumlah key aktif). Bila satu key kena kuota harian 429 persisten, evaluasi otomatis beralih ke key berikutnya (“Kuota Key #1 penuh, beralih ke Key #2...”) dan mengunggah ulang video/audio dengan key baru karena fileUri Gemini terikat key asal upload. Semua key tersimpan disanitasi dari pesan error/log UI.',
     highlights: [

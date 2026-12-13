@@ -328,7 +328,20 @@ export default function App() {
       const raw = safeGetItem(STORAGE_KEYS.HISTORY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed.filter(Boolean);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter(
+              (item): item is EvaluationRecord =>
+                Boolean(item) && typeof item === 'object' && typeof (item as EvaluationRecord).id === 'string'
+            )
+            .map((item) => ({
+              ...item,
+              participantName: typeof item.participantName === 'string' ? item.participantName : 'Peserta',
+              videoName: typeof item.videoName === 'string' ? item.videoName : 'Video',
+              createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+              whatsappLines: Array.isArray(item.whatsappLines) ? item.whatsappLines.map(String) : [],
+            }));
+        }
       }
       return [];
     } catch {

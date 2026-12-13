@@ -11,6 +11,7 @@ import {
   PASS2_RESPONSE_SCHEMA,
   buildPass1ObservePrompt,
   buildPass2AuditPrompt,
+  maskApiKeyValues,
 } from "./evaluatorCore";
 
 export { SYSTEM_INSTRUCTION_V6, VOCAL_ISOLATION_INSTRUCTION };
@@ -48,6 +49,12 @@ export const STATELESS_CHUNK_BYTES = 2 * 1024 * 1024;
 const GEMINI_UPLOAD_PREFIX = "https://generativelanguage.googleapis.com/upload/";
 const GEMINI_FILE_NAME_REGEX = /^files\/[a-zA-Z0-9._-]+$/;
 const GEMINI_FILE_URI_PREFIX = "https://generativelanguage.googleapis.com/";
+
+function maskServerError(raw: unknown, fallback: string, apiKey?: string): string {
+  const msg = raw instanceof Error ? raw.message : typeof raw === "string" ? raw : "";
+  const masked = maskApiKeyValues(msg || fallback, apiKey ? [apiKey] : []);
+  return masked || fallback;
+}
 
 function getEnvApiKey(): string | undefined {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
@@ -373,7 +380,7 @@ export async function handleUploadInit(req: Request): Promise<Response> {
       }
       return jsonResponse(
         {
-          error: `Gagal memulai sesi unggah Gemini (${startRes.status}): ${errText.slice(0, 140)}`,
+          error: `Gagal memulai sesi unggah Gemini (${startRes.status}): ${maskServerError(errText.slice(0, 140), "Upstream error", apiKey)}`,
         },
         startRes.status >= 400 ? startRes.status : 502
       );
@@ -396,8 +403,7 @@ export async function handleUploadInit(req: Request): Promise<Response> {
       mimeType,
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Gagal menghubungi server Gemini.";
-    return jsonResponse({ error: msg }, 502);
+    return jsonResponse({ error: maskServerError(err, "Gagal menghubungi server Gemini.", apiKey) }, 502);
   }
 }
 
@@ -460,7 +466,7 @@ export async function handleUploadChunk(req: Request): Promise<Response> {
       const errText = await upstreamRes.text().catch(() => "");
       return jsonResponse(
         {
-          error: `Gagal mengirim potongan video ke Gemini (${upstreamRes.status}): ${errText.slice(0, 140)}`,
+          error: `Gagal mengirim potongan video ke Gemini (${upstreamRes.status}): ${maskServerError(errText.slice(0, 140), "Upstream error", apiKey)}`,
         },
         upstreamRes.status >= 400 ? upstreamRes.status : 502
       );
@@ -492,8 +498,7 @@ export async function handleUploadChunk(req: Request): Promise<Response> {
       },
     });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : "Koneksi ke Gemini terputus saat unggah.";
-    return jsonResponse({ error: msg }, 502);
+    return jsonResponse({ error: maskServerError(err, "Koneksi ke Gemini terputus saat unggah.", apiKey) }, 502);
   }
 }
 
@@ -508,8 +513,9 @@ export async function handleFileStatus(req: Request): Promise<Response> {
     return jsonResponse({ error: "Nama file Gemini tidak valid." }, 400);
   }
 
+  const apiKey = resolveRequestApiKey(req);
   try {
-    const ai = getGeminiClient(resolveRequestApiKey(req));
+    const ai = getGeminiClient(apiKey);
     const file = await ai.files.get({ name });
     return jsonResponse({
       name: file.name,
@@ -519,8 +525,7 @@ export async function handleFileStatus(req: Request): Promise<Response> {
     });
   } catch (err) {
     const status = getHttpStatusFromError(err) || 502;
-    const msg = err instanceof Error ? err.message : "Gagal memeriksa status file video.";
-    return jsonResponse({ error: msg }, status);
+    return jsonResponse({ error: maskServerError(err, "Gagal memeriksa status file video.", apiKey) }, status);
   }
 }
 
@@ -836,11 +841,10 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
         }
       } catch (err) {
         const status = getHttpStatusFromError(err) || 500;
-        const msg = err instanceof Error ? err.message : String(err || "Kesalahan analisis AI.");
         safeSend({
           type: "error",
           status,
-          error: msg,
+          error: maskServerError(err, "Kesalahan analisis AI.", apiKey),
         });
       } finally {
         clearInterval(heartbeat);

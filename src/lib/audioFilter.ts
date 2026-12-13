@@ -147,7 +147,7 @@ export async function preprocessVideoVocalFilter(
       if (signal?.aborted) return file;
 
       audioCtx = new AudioContext();
-      const decoded = await audioCtx.decodeAudioData(arrayBuffer.slice(0));
+      const decoded = await audioCtx.decodeAudioData(arrayBuffer);
       if (signal?.aborted || decoded.length === 0) return file;
 
       // Jalankan OfflineAudioContext dengan rantai filter vokal manusia
@@ -277,15 +277,39 @@ function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
+/** Dekode track audio file video sekali agar pemotongan multi-chunk tidak membaca/mendekode ulang video penuh. */
+export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
+  if (typeof OfflineAudioContext === 'undefined') {
+    throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekstraksi audio.');
+  }
+  let decodeCtx: AudioContext | null = null;
+  try {
+    decodeCtx = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
+    const decoder: BaseAudioContext =
+      decodeCtx ?? new OfflineAudioContext(1, 1, AUDIO_EXTRACT_SAMPLE_RATE);
+    const decoded = await decoder.decodeAudioData(await file.arrayBuffer());
+    if (!decoded || decoded.length === 0) {
+      throw new Error('File tidak memiliki track audio yang dapat didekode.');
+    }
+    return decoded;
+  } finally {
+    try {
+      void decodeCtx?.close();
+    } catch {
+      // abaikan error cleanup
+    }
+  }
+}
+
 /**
- * Ekstrak audio murni dari file video sebagai WAV mono 24000 Hz (OfflineAudioContext
- * melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
+ * Ekstrak audio murni dari file video (atau AudioBuffer terdekode) sebagai WAV mono 24000 Hz
+ * (OfflineAudioContext melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
  * `{ start, end }` (detik, timeline video asli) hanya irisan itu untuk targeted
  * re-check. Selalu menjalankan rantai kejernihan bicara offline: High-Pass 85 Hz
  * -> Peaking EQ +4 dB @ 3000 Hz (Q 1.2) -> DynamicsCompressor -> normalisasi puncak.
  */
 export async function extractAudioBlobFromVideo(
-  file: File,
+  source: File | AudioBuffer,
   rangeSec?: { start: number; end: number }
 ): Promise<Blob> {
   if (typeof OfflineAudioContext === 'undefined') {
@@ -295,72 +319,60 @@ export async function extractAudioBlobFromVideo(
     throw new Error('rangeSec tidak valid: start dan end harus angka berhingga (detik).');
   }
 
-  let decodeCtx: AudioContext | null = null;
-  try {
-    decodeCtx = typeof AudioContext !== 'undefined' ? new AudioContext() : null;
-    const decoder: BaseAudioContext =
-      decodeCtx ?? new OfflineAudioContext(1, 1, AUDIO_EXTRACT_SAMPLE_RATE);
-    const decoded = await decoder.decodeAudioData((await file.arrayBuffer()).slice(0));
-    if (!decoded || decoded.length === 0) {
-      throw new Error('File tidak memiliki track audio yang dapat didekode.');
-    }
-
-    const startSec = rangeSec ? Math.max(0, rangeSec.start) : 0;
-    const endSec = rangeSec ? Math.min(decoded.duration, rangeSec.end) : decoded.duration;
-    if (!(endSec > startSec)) {
-      throw new Error(
-        `Rentang audio tidak valid: [${startSec}, ${endSec}] di luar durasi audio ${decoded.duration} detik.`
-      );
-    }
-
-    const frameCount = Math.max(1, Math.ceil((endSec - startSec) * AUDIO_EXTRACT_SAMPLE_RATE));
-    const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
-    const source = offlineCtx.createBufferSource();
-    source.buffer = decoded;
-
-    // Rantai kejernihan bicara otomatis (OfflineAudioContext, khusus ekstraksi WAV):
-    // High-Pass 85 Hz buang hum AC/ruangan; Peaking +4 dB @ 3000 Hz (Q 1.2) pertajam konsonan.
-    const highPass = offlineCtx.createBiquadFilter();
-    highPass.type = 'highpass';
-    highPass.frequency.value = 85;
-    highPass.Q.value = 0.707;
-    const presenceEq = offlineCtx.createBiquadFilter();
-    presenceEq.type = 'peaking';
-    presenceEq.frequency.value = 3000;
-    presenceEq.Q.value = 1.2;
-    presenceEq.gain.value = 4;
-    // Kompresor: rapatkan dinamika agar pembicara pelan/jauh terangkat mendekati volume depan.
-    const compressor = offlineCtx.createDynamicsCompressor();
-    compressor.threshold.value = -30;
-    compressor.knee.value = 12;
-    compressor.ratio.value = 4;
-    compressor.attack.value = 0.003;
-    compressor.release.value = 0.15;
-    source.connect(highPass);
-    highPass.connect(presenceEq);
-    presenceEq.connect(compressor);
-    compressor.connect(offlineCtx.destination);
-    source.start(0, startSec, endSec - startSec);
-
-    const rendered = await offlineCtx.startRendering();
-    const samples = rendered.getChannelData(0);
-    // Peak normalization: skala puncak tertinggi ke ~0.99 agar suara pelan/jauh terdengar
-    // sekeras pembicara foreground tanpa clipping (diam total dilewati).
-    let peak = 0;
-    for (let i = 0; i < samples.length; i++) {
-      const abs = Math.abs(samples[i] || 0);
-      if (abs > peak) peak = abs;
-    }
-    if (peak > 0) {
-      const peakGain = 0.99 / peak;
-      for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] || 0) * peakGain;
-    }
-    return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
-  } finally {
-    try {
-      void decodeCtx?.close();
-    } catch {
-      // abaikan error cleanup
-    }
+  const decoded = source instanceof File ? await decodeVideoAudioBuffer(source) : source;
+  if (!decoded || decoded.length === 0) {
+    throw new Error('File tidak memiliki track audio yang dapat didekode.');
   }
+
+  const startSec = rangeSec ? Math.max(0, rangeSec.start) : 0;
+  const endSec = rangeSec ? Math.min(decoded.duration, rangeSec.end) : decoded.duration;
+  if (!(endSec > startSec)) {
+    throw new Error(
+      `Rentang audio tidak valid: [${startSec}, ${endSec}] di luar durasi audio ${decoded.duration} detik.`
+    );
+  }
+
+  const frameCount = Math.max(1, Math.ceil((endSec - startSec) * AUDIO_EXTRACT_SAMPLE_RATE));
+  const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
+  const audioSource = offlineCtx.createBufferSource();
+  audioSource.buffer = decoded;
+
+  // Rantai kejernihan bicara otomatis (OfflineAudioContext, khusus ekstraksi WAV):
+  // High-Pass 85 Hz buang hum AC/ruangan; Peaking +4 dB @ 3000 Hz (Q 1.2) pertajam konsonan.
+  const highPass = offlineCtx.createBiquadFilter();
+  highPass.type = 'highpass';
+  highPass.frequency.value = 85;
+  highPass.Q.value = 0.707;
+  const presenceEq = offlineCtx.createBiquadFilter();
+  presenceEq.type = 'peaking';
+  presenceEq.frequency.value = 3000;
+  presenceEq.Q.value = 1.2;
+  presenceEq.gain.value = 4;
+  // Kompresor: rapatkan dinamika agar pembicara pelan/jauh terangkat mendekati volume depan.
+  const compressor = offlineCtx.createDynamicsCompressor();
+  compressor.threshold.value = -30;
+  compressor.knee.value = 12;
+  compressor.ratio.value = 4;
+  compressor.attack.value = 0.003;
+  compressor.release.value = 0.15;
+  audioSource.connect(highPass);
+  highPass.connect(presenceEq);
+  presenceEq.connect(compressor);
+  compressor.connect(offlineCtx.destination);
+  audioSource.start(0, startSec, endSec - startSec);
+
+  const rendered = await offlineCtx.startRendering();
+  const samples = rendered.getChannelData(0);
+  // Peak normalization: skala puncak tertinggi ke ~0.99 agar suara pelan/jauh terdengar
+  // sekeras pembicara foreground tanpa clipping (diam total dilewati).
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const abs = Math.abs(samples[i] || 0);
+    if (abs > peak) peak = abs;
+  }
+  if (peak > 0) {
+    const peakGain = 0.99 / peak;
+    for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] || 0) * peakGain;
+  }
+  return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
 }

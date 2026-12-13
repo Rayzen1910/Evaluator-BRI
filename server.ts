@@ -34,6 +34,8 @@ import { handleDeepgramTranscribe } from "./api/deepgram/transcribe";
 const PORT = 3000;
 const app = express();
 
+const MAX_WEB_HANDLER_BYTES = 10 * 1024 * 1024;
+
 function mountWebHandler(
   method: "get" | "post",
   routePath: string,
@@ -49,9 +51,16 @@ function mountWebHandler(
 
     try {
       const chunks: Buffer[] = [];
+      let totalBytes = 0;
       if (req.method !== "GET" && req.method !== "HEAD") {
         for await (const chunk of req) {
-          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          totalBytes += buf.byteLength;
+          if (totalBytes > MAX_WEB_HANDLER_BYTES) {
+            res.status(413).json({ error: "Ukuran permintaan melebihi batas maksimum 10 MB." });
+            return;
+          }
+          chunks.push(buf);
         }
       }
 

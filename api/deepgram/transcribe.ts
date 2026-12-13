@@ -26,6 +26,7 @@ type TranscribeResult = {
 };
 
 const MAX_KEYTERMS = 30;
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 120_000;
 const ALLOWED_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/wave", "audio/webm"]);
 
@@ -102,6 +103,9 @@ async function transcribeRawAudio(params: {
   }
   if (audio.byteLength === 0) {
     return { status: 400, body: { error: "Body audio kosong." } };
+  }
+  if (audio.byteLength > MAX_AUDIO_BYTES) {
+    return { status: 413, body: { error: "Ukuran audio melebihi batas maksimum 10 MB." } };
   }
 
   const url = new URL(
@@ -200,8 +204,14 @@ async function readNodeAudioBody(req: NodeReq): Promise<Uint8Array> {
   if (body instanceof Uint8Array) return body;
   if (typeof body === "string" && body.length > 0) return new TextEncoder().encode(body);
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    totalBytes += buf.byteLength;
+    if (totalBytes > MAX_AUDIO_BYTES) {
+      throw new Error("Ukuran audio melebihi batas maksimum 10 MB.");
+    }
+    chunks.push(buf);
   }
   return new Uint8Array(Buffer.concat(chunks));
 }

@@ -33,7 +33,7 @@ import {
   type GuideImageMimeType,
   type ReverifyRange,
 } from './evaluatorCore';
-import { extractAudioBlobFromVideo } from './audioFilter';
+import { decodeVideoAudioBuffer, extractAudioBlobFromVideo } from './audioFilter';
 
 export * from './evaluatorCore';
 
@@ -1326,10 +1326,11 @@ async function transcribeWithDeepgram(params: {
   const qs = keytermParams.toString();
   const seen = new Set<string>();
   const lines: string[] = [];
+  const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
   for (let i = 0; i < ranges.length; i++) {
     const range = ranges[i];
     params.onChunk?.(i + 1, ranges.length, range.startSec, range.endSec);
-    const slice = await extractAudioBlobFromVideo(sourceFile, { start: range.startSec, end: range.endSec });
+    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const res = await fetch(`/api/deepgram/transcribe${qs ? `?${qs}` : ''}`, {
       method: 'POST',
@@ -1704,6 +1705,7 @@ async function generateDirectContent(params: {
         }
         const seen = new Set<string>();
         const merged: string[] = [];
+        const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
         for (let i = 0; i < ranges.length; i++) {
           const { startSec, endSec } = ranges[i];
           stage(
@@ -1711,7 +1713,7 @@ async function generateDirectContent(params: {
             'Transkripsi audio-only',
             `Audio ${i + 1}/${ranges.length}: mentranskripsikan ${startSec}-${endSec} dtk...`
           );
-          const slice = await extractAudioBlobFromVideo(sourceFile, { start: startSec, end: endSec });
+          const slice = await extractAudioBlobFromVideo(decodedAudio, { start: startSec, end: endSec });
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
           const uploaded = await uploadDirectWithApiKey({
             file: toWavFile(slice, sourceFile.name, `_audio${i + 1}`),
@@ -1992,6 +1994,11 @@ export async function recheckAudioSegment(
         buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
       );
     }
+  } catch (err) {
+    if (err instanceof Error) {
+      err.message = maskApiKeysInText(err.message, [apiKey, getCustomDeepgramKey()]);
+    }
+    throw err;
   } finally {
     deleteDirectFile(apiKey, sliceFileName);
   }
