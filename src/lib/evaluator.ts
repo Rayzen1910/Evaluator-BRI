@@ -335,13 +335,32 @@ function getAnalyzeErrorStatus(err: unknown): number | undefined {
     return err.status;
   }
   const msg = err instanceof Error ? err.message : String(err || '');
-  const match = msg.match(/\b(400|401|403|408|429|500|502|503|504)\b/);
+  const match = msg.match(/\b(400|401|402|403|408|429|500|502|503|504)\b/);
   return match ? Number(match[1]) : undefined;
 }
 
 function isDailyQuotaError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
-  return /daily|per[\s_-]*day|rpd|day[\s_-]*limit|limit harian/i.test(msg);
+  return /free-models-per-day|daily|per[\s_-]*day|rpd|day[\s_-]*limit|limit harian/i.test(msg);
+}
+
+/** Kegagalan permanen untuk sesi ini (kunci/kuota harian): retry OpenRouter percuma, langsung ke Gemini. */
+function isOpenRouterHardFail(err: unknown): boolean {
+  const status = getAnalyzeErrorStatus(err);
+  if (status === 401 || status === 402) return true;
+  if (status !== 429) return false;
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /free-models-per-day|per[\s_-]*day|daily/i.test(msg);
+}
+
+/** Sisipkan transkrip Groq yang sudah dibuat sebagai konteks tambahan pada prompt fallback Gemini. */
+function appendGroqTranscript(prompt: string, transcript?: string): string {
+  const text = (transcript || '').trim();
+  if (!text) return prompt;
+  return (
+    `${prompt}\n\n` +
+    `TRANSKRIP WHISPER (Groq whisper-large-v3-turbo, timestamp [MM:SS]) — transkrip yang sudah dibuat sebelum fallback dari OpenRouter; gunakan sebagai konteks tambahan di samping audio/video:\n${text}\n`
+  );
 }
 
 /**
@@ -353,8 +372,9 @@ async function executeWithModelBackoffRetry(params: {
   modelLabel: string;
   onStatus: (status: string) => void;
   signal?: AbortSignal;
+  shouldThrowImmediately?: (err: unknown) => boolean;
 }): Promise<string> {
-  const { attemptFn, modelLabel, onStatus, signal } = params;
+  const { attemptFn, modelLabel, onStatus, signal, shouldThrowImmediately } = params;
 
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -364,7 +384,14 @@ async function executeWithModelBackoffRetry(params: {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
 
       const status = getAnalyzeErrorStatus(err);
-      if (status === 400 || status === 401 || status === 403 || isDailyQuotaError(err)) {
+      if (
+        status === 400 ||
+        status === 401 ||
+        status === 402 ||
+        status === 403 ||
+        isDailyQuotaError(err) ||
+        shouldThrowImmediately?.(err)
+      ) {
         throw err;
       }
 
@@ -1412,6 +1439,11 @@ export async function evaluateVideoOpenRouter(params: {
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
   signal?: AbortSignal;
+  /** Transkrip Groq yang sudah dibuat percobaan sebelumnya; bila ada, transkripsi dilewati. */
+  transcript?: string;
+  onTranscript?: (transcript: string) => void;
+  /** Mode Auto: gagal 401/402/429 kuota harian langsung dilempar tanpa backoff retry. */
+  failFastOnHardFail?: boolean;
 }): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
     file,
@@ -1451,9 +1483,13 @@ export async function evaluateVideoOpenRouter(params: {
       : userPrompt;
 
   onStageChange?.('analyzing');
-  onStatus('Mengekstrak audio & mentranskripsi dengan Groq Whisper...');
-  onProgress(35);
-  const transcript = await transcribeVideoWithGroq(file, groqApiKey, signal);
+  let transcript = (params.transcript || '').trim();
+  if (!transcript) {
+    onStatus('Mengekstrak audio & mentranskripsi dengan Groq Whisper...');
+    onProgress(35);
+    transcript = await transcribeVideoWithGroq(file, groqApiKey, signal);
+  }
+  params.onTranscript?.(transcript);
   onStatus('Mengambil frame video untuk OpenRouter...');
   onProgress(50);
   const frames = await sampleVideoFrames(file, durationSeconds, signal);
@@ -1545,6 +1581,7 @@ export async function evaluateVideoOpenRouter(params: {
     modelLabel,
     onStatus,
     signal,
+    shouldThrowImmediately: params.failFastOnHardFail ? isOpenRouterHardFail : undefined,
   });
 
   onProgress(100);
@@ -1565,6 +1602,8 @@ async function evaluateVideoDirect(params: {
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
   onFallback?: (modelId: string) => void;
   signal?: AbortSignal;
+  /** Transkrip Groq dari percobaan OpenRouter yang gagal; disisipkan ke prompt Gemini. */
+  transcript?: string;
 }): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
     apiKey,
@@ -1580,6 +1619,8 @@ async function evaluateVideoDirect(params: {
     onFallback,
     signal,
   } = params;
+  // Prompt Gemini (rantai getModelFallbackChain) membawa transkrip Groq bila OpenRouter sudah ditranskripsi.
+  const effectivePrompt = appendGroqTranscript(userPrompt, params.transcript);
 
   if (isOpenRouterModel(initialModel)) {
     return evaluateVideoOpenRouter({
@@ -1643,7 +1684,7 @@ async function evaluateVideoDirect(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt,
+              userPrompt: effectivePrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: false,
@@ -1687,7 +1728,7 @@ async function evaluateVideoDirect(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt,
+              userPrompt: effectivePrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: true,
@@ -1736,7 +1777,7 @@ async function evaluateVideoDirect(params: {
       fileUri: readyFile.uri!,
       mimeType: readyFile.mimeType || file.type || 'video/mp4',
       modelPresetId: lowestModelId,
-      userPrompt,
+      userPrompt: effectivePrompt,
       isolateVoice,
       durationSeconds,
       compactRetry: true,
@@ -1784,6 +1825,7 @@ export async function evaluateVideoViaServer(params: {
     signal,
   } = params;
   let { initialModel } = params;
+  let groqTranscript = '';
 
   if (isOpenRouterModel(initialModel)) {
     if (params.selectedModel !== 'auto') {
@@ -1801,6 +1843,7 @@ export async function evaluateVideoViaServer(params: {
       });
     }
     // Auto + OpenRouter & Groq terisi: Muse Ember -> Nemotron -> Gemini.
+    // 401/402/429 free-models-per-day: langsung ke Gemini, tanpa mencoba model OpenRouter berikutnya.
     const orChain = getModelFallbackChain(initialModel).filter(isOpenRouterModel);
     for (let i = 0; i < orChain.length; i++) {
       try {
@@ -1815,14 +1858,25 @@ export async function evaluateVideoViaServer(params: {
           onStatus,
           onStageChange,
           signal,
+          transcript: groqTranscript || undefined,
+          onTranscript: (text) => {
+            groqTranscript = text;
+          },
+          failFastOnHardFail: true,
         });
         return { ...result, didFallback: i > 0 };
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
         onStageChange?.('fallback');
+        if (isOpenRouterHardFail(err)) {
+          onFallback?.('gemini-4-hydrogen');
+          onStatus('OpenRouter tidak tersedia (kuota harian/saldo/kunci), beralih ke Gemini...');
+          break;
+        }
         if (i < orChain.length - 1) onFallback?.(orChain[i + 1]);
       }
     }
+    // getModelFallbackChain('gemini-4-hydrogen') = hydrogen -> hydrogen-fast -> 3.8-flash -> 3.6-flash.
     initialModel = 'gemini-4-hydrogen';
   }
 
@@ -1840,8 +1894,11 @@ export async function evaluateVideoViaServer(params: {
       onStageChange,
       onFallback,
       signal,
+      transcript: groqTranscript || undefined,
     });
   }
+
+  const geminiUserPrompt = appendGroqTranscript(userPrompt, groqTranscript);
 
   onStatus('Mengunggah Video...');
   onStageChange?.('uploading');
@@ -1887,7 +1944,7 @@ export async function evaluateVideoViaServer(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt,
+              userPrompt: geminiUserPrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: false,
@@ -1931,7 +1988,7 @@ export async function evaluateVideoViaServer(params: {
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
               modelPresetId: modelId,
-              userPrompt,
+              userPrompt: geminiUserPrompt,
               isolateVoice,
               durationSeconds,
               compactRetry: true,
@@ -1979,7 +2036,7 @@ export async function evaluateVideoViaServer(params: {
             fileUri: readyFile.uri!,
             mimeType: readyFile.mimeType || file.type || 'video/mp4',
             modelPresetId: modelId,
-            userPrompt,
+            userPrompt: geminiUserPrompt,
             isolateVoice,
             durationSeconds,
             compactRetry: true,

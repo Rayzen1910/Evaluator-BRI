@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.5';
+export const CURRENT_APP_VERSION = '1.7.6';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.5',
-    title: 'v1.7.5 (Terbaru) — Mode Auto Prioritaskan OpenRouter + Groq',
+    version: '1.7.6',
+    title: 'v1.7.6 (Terbaru) — Auto: Fallback Otomatis OpenRouter ke Gemini',
     isLatest: true,
+    summary:
+      'Di mode Auto, bila model OpenRouter :free gagal permanen (HTTP 401, 402, atau 429 free-models-per-day), evaluasi langsung beralih ke rantai Gemini tanpa mencoba model OpenRouter lain atau mengulang backoff. Transkrip Groq Whisper yang sudah dibuat sebelum kegagalan dipakai ulang sebagai konteks tambahan pada prompt Gemini.',
+    highlights: [
+      'Auto + OpenRouter 401/402/429 (free-models-per-day) → lewati sisa model OpenRouter, langsung Gemini 4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash',
+      'Transkrip Groq Whisper bertimestamp yang sudah dibuat diteruskan ke prompt fallback Gemini (jalur API key pribadi maupun server) dan dipakai ulang antarpercobaan OpenRouter agar tidak mentranskripsi ulang',
+      'Pilihan model manual (termasuk OpenRouter manual) tidak berubah dan tetap satu model tanpa fallback Gemini',
+    ],
+  },
+  {
+    version: '1.7.5',
+    title: 'v1.7.5 — Mode Auto Prioritaskan OpenRouter + Groq',
     summary:
       'Mode Auto kini memeriksa kunci OpenRouter dan Groq di perangkat: bila keduanya terisi, evaluasi dimulai dari Muse Ember 1.1 (Free) lewat OpenRouter, dengan fallback ke Nemotron 3 Nano Omni (Free) lalu rantai Gemini. Tanpa kedua kunci, Auto tetap memakai rantai Gemini standar sesuai durasi video.',
     highlights: [
