@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.2';
+export const CURRENT_APP_VERSION = '1.9.3';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.2',
-    title: 'v1.9.2 (Terbaru) — Timeout 120 Detik & Progres Live Stage 3–6',
+    version: '1.9.3',
+    title: 'v1.9.3 (Terbaru) — Perbaikan 500 Deepgram di Vercel & Filter Keyterm Generik',
     isLatest: true,
+    summary:
+      '/api/deepgram/transcribe kini mandiri (tanpa impor lintas folder) dengan bodyParser nonaktif dan handler berlapis try/catch yang membalas error JSON bersih alih-alih 500 kosong di Vercel. Kata generik skrip (FILE, PANDUAN, ROLEPLAY, SCRIPT, CHECKLIST) disaring dari keyterm Deepgram, dan Stage 5 menampilkan pesan progres eksplisit saat beralih ke transkripsi Gemini.',
+    highlights: [
+      'api/deepgram/transcribe: helper sendJson inline, config bodyParser:false, seluruh handler dibungkus try/catch JSON 500.',
+      'evaluator: filter keyterm generik FILE/PANDUAN/ROLEPLAY/SCRIPT/CHECKLIST; fallback Deepgram->Gemini kini via onStageProgress Stage 5.',
+    ],
+  },
+  {
+    version: '1.9.2',
+    title: 'v1.9.2 — Timeout 120 Detik & Progres Live Stage 3–6',
     summary:
       'Permintaan Gemini generateContent kini dibungkus AbortController dengan timeout 120 detik per request, sehingga request yang macet berhenti bersih lalu memicu retry/fallback alih-alih hang selamanya. Selama menunggu lama dan retry backoff 429/503/500, detail tahap Stage 3–6 diperbarui live (hitungan mundur coba ulang + elapsed detik) lewat onStageProgress agar persentase tidak terlihat beku.',
     highlights: [

@@ -1303,9 +1303,12 @@ async function transcribeWithDeepgram(params: {
   for (let s = startSec; s < endSec; s += 67) {
     ranges.push({ startSec: s, endSec: Math.min(s + 70, endSec) });
   }
+  const genericKeyterms = new Set(['FILE', 'PANDUAN', 'ROLEPLAY', 'SCRIPT', 'CHECKLIST']);
   const keytermParams = new URLSearchParams();
   for (const term of extractScriptKeywords(params.guidesText || '', 30)) {
-    keytermParams.append('keyterm', term);
+    const t = term.trim();
+    if (!t || genericKeyterms.has(t.toUpperCase())) continue;
+    keytermParams.append('keyterm', t);
   }
   const qs = keytermParams.toString();
   const seen = new Set<string>();
@@ -1574,7 +1577,11 @@ async function generateDirectContent(params: {
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        onStatus?.('Transkripsi Deepgram gagal; memakai transkripsi Gemini...');
+        stage(
+          5,
+          'Transkripsi audio-only',
+          'Transkripsi Deepgram gagal; beralih ke transkripsi Gemini...'
+        );
         audioText = '';
       }
     }

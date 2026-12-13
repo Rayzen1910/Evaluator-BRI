@@ -1,5 +1,17 @@
-import type { ServerResponse } from "http";
-import { NodeReq, sendNodeJson } from "../../src/lib/vercelPushHelper";
+import type { IncomingMessage, ServerResponse } from "http";
+
+export const config = { api: { bodyParser: false } };
+
+interface NodeReq extends IncomingMessage {
+  body?: unknown;
+}
+
+function sendJson(res: ServerResponse, status: number, data: unknown): void {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(JSON.stringify(data));
+}
 
 export interface NormalizedUtterance {
   startSec: number;
@@ -196,30 +208,40 @@ async function readNodeAudioBody(req: NodeReq): Promise<Uint8Array> {
 
 /** Vercel serverless (Node) handler for POST /api/deepgram/transcribe. */
 export default async function handler(req: NodeReq, res: ServerResponse): Promise<void> {
-  if (req.method !== "POST") {
-    sendNodeJson(res, 405, { error: "Method not allowed. Gunakan POST." });
-    return;
-  }
-
-  let url: URL;
   try {
-    url = new URL(req.url || "/api/deepgram/transcribe", "http://localhost");
-  } catch {
-    url = new URL("/api/deepgram/transcribe", "http://localhost");
-  }
+    if (req.method !== "POST") {
+      sendJson(res, 405, { error: "Method not allowed. Gunakan POST." });
+      return;
+    }
 
-  const audio = await readNodeAudioBody(req);
-  const keyterms = parseKeyterms([
-    ...keytermsFromSearchParams(url.searchParams),
-    getNodeHeader(req, "x-keyterms") ?? "",
-    getNodeHeader(req, "x-deepgram-keyterms") ?? "",
-    getNodeHeader(req, "keyterms") ?? "",
-  ]);
-  const result = await transcribeRawAudio({
-    audio,
-    contentTypeRaw: getNodeHeader(req, "content-type"),
-    apiKey: resolveApiKey(getNodeHeader(req, "x-deepgram-key")),
-    keyterms,
-  });
-  sendNodeJson(res, result.status, result.body);
+    let url: URL;
+    try {
+      url = new URL(req.url || "/api/deepgram/transcribe", "http://localhost");
+    } catch {
+      url = new URL("/api/deepgram/transcribe", "http://localhost");
+    }
+
+    const audio = await readNodeAudioBody(req);
+    const keyterms = parseKeyterms([
+      ...keytermsFromSearchParams(url.searchParams),
+      getNodeHeader(req, "x-keyterms") ?? "",
+      getNodeHeader(req, "x-deepgram-keyterms") ?? "",
+      getNodeHeader(req, "keyterms") ?? "",
+    ]);
+    const result = await transcribeRawAudio({
+      audio,
+      contentTypeRaw: getNodeHeader(req, "content-type"),
+      apiKey: resolveApiKey(getNodeHeader(req, "x-deepgram-key")),
+      keyterms,
+    });
+    sendJson(res, result.status, result.body);
+  } catch (err) {
+    const message = sanitizeForLog(err instanceof Error ? err.message : String(err || "Internal server error"));
+    console.error(`[deepgram/transcribe] handler failed: ${message}`);
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: message || "Internal server error." });
+    } else if (typeof res.end === "function") {
+      res.end();
+    }
+  }
 }
