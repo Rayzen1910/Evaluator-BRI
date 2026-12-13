@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.3';
+export const CURRENT_APP_VERSION = '1.7.4';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.3',
-    title: 'v1.7.3 (Terbaru) — OpenRouter :free via Groq Whisper + Frame JPEG (Saldo $0)',
+    version: '1.7.4',
+    title: 'v1.7.4 (Terbaru) — Panduan Opsional OpenRouter & Groq di Pengaturan API Key',
     isLatest: true,
+    summary:
+      'Panduan langkah-demi-langkah OpenRouter dan Groq kini tersedia sebagai accordion opsional di bawah kolom API key pada Pengaturan, sehingga setup default Gemini tetap ringkas.',
+    highlights: [
+      'Accordion "Panduan OpenRouter & Groq (Opsional)" tertutup secara default di bawah input OpenRouter dan Groq',
+      'Tautan langsung openrouter.ai/keys untuk model :free dan console.groq.com/keys untuk transkripsi Whisper gratis, dengan catatan hanya perlu saat beralih dari Gemini',
+      'Gaya mengikuti accordion panduan yang sudah ada; alur Gemini, OpenRouter :free, dan Groq Whisper tidak berubah',
+    ],
+  },
+  {
+    version: '1.7.3',
+    title: 'v1.7.3 — OpenRouter :free via Groq Whisper + Frame JPEG (Saldo $0)',
     summary:
       'Model OpenRouter :free tidak lagi menerima upload video mentah. Audio video ditranskripsi di browser dengan Groq Whisper, lalu OpenRouter menerima transkrip bertimestamp + sampai 12 frame JPEG, sehingga bisa berjalan dengan saldo $0.',
     highlights: [

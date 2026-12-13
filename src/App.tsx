@@ -77,6 +77,7 @@ export default function App() {
 
   const [activeBottomTab, setActiveBottomTab] = useState<'evaluasi' | 'settings'>('evaluasi');
   const [shortGuideOpen, setShortGuideOpen] = useState(false);
+  const [openRouterGroqGuideOpen, setOpenRouterGroqGuideOpen] = useState(false);
   const [confirmCacheResetOpen, setConfirmCacheResetOpen] = useState(false);
   const [cacheClearedMsg, setCacheClearedMsg] = useState('');
   const [phoneCopiedToast, setPhoneCopiedToast] = useState(false);
@@ -2711,6 +2712,61 @@ export default function App() {
                     </button>
                   </div>
                 </form>
+              </div>
+
+              {/* Panduan opsional OpenRouter & Groq — tersembunyi agar setup Gemini tetap ringkas */}
+              <div className="border border-outline-variant rounded-md overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={openRouterGroqGuideOpen}
+                  onClick={() => setOpenRouterGroqGuideOpen(!openRouterGroqGuideOpen)}
+                  className="w-full min-h-[44px] px-gutter-md py-gutter-sm bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 text-left"
+                >
+                  <span className="font-label text-label-md text-on-surface inline-flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                      menu_book
+                    </span>
+                    <span>Panduan OpenRouter &amp; Groq (Opsional)</span>
+                  </span>
+                  <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">
+                    {openRouterGroqGuideOpen ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+                {openRouterGroqGuideOpen && (
+                  <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-2 text-body-sm text-on-surface-variant">
+                    <p>
+                      Opsional — hanya perlu jika beralih dari Gemini ke model OpenRouter{' '}
+                      <code>:free</code>. Setup default Gemini tidak membutuhkannya.
+                    </p>
+                    <p>
+                      <strong className="text-on-surface">OpenRouter (model <code>:free</code>):</strong> 1. Buka{' '}
+                      <a
+                        href="https://openrouter.ai/keys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary font-medium underline break-all"
+                      >
+                        openrouter.ai/keys
+                      </a>{' '}
+                      → daftar/masuk → <strong>Create Key</strong>, salin kunci <code>sk-or-...</code>. 2. Tempel di
+                      kolom <strong>OpenRouter API Key</strong> di atas → <strong>Simpan OpenRouter Key</strong>.
+                    </p>
+                    <p>
+                      <strong className="text-on-surface">Groq (Whisper gratis):</strong> 1. Buka{' '}
+                      <a
+                        href="https://console.groq.com/keys"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary font-medium underline break-all"
+                      >
+                        console.groq.com/keys
+                      </a>{' '}
+                      → <strong>Create API Key</strong>, salin kunci <code>gsk_...</code>. 2. Tempel di kolom{' '}
+                      <strong>Groq API Key</strong> di atas → <strong>Simpan Groq Key</strong>. Dipakai untuk transkripsi
+                      audio Whisper sebelum dikirim ke model <code>:free</code>.
+                    </p>
+                  </div>
+                )}
               </div>
             </section>
 
