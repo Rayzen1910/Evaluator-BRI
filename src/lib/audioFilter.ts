@@ -10,51 +10,64 @@ export interface VocalFilterChainNodes {
 
 /**
  * Menyambungkan rantai filter vokal manusia ke AudioContext (BaseAudioContext):
- * High-Pass 100 Hz -> Peaking EQ Boost 2.5 kHz (+4 dB) -> Low-Pass 8 kHz
- * -> DynamicsCompressor -> Makeup Gain (normalisasi suara pelan/jauh)
+ * High-Pass 130 Hz -> Room Cut 350 Hz (-3 dB) -> Presence Boost 2.8 kHz (+3.5 dB)
+ * -> Low-Pass 7.2 kHz -> DynamicsCompressor -> Makeup Gain opsional.
  */
 function connectVocalFilterChain(
   ctx: BaseAudioContext,
   input: AudioNode,
-  output: AudioNode
+  output: AudioNode,
+  withMakeupGain = true
 ): void {
-  // High-pass landai ~100 Hz: buang gemuruh AC/angin tanpa memotong nada dasar vokal.
+  // High-pass 130 Hz: buang gemuruh AC/angin dan dengung rendah ruangan.
   const highPass = ctx.createBiquadFilter();
   highPass.type = 'highpass';
-  highPass.frequency.value = 100;
+  highPass.frequency.value = 130;
   highPass.Q.value = 0.707;
 
-  // Presence boost 2.5 kHz: pertajam konsonan (s, t, k) agar kata tidak kabur.
+  // Boxy-room cut 350 Hz: kurangi gaung/pantulan ruangan kotak tanpa menipiskan vokal.
+  const roomCut = ctx.createBiquadFilter();
+  roomCut.type = 'peaking';
+  roomCut.frequency.value = 350;
+  roomCut.Q.value = 1.0;
+  roomCut.gain.value = -3;
+
+  // Presence boost 2.8 kHz: pertajam konsonan (s, t, k) agar kata tetap jelas.
   const vocalBoost = ctx.createBiquadFilter();
   vocalBoost.type = 'peaking';
-  vocalBoost.frequency.value = 2500; // Rentang percakapan jarak dekat 1.5 kHz - 3.5 kHz
-  vocalBoost.Q.value = 0.9;
-  vocalBoost.gain.value = 4;
+  vocalBoost.frequency.value = 2800;
+  vocalBoost.Q.value = 1.0;
+  vocalBoost.gain.value = 3.5;
 
-  // Low-pass 8 kHz: buang desis/bising di atas pita vokal tanpa meredam konsonan.
+  // Low-pass 7.2 kHz: buang desis/bising tinggi di atas pita vokal.
   const lowPass = ctx.createBiquadFilter();
   lowPass.type = 'lowpass';
-  lowPass.frequency.value = 8000;
+  lowPass.frequency.value = 7200;
   lowPass.Q.value = 0.707;
 
-  // Kompresor: rapatkan dinamika agar suara nasabah pelan/jauh ikut terangkat.
+  // Kompresor lembut: jaga dinamika vokal tanpa mengangkat ekor gema atau dengung AC di jeda kalimat.
   const compressor = ctx.createDynamicsCompressor();
-  compressor.threshold.value = -30;
+  compressor.threshold.value = -20;
   compressor.knee.value = 12;
-  compressor.ratio.value = 4;
-  compressor.attack.value = 0.003;
-  compressor.release.value = 0.15;
-
-  // Makeup gain: normalisasi level setelah kompresi supaya vokal lebih jelas.
-  const makeupGain = ctx.createGain();
-  makeupGain.gain.value = 1.4;
+  compressor.ratio.value = 2.2;
+  compressor.attack.value = 0.008;
+  compressor.release.value = 0.25;
 
   input.connect(highPass);
-  highPass.connect(vocalBoost);
+  highPass.connect(roomCut);
+  roomCut.connect(vocalBoost);
   vocalBoost.connect(lowPass);
   lowPass.connect(compressor);
-  compressor.connect(makeupGain);
-  makeupGain.connect(output);
+
+  if (withMakeupGain) {
+    // Makeup gain: normalisasi level setelah kompresi pada stream/render langsung.
+    const makeupGain = ctx.createGain();
+    makeupGain.gain.value = 1.4;
+    compressor.connect(makeupGain);
+    makeupGain.connect(output);
+  } else {
+    compressor.connect(output);
+  }
 }
 
 /**
@@ -305,8 +318,9 @@ export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
  * Ekstrak audio murni dari file video (atau AudioBuffer terdekode) sebagai WAV mono 24000 Hz
  * (OfflineAudioContext melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
  * `{ start, end }` (detik, timeline video asli) hanya irisan itu untuk targeted
- * re-check. Selalu menjalankan rantai kejernihan bicara offline: High-Pass 85 Hz
- * -> Peaking EQ +4 dB @ 3000 Hz (Q 1.2) -> DynamicsCompressor -> normalisasi puncak.
+ * re-check. Selalu menjalankan rantai kejernihan bicara offline: High-Pass 130 Hz
+ * -> Room Cut -3 dB @ 350 Hz -> Presence +3.5 dB @ 2800 Hz -> Low-Pass 7200 Hz
+ * -> DynamicsCompressor -> noise-floor gate -> normalisasi puncak (maks 4x).
  */
 export async function extractAudioBlobFromVideo(
   source: File | AudioBuffer,
@@ -337,41 +351,28 @@ export async function extractAudioBlobFromVideo(
   const audioSource = offlineCtx.createBufferSource();
   audioSource.buffer = decoded;
 
-  // Rantai kejernihan bicara otomatis (OfflineAudioContext, khusus ekstraksi WAV):
-  // High-Pass 85 Hz buang hum AC/ruangan; Peaking +4 dB @ 3000 Hz (Q 1.2) pertajam konsonan.
-  const highPass = offlineCtx.createBiquadFilter();
-  highPass.type = 'highpass';
-  highPass.frequency.value = 85;
-  highPass.Q.value = 0.707;
-  const presenceEq = offlineCtx.createBiquadFilter();
-  presenceEq.type = 'peaking';
-  presenceEq.frequency.value = 3000;
-  presenceEq.Q.value = 1.2;
-  presenceEq.gain.value = 4;
-  // Kompresor: rapatkan dinamika agar pembicara pelan/jauh terangkat mendekati volume depan.
-  const compressor = offlineCtx.createDynamicsCompressor();
-  compressor.threshold.value = -30;
-  compressor.knee.value = 12;
-  compressor.ratio.value = 4;
-  compressor.attack.value = 0.003;
-  compressor.release.value = 0.15;
-  audioSource.connect(highPass);
-  highPass.connect(presenceEq);
-  presenceEq.connect(compressor);
-  compressor.connect(offlineCtx.destination);
+  // Rantai kejernihan bicara otomatis (OfflineAudioContext, khusus ekstraksi WAV)
+  connectVocalFilterChain(offlineCtx, audioSource, offlineCtx.destination, false);
   audioSource.start(0, startSec, endSec - startSec);
 
   const rendered = await offlineCtx.startRendering();
   const samples = rendered.getChannelData(0);
-  // Peak normalization: skala puncak tertinggi ke ~0.99 agar suara pelan/jauh terdengar
-  // sekeras pembicara foreground tanpa clipping (diam total dilewati).
+  // Noise-floor gate lembut (di bawah 0.008 diredam bertahap hingga 0.25x) agar gema/AC tidak terangkat.
+  const NOISE_FLOOR_THRESHOLD = 0.008;
   let peak = 0;
   for (let i = 0; i < samples.length; i++) {
-    const abs = Math.abs(samples[i] || 0);
-    if (abs > peak) peak = abs;
+    let s = samples[i] || 0;
+    const abs = Math.abs(s);
+    if (abs < NOISE_FLOOR_THRESHOLD) {
+      s *= 0.25 + 0.75 * (abs / NOISE_FLOOR_THRESHOLD);
+      samples[i] = s;
+    }
+    const gatedAbs = Math.abs(s);
+    if (gatedAbs > peak) peak = gatedAbs;
   }
+  // Peak normalization dibatasi maks 4x agar gema latar di bagian senyap tidak ikut membesar.
   if (peak > 0) {
-    const peakGain = 0.99 / peak;
+    const peakGain = Math.min(4, 0.99 / peak);
     for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] || 0) * peakGain;
   }
   return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
