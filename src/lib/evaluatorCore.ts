@@ -121,6 +121,7 @@ export interface EvaluationRecord {
   aiAccuracyScore?: number;
   aiAccuracyReason?: string;
   auditMode?: AuditMode;
+  scriptChecklist?: GeminiEvalJson['scriptChecklist'];
   rawMarkdown?: string;
 }
 
@@ -1575,6 +1576,18 @@ export function parseEvaluationMarkdown(
       auditMode:
         json.auditMode === 'visual_inspection' || json.auditMode === 'hybrid' || json.auditMode === 'roleplay'
           ? json.auditMode
+          : undefined,
+      scriptChecklist:
+        Array.isArray(json.scriptChecklist) && json.scriptChecklist.length > 0
+          ? json.scriptChecklist
+              .map((c) => ({
+                point: String(c?.point || '').trim(),
+                evidenceType: c?.evidenceType,
+                met: c?.met,
+                timestamp: String(c?.timestamp || ''),
+                evidence: String(c?.evidence || ''),
+              }))
+              .filter((c) => c.point)
           : undefined,
       rawMarkdown: formatFullReportMarkdown({
         transcript,

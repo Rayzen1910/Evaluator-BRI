@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.4';
+export const CURRENT_APP_VERSION = '1.8.5';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.4',
-    title: 'v1.8.4 (Terbaru) — Panduan Adaptif: Roleplay, Inspeksi Fisik, dan Foto Checklist',
+    version: '1.8.5',
+    title: 'v1.8.5 (Terbaru) — Upload Foto Checklist & Label Mode Audit di Hasil',
     isLatest: true,
+    summary:
+      'Panduan minggu ini kini dapat berupa foto/screenshot checklist (.jpg, .jpeg, .png, .webp) — gambar besar otomatis diperkecil sebelum disimpan aman di perangkat, lengkap dengan thumbnail. Hasil evaluasi menampilkan mode audit terdeteksi (Roleplay Layanan, Inspeksi Visual, atau Gabungan) dan label netral "Cek Fisik" untuk poin yang memang tidak dapat dibuktikan dari video.',
+    highlights: [
+      'Uploader panduan menerima foto checklist jpg/png/webp (drag & drop juga bisa), diperkecil otomatis bila besar, disimpan di IndexedDB weekly_guides dengan thumbnail.',
+      'Pill mode audit (Roleplay Layanan / Inspeksi Visual / Gabungan) tampil di header hasil evaluasi.',
+      'Poin NON_VIDEO yang tidak terlihat di video diberi label netral "Cek Fisik" — bukan temuan kesalahan dan tidak menurunkan skor.',
+    ],
+  },
+  {
+    version: '1.8.4',
+    title: 'v1.8.4 — Panduan Adaptif: Roleplay, Inspeksi Fisik, dan Foto Checklist',
     summary:
       'Pipeline evaluasi kini menyesuaikan diri dengan panduan yang diunggah: Stage 1 mengklasifikasikan panduan menjadi roleplay, inspeksi visual, atau hybrid dan menandai bukti yang dibutuhkan tiap poin (visual, audio, keduanya, atau non-video). Pada mode inspeksi, pemeriksaan frame-demi-frame diutamakan, dialog/SLA tidak dihukum bila audio hanya musik latar, poin non-video yang tidak terlihat di video ditandai jujur tanpa mengurangi skor akurasi AI, dan panduan foto (JPG/PNG/WebP) dapat dilampirkan langsung sebagai gambar.',
     highlights: [

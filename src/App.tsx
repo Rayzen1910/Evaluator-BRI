@@ -27,6 +27,7 @@ import {
   parseDocxFile,
   parseEvaluationMarkdown,
   parseExcelFile,
+  parseImageFile,
   parsePdfFile,
   recheckAudioSegment,
   resolveInitialModel,
@@ -79,6 +80,40 @@ const cleanRecheckRaw = (text: string) =>
     .filter((l) => l && !/^##/.test(l) && !/^-?\s*(Status|Bukti):/i.test(l))
     .join('\n')
     .trim();
+
+const AUDIT_MODE_LABELS: Record<string, string> = {
+  roleplay: 'Roleplay Layanan',
+  visual_inspection: 'Inspeksi Visual',
+  hybrid: 'Gabungan',
+};
+const auditModeLabel = (mode?: string) => (mode ? AUDIT_MODE_LABELS[mode] : undefined);
+
+const GUIDE_IMAGE_MAX_DIMENSION = 2048;
+const GUIDE_IMAGE_COMPRESS_THRESHOLD_BYTES = 1_500_000;
+
+// Foto checklist besar diperkecil (maks 2048px, JPEG) agar muat IndexedDB & payload; gagal -> file asli.
+const compressGuideImageIfLarge = async (file: File): Promise<File> => {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const tooLarge =
+      file.size > GUIDE_IMAGE_COMPRESS_THRESHOLD_BYTES ||
+      Math.max(bitmap.width, bitmap.height) > GUIDE_IMAGE_MAX_DIMENSION;
+    if (!tooLarge) {
+      bitmap.close();
+      return file;
+    }
+    const scale = Math.min(1, GUIDE_IMAGE_MAX_DIMENSION / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
+    return blob ? new File([blob], file.name, { type: 'image/jpeg' }) : file;
+  } catch {
+    return file;
+  }
+};
 
 type QueueItemStatus = 'waiting' | 'uploading' | 'analyzing' | 'fallback' | 'done' | 'error';
 
@@ -485,8 +520,17 @@ export default function App() {
           parsedItems.push(await parsePdfFile(f));
         } else if (normalizedName.endsWith('.docx')) {
           parsedItems.push(await parseDocxFile(f));
+        } else if (
+          normalizedName.endsWith('.jpg') ||
+          normalizedName.endsWith('.jpeg') ||
+          normalizedName.endsWith('.png') ||
+          normalizedName.endsWith('.webp')
+        ) {
+          parsedItems.push(await parseImageFile(await compressGuideImageIfLarge(f)));
         } else {
-          throw new Error(`Format tidak didukung: ${f.name} (gunakan .xlsx, .xls, .pdf, atau .docx)`);
+          throw new Error(
+            `Format tidak didukung: ${f.name} (gunakan .xlsx, .xls, .pdf, .docx, .jpg, .jpeg, .png, atau .webp)`
+          );
         }
       }
 
@@ -586,7 +630,7 @@ export default function App() {
 
   const handleStartQueueEvaluation = async () => {
     if (guides.length === 0) {
-      setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf / .docx).');
+      setEvalError('Unggah minimal satu file panduan minggu ini (.xlsx / .pdf / .docx / foto .jpg/.png/.webp).');
       return;
     }
     if (videoQueue.length === 0) {
@@ -950,6 +994,13 @@ export default function App() {
 
   const activeQueueItem = videoQueue[activeVideoTabIndex] || null;
   const displayedRecord = standaloneResult || activeQueueItem?.result || null;
+  const displayedAuditModeLabel = auditModeLabel(displayedRecord?.auditMode);
+  const unverifiableNonVideoItems = (displayedRecord?.scriptChecklist || []).filter(
+    (c) =>
+      c?.evidenceType === 'NON_VIDEO' &&
+      c.met === false &&
+      (!c.evidence || c.evidence.includes('Tidak dapat diverifikasi dari video'))
+  );
   const hasAnyResultOrQueue = Boolean(standaloneResult) || videoQueue.some((q) => q.status !== 'waiting' || q.result);
 
   const launchStatusText =
@@ -1771,18 +1822,36 @@ export default function App() {
                             className="flex items-center justify-between gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm"
                           >
                             <div className="flex items-center gap-gutter-sm min-w-0">
-                              <span
-                                className={
-                                  g.type === 'pdf'
-                                    ? 'material-symbols-outlined text-[20px] text-error shrink-0'
+                              {g.type === 'image' && g.image ? (
+                                <img
+                                  src={
+                                    g.image.data.startsWith('data:')
+                                      ? g.image.data
+                                      : `data:${g.image.mimeType};base64,${g.image.data}`
+                                  }
+                                  alt=""
+                                  className="w-10 h-10 rounded object-cover border border-outline-variant shrink-0"
+                                />
+                              ) : (
+                                <span
+                                  className={
+                                    g.type === 'pdf'
+                                      ? 'material-symbols-outlined text-[20px] text-error shrink-0'
+                                      : g.type === 'docx' || g.type === 'image'
+                                        ? 'material-symbols-outlined text-[20px] text-primary shrink-0'
+                                        : 'material-symbols-outlined text-[20px] text-success shrink-0'
+                                  }
+                                  aria-hidden="true"
+                                >
+                                  {g.type === 'pdf'
+                                    ? 'picture_as_pdf'
                                     : g.type === 'docx'
-                                      ? 'material-symbols-outlined text-[20px] text-primary shrink-0'
-                                      : 'material-symbols-outlined text-[20px] text-success shrink-0'
-                                }
-                                aria-hidden="true"
-                              >
-                                {g.type === 'pdf' ? 'picture_as_pdf' : g.type === 'docx' ? 'description' : 'table_view'}
-                              </span>
+                                      ? 'description'
+                                      : g.type === 'image'
+                                        ? 'image'
+                                        : 'table_view'}
+                                </span>
+                              )}
                               <div className="min-w-0">
                                 <p className="font-label text-label-md text-on-surface truncate">{g.name}</p>
                                 <p className="text-body-sm text-on-surface-variant">{g.meta}</p>
@@ -1802,7 +1871,7 @@ export default function App() {
                         ))}
                       </ul>
                       <p className="text-body-sm text-on-surface-variant text-center">
-                        Tarik &amp; lepas file skrip tambahan ke kotak ini (.xlsx, .pdf, .docx)
+                        Tarik &amp; lepas file skrip tambahan ke kotak ini (.xlsx, .pdf, .docx, foto .jpg/.png/.webp)
                       </p>
                     </>
                   ) : (
@@ -1825,7 +1894,7 @@ export default function App() {
                         Tarik &amp; Lepas File Skrip ke Sini
                       </p>
                       <p className="text-body-sm text-on-surface-variant">
-                        Atau klik di sini untuk memilih (.xlsx, .xls, .pdf, .docx)
+                        Atau klik di sini untuk memilih (.xlsx, .xls, .pdf, .docx, .jpg, .jpeg, .png, .webp)
                       </p>
                     </div>
                   )}
@@ -1834,7 +1903,7 @@ export default function App() {
                     ref={guideInputRef}
                     type="file"
                     multiple
-                    accept=".xlsx,.xls,.pdf,.docx"
+                    accept=".xlsx,.xls,.pdf,.docx,.jpg,.jpeg,.png,.webp"
                     onChange={handleGuideFilesChange}
                     className="hidden"
                   />
@@ -1849,7 +1918,7 @@ export default function App() {
                       <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                         add
                       </span>
-                      <span>{guideParsing ? 'Memproses...' : '+ Tambah File (.xlsx/.pdf/.docx)'}</span>
+                      <span>{guideParsing ? 'Memproses...' : '+ Tambah File (.xlsx/.pdf/.docx/foto)'}</span>
                     </button>
 
                     <button
@@ -2492,6 +2561,11 @@ export default function App() {
                                   {activeQueueItem.usedModelBadge}
                                 </span>
                               )}
+                              {displayedAuditModeLabel && (
+                                <span className="px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container font-label text-[11px]">
+                                  {displayedAuditModeLabel}
+                                </span>
+                              )}
                             </div>
                             <h2 className="font-headline text-headline-sm sm:text-headline-md text-on-surface break-words">
                               {displayedRecord.participantName}
@@ -2640,6 +2714,32 @@ export default function App() {
                                   </div>
                                 </div>
                               </div>
+
+                              {unverifiableNonVideoItems.length > 0 && (
+                                <div className="flex flex-col gap-gutter-md">
+                                  <header className="border-b border-outline-variant pb-gutter-sm">
+                                    <h3 className="font-headline text-headline-sm text-primary">
+                                      Tidak Dapat Diverifikasi dari Video
+                                    </h3>
+                                    <p className="text-body-sm text-on-surface-variant mt-gutter-xs">
+                                      Poin berikut tidak bisa dibuktikan dari video — periksa langsung di lokasi.
+                                    </p>
+                                  </header>
+                                  <ul className="flex flex-col gap-gutter-sm">
+                                    {unverifiableNonVideoItems.map((item, idx) => (
+                                      <li
+                                        key={`${item.point}-${idx}`}
+                                        className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm"
+                                      >
+                                        <span className="text-body-md text-on-surface min-w-0">{item.point}</span>
+                                        <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant font-label text-[11px] shrink-0">
+                                          Cek Fisik
+                                        </span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
 
                               <div className="flex flex-col gap-gutter-md">
                                 <header className="border-b border-outline-variant pb-gutter-sm">
@@ -3114,7 +3214,7 @@ export default function App() {
               </header>
 
               <div className="flex flex-col gap-gutter-sm">
-                {/* v1.8.3: entri terbaru di paling atas CHANGELOG_DATA (src/lib/changelog.ts), ditampilkan di sini. */}
+                {/* v1.8.5: entri terbaru di paling atas CHANGELOG_DATA (src/lib/changelog.ts), ditampilkan di sini. */}
                 {(showAllChangelog ? CHANGELOG_DATA : CHANGELOG_DATA.slice(0, 1)).map((entry) => (
                   <article
                     key={entry.version}
