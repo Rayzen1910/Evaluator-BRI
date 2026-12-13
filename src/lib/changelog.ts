@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.4.4';
+export const CURRENT_APP_VERSION = '1.5.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.4.4',
-    title: 'v1.4.4 (Terbaru) — Blind Literal Audio Transcription & Modifier Guard',
+    version: '1.5.0',
+    title: 'v1.5.0 (Terbaru) — Pratinjau Video Lokal & Seek Timestamp',
     isLatest: true,
+    summary:
+      'Pemutar video lokal langsung tampil begitu video dipilih/direkam, otomatis diputar senyap selama evaluasi AI berjalan, dan timestamp transkrip dapat diklik untuk melompat ke momen video.',
+    highlights: [
+      'Pratinjau video lokal dengan kontrol penuh tampil segera setelah upload atau rekam tab, sebelum evaluasi dimulai',
+      'Auto-play senyap saat evaluasi berjalan (upload/analisis) dengan opsi unmute & scrub manual',
+      'Object URL dibersihkan otomatis saat ganti video, hapus antrean, atau keluar halaman agar memori tetap ringan',
+      'Timestamp [MM:SS] pada ringkasan, transkrip, dan temuan bisa diklik untuk seek ke video',
+    ],
+  },
+  {
+    version: '1.4.4',
+    title: 'v1.4.4 — Blind Literal Audio Transcription & Modifier Guard',
     summary:
       'Penambahan aturan Blind Literal Audio Transcription pada SYSTEM_INSTRUCTION_V6 dan VOCAL_ISOLATION_INSTRUCTION untuk mencegah autokoreksi nominal rupiah mengikuti skrip.',
     highlights: [
