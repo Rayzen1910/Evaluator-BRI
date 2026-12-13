@@ -14,14 +14,26 @@ import {
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
   PASS2_RESPONSE_SCHEMA,
-  buildPass1ObservePrompt,
   buildPass2AuditPrompt,
+  buildVisualMovementPrompt,
+  buildAudioTranscriptPrompt,
+  buildTargetedReverifyPrompt,
   maskApiKeyValues,
   postValidateEvaluationResult,
   tryParseEvalJson,
+  type GeminiEvalJson,
+  type ReverifyRange,
 } from './evaluatorCore';
+import { extractAudioBlobFromVideo } from './audioFilter';
 
 export * from './evaluatorCore';
+
+/** Callback progres 7 tahap pipeline direct: stage 1..7, label tahap, detail live. */
+export type StageProgressCallback = (
+  stage: 1 | 2 | 3 | 4 | 5 | 6 | 7,
+  label: string,
+  detail: string
+) => void;
 
 export function getCustomStoredApiKey(): string {
   const custom = safeGetItem(STORAGE_KEYS.CUSTOM_API_KEY);
@@ -946,42 +958,31 @@ function stripVideoMetadata<T>(value: T): T {
   return value;
 }
 
-async function generateDirectContent(params: {
+async function callDirectGemini(params: {
   apiKey: string;
-  fileUri: string;
-  mimeType: string;
   modelPresetId: string;
-  userPrompt: string;
-  isolateVoice: boolean;
-  durationSeconds?: number | null;
-  compactRetry: boolean;
-  onStatus?: (status: string) => void;
-  onProgress?: (pct: number) => void;
+  contents: unknown[];
+  systemInstruction?: string;
+  mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
+  thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
+  responseMimeType?: string;
+  responseJsonSchema?: unknown;
+  temperature?: number;
+  compactRetry?: boolean;
   signal?: AbortSignal;
 }): Promise<string> {
-  const {
-    apiKey,
-    fileUri,
-    mimeType,
-    modelPresetId,
-    userPrompt,
-    isolateVoice,
-    durationSeconds,
-    compactRetry,
-    onStatus,
-    onProgress,
-    signal,
-  } = params;
+  const { apiKey, modelPresetId, contents, systemInstruction, compactRetry = false, signal } =
+    params;
 
-  const spec = DIRECT_MODEL_MAP[modelPresetId] || DIRECT_MODEL_MAP['gemini-4-hydrogen'];
-  const systemText = isolateVoice
-    ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
-    : SYSTEM_INSTRUCTION_V6;
-  const thinkingLevel: 'HIGH' | 'MEDIUM' | 'LOW' | undefined = spec.thinkingLevel
-    ? compactRetry
-      ? 'LOW'
-      : spec.thinkingLevel
-    : undefined;
+  const spec =
+    DIRECT_MODEL_MAP[modelPresetId] ||
+    (modelPresetId.startsWith('gemini-')
+      ? { apiModel: modelPresetId }
+      : DIRECT_MODEL_MAP['gemini-4-hydrogen']);
+  const systemText = systemInstruction;
+  const thinkingLevel: 'HIGH' | 'MEDIUM' | 'LOW' | undefined =
+    params.thinkingLevel ??
+    (spec.thinkingLevel ? (compactRetry ? 'LOW' : spec.thinkingLevel) : undefined);
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     spec.apiModel
   )}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -1141,55 +1142,271 @@ async function generateDirectContent(params: {
     }
   };
 
-  // PASS 1 — observasi video/audio murni tanpa skrip (fileData sebelum prompt teks).
-  onStatus?.('Tahap 1/2: Menyusun transkrip audio & visual...');
-  const pass1ThinkingLevel: 'HIGH' | 'MEDIUM' =
+  return (
+    await callGemini({
+      contents,
+      systemInstruction: systemText,
+      mediaResolution: params.mediaResolution,
+      thinkingLevel,
+      responseMimeType: params.responseMimeType,
+      responseJsonSchema: params.responseJsonSchema,
+      temperature: params.temperature ?? 0.1,
+    })
+  ).trim();
+}
+
+function deleteDirectFile(apiKey: string, name: string | undefined): void {
+  if (!name) return;
+  void fetch(
+    `https://generativelanguage.googleapis.com/v1beta/${name}?key=${encodeURIComponent(apiKey)}`,
+    { method: 'DELETE', keepalive: true }
+  ).catch(() => {});
+}
+
+function toWavFile(blob: Blob, sourceName: string, suffix = ''): File {
+  const base = sourceName.replace(/\.[^.]+$/, '') || 'audio';
+  return new File([blob], `${base}${suffix}.wav`, { type: 'audio/wav' });
+}
+
+const REVERIFY_STOPWORDS = new Set([
+  'yang', 'dan', 'untuk', 'dengan', 'pada', 'adalah', 'tidak', 'atau', 'dari', 'dalam', 'poin',
+  'gagal', 'terdeteksi', 'terdengar', 'jelas', 'salah', 'dengar',
+]);
+
+function reasonTokens(reason: string): string[] {
+  return (reason || '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 4 && !REVERIFY_STOPWORDS.has(t));
+}
+
+function timeToSec(time: string): number | null {
+  const parts = String(time || '')
+    .replace(/^\[/, '')
+    .replace(/\]$/, '')
+    .trim()
+    .split(':')
+    .map((p) => Number(p.trim()));
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return null;
+}
+
+/** Gabung hasil re-verify Stage 7 ke JSON cross-check: transkrip rentang + bukti; tanpa panggilan model kedua. */
+function mergeReverifyIntoResult(
+  rawJsonText: string,
+  reverifyText: string,
+  range: ReverifyRange,
+  durationSeconds?: number | null
+): string {
+  const parsed = tryParseEvalJson(rawJsonText);
+  const text = (reverifyText || '').trim();
+  if (!parsed || !text) {
+    return parsed ? JSON.stringify(parsed) : `${rawJsonText}\n\n[Re-verify terarget]\n${text}`;
+  }
+
+  const status = text.match(/Status:\s*(TERKONFIRMASI|TERBANTAHKAN|TIDAK JELAS)/i)?.[1]?.toUpperCase();
+  const tokens = reasonTokens(range.reason || '');
+
+  // Transkrip rentang: ganti baris "(tidak terdengar jelas)" di rentang, sisanya gabung tanpa duplikat.
+  const transcript = [...(parsed.transcript || [])];
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.trim().match(/^\[(\d{1,3}:\d{2}(?::\d{2})?)\]\s*([^:\n]+):\s*"?(.+?)"?\s*$/);
+    if (!m) continue;
+    const [, time, role, spoken] = m;
+    const sec = timeToSec(time);
+    const unclearIdx =
+      sec !== null && sec >= range.startSec && sec <= range.endSec
+        ? transcript.findIndex(
+            (r) => {
+              const rs = timeToSec(String(r.time || ''));
+              return (
+                rs !== null &&
+                rs >= range.startSec &&
+                rs <= range.endSec &&
+                String(r.text || '').includes('tidak terdengar jelas')
+              );
+            }
+          )
+        : -1;
+    if (unclearIdx >= 0) {
+      transcript[unclearIdx] = { time: `[${time}]`, role: role.trim(), text: spoken.trim() };
+    } else if (!transcript.some((r) => r.time?.replace(/^\[|\]$/g, '') === time && r.text === spoken.trim())) {
+      transcript.push({ time: `[${time}]`, role: role.trim(), text: spoken.trim() });
+    }
+  }
+  transcript.sort(
+    (a, b) => (timeToSec(String(a.time || '')) ?? 0) - (timeToSec(String(b.time || '')) ?? 0)
+  );
+  parsed.transcript = transcript;
+
+  // shortcut: TERKONFIRMASI hanya membalik poin/temuan yang token alasannya cocok; selain itu diagnosis cross-check tetap.
+  if (status === 'TERKONFIRMASI' && tokens.length > 0) {
+    const overlaps = (s: string) => tokens.some((t) => s.toLowerCase().includes(t));
+    for (const item of parsed.scriptChecklist || []) {
+      if (item.met === false && overlaps(`${item.point || ''} ${item.evidence || ''}`)) {
+        item.met = true;
+        item.timestamp = item.timestamp || '';
+        item.evidence = `${item.evidence || ''} Re-verify mengonfirmasi pada rentang ${range.startSec}-${range.endSec} dtk.`.trim();
+      }
+    }
+    parsed.findings = (parsed.findings || []).filter(
+      (f) => !overlaps(`${f.wrong || ''} ${f.shouldBe || ''}`)
+    );
+  }
+
+  parsed.fullReport = `${parsed.fullReport || ''}\n\n[Re-verify terarget ${range.startSec}-${range.endSec} dtk${status ? ` — ${status}` : ''}]\n${text}`.trim();
+  parsed.needsReverify = false;
+  parsed.reverifyRanges = [];
+
+  try {
+    return JSON.stringify(postValidateEvaluationResult(parsed, durationSeconds ?? undefined));
+  } catch {
+    return JSON.stringify(parsed);
+  }
+}
+
+/**
+ * Pipeline direct 7 tahap per model: 3-4 Visual/Movement (fileUri, HIGH) -> 5 Audio-only
+ * (audioFileUri) -> 6 Cross-check teks (buildPass2AuditPrompt) -> 7 maks 1x targeted re-verify.
+ * Stage 1-2 ditangani evaluateVideoDirect. Retry 429/503/500 di lapisan pemanggil.
+ */
+async function generateDirectContent(params: {
+  apiKey: string;
+  fileUri: string;
+  mimeType: string;
+  audioFileUri?: string;
+  audioMimeType?: string;
+  sourceFile?: File;
+  modelPresetId: string;
+  userPrompt: string;
+  guidesText?: string;
+  isolateVoice: boolean;
+  durationSeconds?: number | null;
+  compactRetry: boolean;
+  onStatus?: (status: string) => void;
+  onProgress?: (pct: number) => void;
+  onStageProgress?: StageProgressCallback;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const {
+    apiKey,
+    fileUri,
+    mimeType,
+    audioFileUri,
+    audioMimeType,
+    sourceFile,
+    modelPresetId,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    compactRetry,
+    onStatus,
+    onProgress,
+    onStageProgress,
+    signal,
+  } = params;
+  const guidesText = (params.guidesText || '').trim() || userPrompt;
+  const stage = (n: 1 | 2 | 3 | 4 | 5 | 6 | 7, label: string, detail: string) => {
+    onStageProgress?.(n, label, detail);
+    onStatus?.(detail);
+  };
+  const passThinkingLevel: 'HIGH' | 'MEDIUM' =
     modelPresetId === 'gemini-4-hydrogen' ? 'HIGH' : 'MEDIUM';
-  const pass1UseFps2 =
+  const useFps2 =
     durationSeconds != null &&
     Number.isFinite(durationSeconds) &&
     durationSeconds > 0 &&
     durationSeconds <= 180;
-  const pass1Text = (
-    await callGemini({
+
+  // Stage 3-4: satu panggilan visual/movement (HIGH); stage 4 dilaporkan saat observasinya selesai.
+  stage(3, 'Observasi visual & gerakan', 'Mengamati gestur, postur & objek frame demi frame...');
+  onProgress?.(58);
+  const visualText = (
+    await callDirectGemini({
+      apiKey,
+      modelPresetId,
       contents: [
         {
           role: 'user',
           parts: [
             {
               fileData: { fileUri, mimeType },
-              ...(pass1UseFps2 ? { videoMetadata: { fps: 2 } } : {}),
+              ...(useFps2 ? { videoMetadata: { fps: 2 } } : {}),
             },
-            { text: buildPass1ObservePrompt({ isolateVoice, durationSeconds }) },
+            { text: buildVisualMovementPrompt({ durationSeconds }) },
           ],
         },
       ],
       mediaResolution: 'HIGH',
-      thinkingLevel: pass1ThinkingLevel,
+      thinkingLevel: passThinkingLevel,
       temperature: 0.1,
+      signal,
     })
   ).trim();
-
-  if (!pass1Text) {
+  if (!visualText) {
     throw new AnalyzeHttpError(
-      'empty_response: Tahap 1 (observasi video) tidak menghasilkan transkrip.',
+      'empty_response: Observasi visual (Stage 3-4) tidak menghasilkan teks.',
       502,
       'empty_response'
     );
   }
+  stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${visualText.length} karakter)...`);
 
-  // PASS 2 — audit skrip berbasis teks saja (observasi Pass 1 + panduan resmi).
-  onStatus?.('Tahap 2/2: Mengaudit kesesuaian skrip...');
-  onProgress?.(92);
-
-  const rawText = (
-    await callGemini({
+  // Stage 5: audio-only 100% pada WAV murni (tanpa videoMetadata/frame); fallback ke video bila ekstraksi gagal.
+  stage(5, 'Transkripsi audio-only', 'Mendengarkan audio murni & mentranskripsikan verbatim...');
+  onProgress?.(72);
+  const audioText = (
+    await callDirectGemini({
+      apiKey,
+      modelPresetId,
       contents: [
         {
           role: 'user',
           parts: [
             {
-              text: buildPass2AuditPrompt(pass1Text, userPrompt, {
+              fileData: {
+                fileUri: audioFileUri || fileUri,
+                mimeType: audioMimeType || (audioFileUri ? 'audio/wav' : mimeType),
+              },
+            },
+            {
+              text: buildAudioTranscriptPrompt(guidesText, { isolateVoice, durationSeconds }),
+            },
+          ],
+        },
+      ],
+      thinkingLevel: passThinkingLevel,
+      temperature: 0.1,
+      signal,
+    })
+  ).trim();
+  if (!audioText) {
+    throw new AnalyzeHttpError(
+      'empty_response: Transkripsi audio-only (Stage 5) tidak menghasilkan teks.',
+      502,
+      'empty_response'
+    );
+  }
+
+  // Stage 6: cross-check teks — visual + audio vs skrip (system instruction + schema JSON).
+  stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit checklist skrip terhadap observasi visual + audio...');
+  onProgress?.(86);
+  const systemText = isolateVoice
+    ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
+    : SYSTEM_INSTRUCTION_V6;
+  const combinedObservation = `## OBSERVASI VISUAL/MOVEMENT (STAGE 3-4)\n${visualText}\n\n## TRANSKRIPSI AUDIO-ONLY (STAGE 5)\n${audioText}`;
+  const rawText = (
+    await callDirectGemini({
+      apiKey,
+      modelPresetId,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              text: buildPass2AuditPrompt(combinedObservation, guidesText, {
                 durationSeconds,
                 compact: compactRetry,
               }),
@@ -1201,11 +1418,156 @@ async function generateDirectContent(params: {
       responseMimeType: 'application/json',
       responseJsonSchema: PASS2_RESPONSE_SCHEMA,
       temperature: 0.1,
+      signal,
     })
   ).trim();
+  onProgress?.(94);
+  const validatedText = postValidateRawText(rawText, durationSeconds);
 
-  onProgress?.(98);
-  return postValidateRawText(rawText, durationSeconds);
+  // Stage 7: maks 1x targeted re-verify — irisan WAV + fileUri; gagal di sini tidak membuang hasil Stage 6.
+  const parsed: GeminiEvalJson | null = tryParseEvalJson(validatedText);
+  const range = parsed?.reverifyRanges?.[0];
+  if (!parsed?.needsReverify || !range || !sourceFile || signal?.aborted) {
+    return validatedText;
+  }
+
+  let sliceFileName: string | undefined;
+  try {
+    stage(
+      7,
+      'Re-verify audio terarget',
+      `Mengecek ulang rentang ${range.startSec}-${range.endSec} dtk (${range.reason || 'poin meragukan'})...`
+    );
+    onProgress?.(96);
+    const slice = await extractAudioBlobFromVideo(sourceFile, {
+      start: range.startSec,
+      end: range.endSec,
+    });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const sliceFile = toWavFile(slice, sourceFile.name, '_reverify');
+    const uploadedSlice = await uploadDirectWithApiKey({
+      file: sliceFile,
+      apiKey,
+      onProgress: () => {},
+      onStatus: () => {},
+      signal,
+    });
+    sliceFileName = uploadedSlice.name;
+    const readySlice = await waitDirectFileReady({
+      initialFile: uploadedSlice,
+      apiKey,
+      onProgress: () => {},
+      onStatus: () => {},
+      signal,
+    });
+    const reverifyText = await callDirectGemini({
+      apiKey,
+      modelPresetId,
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            {
+              fileData: {
+                fileUri: readySlice.uri!,
+                mimeType: readySlice.mimeType || 'audio/wav',
+              },
+            },
+            { fileData: { fileUri, mimeType } },
+            {
+              text: buildTargetedReverifyPrompt(range, range.reason || '', guidesText),
+            },
+          ],
+        },
+      ],
+      thinkingLevel: passThinkingLevel,
+      temperature: 0.1,
+      signal,
+    });
+    onProgress?.(98);
+    return mergeReverifyIntoResult(validatedText, reverifyText, range, durationSeconds);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    onStatus?.('Re-verify terarget gagal; memakai hasil cross-check.');
+    return validatedText;
+  } finally {
+    deleteDirectFile(apiKey, sliceFileName);
+  }
+}
+
+/**
+ * Helper manual pasca-analisis: transkripsikan ulang SATU rentang audio (1-by-1).
+ * `range` memakai detik timeline video asli ({startSec,endSec} ReverifyRange atau {start,end});
+ * `hint` menimpa `range.reason` sebagai alasan re-verify. Mengembalikan teks transkrip model.
+ */
+export async function recheckAudioSegment(
+  file: File,
+  range: ReverifyRange | { start: number; end: number; reason?: string },
+  guidesText: string,
+  customKey: string,
+  model: string,
+  hint?: string
+): Promise<string> {
+  const apiKey = (customKey || '').trim() || getCustomStoredApiKey();
+  if (!apiKey) {
+    throw new Error('Gemini API Key belum diatur. Isi di Settings > Konfigurasi API Key.');
+  }
+  const startSec = 'startSec' in range ? Number(range.startSec) : Number(range.start);
+  const endSec = 'endSec' in range ? Number(range.endSec) : Number(range.end);
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || !(endSec > startSec)) {
+    throw new Error(`Rentang re-check tidak valid: [${startSec}, ${endSec}].`);
+  }
+  const reason = (hint || '').trim() || ('reason' in range ? String(range.reason || '') : '');
+
+  let sliceFileName: string | undefined;
+  try {
+    const slice = await extractAudioBlobFromVideo(file, { start: startSec, end: endSec });
+    const sliceFile = toWavFile(slice, file.name, '_recheck');
+    const uploaded = await uploadDirectWithApiKey({
+      file: sliceFile,
+      apiKey,
+      onProgress: () => {},
+      onStatus: () => {},
+    });
+    sliceFileName = uploaded.name;
+    const ready = await waitDirectFileReady({
+      initialFile: uploaded,
+      apiKey,
+      onProgress: () => {},
+      onStatus: () => {},
+    });
+    const modelLabel =
+      FREE_GEMINI_MODELS.find((m) => m.id === model)?.label || model || 'Gemini';
+    return await executeWithModelBackoffRetry({
+      attemptFn: () =>
+        callDirectGemini({
+          apiKey,
+          modelPresetId: model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  fileData: { fileUri: ready.uri!, mimeType: ready.mimeType || 'audio/wav' },
+                },
+                {
+                  text: buildTargetedReverifyPrompt(
+                    { startSec, endSec, reason },
+                    reason,
+                    guidesText
+                  ),
+                },
+              ],
+            },
+          ],
+          temperature: 0.1,
+        }),
+      modelLabel,
+      onStatus: () => {},
+    });
+  } finally {
+    deleteDirectFile(apiKey, sliceFileName);
+  }
 }
 
 async function evaluateVideoDirect(params: {
@@ -1216,9 +1578,11 @@ async function evaluateVideoDirect(params: {
   isolateVoice: boolean;
   durationSeconds?: number | null;
   guides?: GuideItem[];
+  guidesText?: string;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
+  onStageProgress?: StageProgressCallback;
   onFallback?: (modelId: string) => void;
   signal?: AbortSignal;
 }): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
@@ -1233,20 +1597,35 @@ async function evaluateVideoDirect(params: {
     onProgress,
     onStatus,
     onStageChange,
+    onStageProgress,
     onFallback,
     signal,
   } = params;
 
-  onStatus('Mengunggah Video...');
+  const guidesText =
+    (params.guidesText || '').trim() ||
+    (guides && guides.length > 0 ? guides.map((g) => g.text).join('\n\n') : '') ||
+    userPrompt;
+  const stage = (n: 1 | 2 | 3 | 4 | 5 | 6 | 7, label: string, detail: string) => {
+    onStageProgress?.(n, label, detail);
+    onStatus(detail);
+  };
+
+  // Stage 1: checklist skrip dibangun dari guidesText (diaudit reasoning-first pada Stage 6).
+  stage(1, 'Menyusun checklist skrip', `Memetakan poin wajib dari panduan (${guidesText.length} karakter)...`);
+  onProgress(4);
   onStageChange?.('uploading');
 
   let uploadedFileName: string | undefined;
+  let uploadedAudioFileName: string | undefined;
 
   try {
+    // Stage 2a: unggah video (fileUri).
+    stage(2, 'Mengunggah video & audio', 'Mengunggah Video...');
     const initialFile = await uploadDirectWithApiKey({
       file,
       apiKey,
-      onProgress,
+      onProgress: (pct) => onProgress(Math.round(4 + pct * 0.35)),
       onStatus,
       signal,
     });
@@ -1255,10 +1634,39 @@ async function evaluateVideoDirect(params: {
     const readyFile = await waitDirectFileReady({
       initialFile,
       apiKey,
-      onProgress,
+      onProgress: (pct) => onProgress(Math.round(18 + Math.max(0, pct - 42) * 0.25)),
       onStatus,
       signal,
     });
+
+    // Stage 2b: ekstrak WAV 16kHz murni lalu unggah (audioFileUri); gagal ekstrak -> audio dari video.
+    let readyAudioFile = readyFile;
+    try {
+      stage(2, 'Mengunggah video & audio', 'Mengekstrak audio WAV 16 kHz dari video...');
+      const wavBlob = await extractAudioBlobFromVideo(file);
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      stage(2, 'Mengunggah video & audio', 'Mengunggah Audio...');
+      const initialAudio = await uploadDirectWithApiKey({
+        file: toWavFile(wavBlob, file.name),
+        apiKey,
+        onProgress: (pct) => onProgress(Math.round(29 + pct * 0.35)),
+        onStatus: (s) => onStatus(s.replace(/Video/g, 'Audio')),
+        signal,
+      });
+      uploadedAudioFileName = initialAudio.name;
+      readyAudioFile = await waitDirectFileReady({
+        initialFile: initialAudio,
+        apiKey,
+        onProgress: (pct) => onProgress(Math.round(43 + Math.max(0, pct - 42) * 0.25)),
+        onStatus: (s) => onStatus(s.replace(/Video/g, 'Audio')),
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      onStatus('Audio murni gagal diekstrak; memakai audio dari video...');
+      readyAudioFile = readyFile;
+    }
+    onProgress(54);
 
     const chain = getModelFallbackChain(initialModel);
     let lastErrorMessage = '';
@@ -1274,7 +1682,7 @@ async function evaluateVideoDirect(params: {
         onFallback?.(modelId);
       }
       onStatus(isFallbackStep ? `Fallback ke ${modelLabel}...` : `Menganalisis (${modelLabel})...`);
-      onProgress(90);
+      onProgress(54);
 
       try {
         const rawText = await executeWithModelBackoffRetry({
@@ -1283,13 +1691,18 @@ async function evaluateVideoDirect(params: {
               apiKey,
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
+              audioFileUri: readyAudioFile.uri!,
+              audioMimeType: readyAudioFile.mimeType || 'audio/wav',
+              sourceFile: file,
               modelPresetId: modelId,
               userPrompt: userPrompt,
+              guidesText,
               isolateVoice,
               durationSeconds,
               compactRetry: false,
               onStatus,
               onProgress,
+              onStageProgress,
               signal,
             }),
           modelLabel,
@@ -1322,18 +1735,23 @@ async function evaluateVideoDirect(params: {
           try {
             onStageChange?.('fallback');
             onStatus(`Meringkas output ${modelLabel}...`);
-            onProgress(92);
+            onProgress(86);
             const compactText = await generateDirectContent({
               apiKey,
               fileUri: readyFile.uri!,
               mimeType: readyFile.mimeType || file.type || 'video/mp4',
+              audioFileUri: readyAudioFile.uri!,
+              audioMimeType: readyAudioFile.mimeType || 'audio/wav',
+              sourceFile: file,
               modelPresetId: modelId,
               userPrompt: userPrompt,
+              guidesText,
               isolateVoice,
               durationSeconds,
               compactRetry: true,
               onStatus,
               onProgress,
+              onStageProgress,
               signal,
             });
             onProgress(100);
@@ -1371,29 +1789,31 @@ async function evaluateVideoDirect(params: {
     }
 
     onStatus(`Mencoba ulang (${lowestLabel})...`);
-    onProgress(90);
+    onProgress(86);
     const retryText = await generateDirectContent({
       apiKey,
       fileUri: readyFile.uri!,
       mimeType: readyFile.mimeType || file.type || 'video/mp4',
+      audioFileUri: readyAudioFile.uri!,
+      audioMimeType: readyAudioFile.mimeType || 'audio/wav',
+      sourceFile: file,
       modelPresetId: lowestModelId,
       userPrompt: userPrompt,
+      guidesText,
       isolateVoice,
       durationSeconds,
       compactRetry: true,
       onStatus,
       onProgress,
+      onStageProgress,
       signal,
     });
     onProgress(100);
     onStatus('Selesai');
     return { rawText: retryText, usedModel: lowestModelId, didFallback: true };
   } finally {
-    if (uploadedFileName) {
-      void fetch(
-        `https://generativelanguage.googleapis.com/v1beta/${uploadedFileName}?key=${encodeURIComponent(apiKey)}`,
-        { method: 'DELETE', keepalive: true }
-      ).catch(() => {});
+    for (const name of new Set([uploadedFileName, uploadedAudioFileName].filter(Boolean))) {
+      deleteDirectFile(apiKey, name);
     }
   }
 }
@@ -1406,9 +1826,11 @@ export async function evaluateVideoViaServer(params: {
   isolateVoice?: boolean;
   durationSeconds?: number | null;
   guides?: GuideItem[];
+  guidesText?: string;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
+  onStageProgress?: StageProgressCallback;
   onFallback?: (modelId: string) => void;
   signal?: AbortSignal;
 }): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
@@ -1421,6 +1843,7 @@ export async function evaluateVideoViaServer(params: {
     onProgress,
     onStatus,
     onStageChange,
+    onStageProgress,
     onFallback,
     signal,
   } = params;
@@ -1435,9 +1858,12 @@ export async function evaluateVideoViaServer(params: {
       userPrompt,
       isolateVoice,
       durationSeconds,
+      guides,
+      guidesText: params.guidesText,
       onProgress,
       onStatus,
       onStageChange,
+      onStageProgress,
       onFallback,
       signal,
     });
