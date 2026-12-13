@@ -29,6 +29,7 @@ import {
   loadGuidesFromStorage,
   parseDocxFile,
   parseEvaluationMarkdown,
+  parseGeminiApiKeys,
   parseExcelFile,
   parseImageFile,
   parsePdfFile,
@@ -221,6 +222,9 @@ export default function App() {
   const [showSettingsDeepgramKey, setShowSettingsDeepgramKey] = useState(false);
   const [deepgramKeyFeedback, setDeepgramKeyFeedback] = useState('');
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
+  const [confirmOverwriteApiKey, setConfirmOverwriteApiKey] = useState(false);
+  const [confirmDeleteApiKey, setConfirmDeleteApiKey] = useState(false);
+  const customApiKeyCount = parseGeminiApiKeys(customApiKey).length;
   const [showAllChangelog, setShowAllChangelog] = useState(false);
   const [auditorNotes, setAuditorNotes] = useState<string>(() => safeGetItem('bri_auditor_notes') || '');
   const [auditorNotesOpen, setAuditorNotesOpen] = useState<boolean>(() =>
@@ -477,11 +481,11 @@ export default function App() {
   };
 
   const persistCustomApiKey = (nextKey: string) => {
-    const trimmed = nextKey.trim();
-    saveCustomStoredApiKey(trimmed);
-    setCustomApiKey(trimmed);
-    setSettingsApiInput(trimmed);
-    if (trimmed) {
+    const normalized = parseGeminiApiKeys(nextKey).join('\n');
+    saveCustomStoredApiKey(normalized);
+    setCustomApiKey(normalized);
+    setSettingsApiInput(normalized);
+    if (normalized) {
       setUseServerDefaultKeyState(false);
     }
   };
@@ -500,16 +504,27 @@ export default function App() {
     setUseServerDefaultKeyState(true);
   };
 
+  const doSaveSettingsApiKey = (normalized: string) => {
+    persistCustomApiKey(normalized);
+    setConfirmOverwriteApiKey(false);
+    const count = parseGeminiApiKeys(normalized).length;
+    setApiKeyFeedback(
+      count > 0
+        ? `Berhasil disimpan: ${count} API Key di perangkat ini. Bila kuota Key #1 habis (429), evaluasi otomatis beralih ke key berikutnya.`
+        : 'API Key mandiri dikosongkan.'
+    );
+    setTimeout(() => setApiKeyFeedback(''), 3500);
+  };
+
   const handleSaveSettingsApiKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = settingsApiInput.trim();
-    persistCustomApiKey(trimmed);
-    if (trimmed) {
-      setApiKeyFeedback('API Key mandiri berhasil disimpan di perangkat ini.');
-    } else {
-      setApiKeyFeedback('API Key mandiri dikosongkan.');
+    const normalized = parseGeminiApiKeys(settingsApiInput).join('\n');
+    // Timpa daftar key lama wajib konfirmasi dulu; simpan tanpa perubahan langsung tersimpan.
+    if (normalized && customApiKey && normalized !== customApiKey) {
+      setConfirmOverwriteApiKey(true);
+      return;
     }
-    setTimeout(() => setApiKeyFeedback(''), 3500);
+    doSaveSettingsApiKey(normalized);
   };
 
   const handleSaveSettingsDeepgramKey = (e: React.FormEvent) => {
@@ -527,6 +542,8 @@ export default function App() {
 
   const handleResetSettingsApiKey = () => {
     persistCustomApiKey('');
+    setConfirmDeleteApiKey(false);
+    setConfirmOverwriteApiKey(false);
     setUseServerDefaultKey(false);
     setUseServerDefaultKeyState(false);
     setApiKeyFeedback('API Key mandiri dihapus. Silakan masukkan API Key baru.');
@@ -3123,7 +3140,9 @@ export default function App() {
                       Konfigurasi API Key Gemini
                     </h3>
                     <p className="text-body-sm text-on-surface-variant">
-                      Setiap pengguna disarankan memakai API Key pribadi agar kuota tidak bentrok
+                      Setiap pengguna disarankan memakai API Key pribadi agar kuota tidak bentrok.
+                      Boleh isi lebih dari satu key — bila kuota Key #1 habis (429), evaluasi
+                      otomatis beralih ke key berikutnya.
                     </p>
                   </div>
                 </div>
@@ -3131,7 +3150,7 @@ export default function App() {
                 {customApiKey ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
                     <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
-                    Kunci Pribadi Aktif
+                    {customApiKeyCount > 1 ? `${customApiKeyCount} Kunci Aktif` : 'Kunci Pribadi Aktif'}
                   </span>
                 ) : useServerDefaultKey ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
@@ -3177,26 +3196,38 @@ export default function App() {
               )}
 
               <form onSubmit={handleSaveSettingsApiKey} className="flex flex-col gap-gutter-sm">
-                <div className="relative flex items-center">
-                  <input
-                    type={showSettingsApiKey ? 'text' : 'password'}
+                <label htmlFor="settings-gemini-api-key" className="font-label text-label-md text-on-surface">
+                  Gemini API Key (boleh banyak key)
+                </label>
+                <div className="relative flex items-start">
+                  {/* textarea tidak mengenal type=password; masking via -webkit-text-security saat disembunyikan */}
+                  <textarea
+                    id="settings-gemini-api-key"
+                    rows={3}
                     value={settingsApiInput}
                     onChange={(e) => setSettingsApiInput(e.target.value)}
-                    placeholder="Masukkan Gemini API Key pribadi Anda..."
+                    placeholder={'Tempel satu API Key per baris (atau pisahkan dengan koma)...\nContoh:\nAIza...\nAIza...'}
                     autoComplete="off"
-                    className="w-full min-h-[42px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                    spellCheck={false}
+                    style={{ WebkitTextSecurity: showSettingsApiKey ? 'none' : 'disc' } as React.CSSProperties}
+                    className="w-full min-h-[42px] pl-3 pr-11 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
                   />
                   <button
                     type="button"
                     onClick={() => setShowSettingsApiKey(!showSettingsApiKey)}
                     aria-label={showSettingsApiKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
-                    className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                    className="absolute right-2 top-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                       {showSettingsApiKey ? 'visibility_off' : 'visibility'}
                     </span>
                   </button>
                 </div>
+                <p className="text-body-sm text-on-surface-variant">
+                  Satu key per baris atau pisahkan dengan koma.
+                  {parseGeminiApiKeys(settingsApiInput).length > 1 &&
+                    ` Terdeteksi ${parseGeminiApiKeys(settingsApiInput).length} key — urutan dari atas dipakai lebih dulu.`}
+                </p>
                 <div className="flex flex-col sm:flex-row gap-gutter-sm">
                   <button
                     type="submit"
@@ -3210,7 +3241,7 @@ export default function App() {
                   <button
                     type="button"
                     disabled={!customApiKey && !useServerDefaultKey}
-                    onClick={handleResetSettingsApiKey}
+                    onClick={() => setConfirmDeleteApiKey(true)}
                     className="min-h-[40px] px-gutter-md rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all disabled:opacity-45"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -3219,6 +3250,46 @@ export default function App() {
                     <span>Hapus Kunci Mandiri</span>
                   </button>
                 </div>
+                {confirmOverwriteApiKey && (
+                  <div role="alert" className="bg-warning-container text-on-warning-container rounded p-gutter-sm text-body-sm flex flex-wrap items-center gap-gutter-sm">
+                    <span>
+                      Timpa {customApiKeyCount} key tersimpan dengan {parseGeminiApiKeys(settingsApiInput).length} key baru?
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => doSaveSettingsApiKey(parseGeminiApiKeys(settingsApiInput).join('\n'))}
+                      className="min-h-[32px] px-3 rounded bg-primary text-on-primary font-label text-label-md hover:opacity-95"
+                    >
+                      Ya, timpa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmOverwriteApiKey(false)}
+                      className="min-h-[32px] px-3 rounded border border-outline-variant font-label text-label-md hover:bg-surface-container"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )}
+                {confirmDeleteApiKey && (
+                  <div role="alert" className="bg-warning-container text-on-warning-container rounded p-gutter-sm text-body-sm flex flex-wrap items-center gap-gutter-sm">
+                    <span>Hapus semua {customApiKeyCount} API Key mandiri dari perangkat ini?</span>
+                    <button
+                      type="button"
+                      onClick={handleResetSettingsApiKey}
+                      className="min-h-[32px] px-3 rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
+                    >
+                      Ya, hapus
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteApiKey(false)}
+                      className="min-h-[32px] px-3 rounded border border-outline-variant font-label text-label-md hover:bg-surface-container"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )}
               </form>
 
               <div className="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">

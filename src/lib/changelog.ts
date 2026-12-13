@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.4';
+export const CURRENT_APP_VERSION = '1.9.5';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.4',
-    title: 'v1.9.4 (Terbaru) — Deepgram Jadi Ground Truth, Gemini Memoles Ejaan & Label Peran',
+    version: '1.9.5',
+    title: 'v1.9.5 (Terbaru) — Multi-Key Gemini dengan Rotasi Otomatis saat Kuota 429 Habis',
     isLatest: true,
+    summary:
+      'Settings kini menerima banyak Gemini API Key sekaligus (satu per baris atau pisahkan koma, badge menampilkan jumlah key aktif). Bila satu key kena kuota harian 429 persisten, evaluasi otomatis beralih ke key berikutnya (“Kuota Key #1 penuh, beralih ke Key #2...”) dan mengunggah ulang video/audio dengan key baru karena fileUri Gemini terikat key asal upload. Semua key tersimpan disanitasi dari pesan error/log UI.',
+    highlights: [
+      'Settings (custom_gemini_api_key): textarea multi-key dengan masking tampil/sembunyi, badge jumlah key aktif, serta konfirmasi sebelum menimpa/menghapus daftar key lama.',
+      'evaluator: parseGeminiApiKeys membersihkan daftar key; evaluateVideoDirect merotasi key berikutnya pada 429 persisten dan mengulang upload agar fileUri valid untuk key baru.',
+      'Keamanan: maskApiKeysInText menyembunyikan semua key tersimpan (termasuk parameter ?key=) dari pesan error yang tampil ke pengguna.',
+    ],
+  },
+  {
+    version: '1.9.4',
+    title: 'v1.9.4 — Deepgram Jadi Ground Truth, Gemini Memoles Ejaan & Label Peran',
     summary:
       'Teks verbatim Deepgram Nova-3 di Stage 5 dan "Cek Audio" kini tidak lagi tampil mentah ALL-CAPS: Gemini menerima audio/chunk + teks Deepgram sekaligus untuk memperbaiki salah eja fonetik (mis. "MANG BRI" → "Bank BRI", "BERTERISASI" → "bertransaksi"), mengubahnya menjadi Bahasa Indonesia ber-tanda baca dengan label Petugas/Nasabah, dengan larangan keras berhalusinasi/menambah kata atau nama yang tidak diucapkan. Keyterm Deepgram juga kini selalu di-seed istilah inti BRI (Bank BRI, bertransaksi, BRImo, Reksadana, Tabungan Emas) di depan kata kunci skrip.',
     highlights: [

@@ -20,6 +20,7 @@ import {
   getMondayOfCurrentWeek,
   maskApiKeyValues,
   MAX_GUIDE_CHARS,
+  parseGeminiApiKeys,
   parseEvaluationMarkdown,
   resolveInitialModel,
 } from './evaluatorCore';
@@ -181,6 +182,14 @@ test('model selector is Gemini-only and secrets are masked', () => {
   const masked = maskApiKeyValues('failed Bearer abc123XYZ key=secret123', ['secret123']);
   assert.equal(masked.includes('abc123XYZ'), false);
   assert.equal(masked.includes('secret123'), false);
+});
+
+test('parseGeminiApiKeys splits newline/comma lists, trims, dedups, and masking hides every key', () => {
+  assert.deepEqual(parseGeminiApiKeys(' key1\nkey2, key1 ,key3 '), ['key1', 'key2', 'key3']);
+  assert.deepEqual(parseGeminiApiKeys(''), []);
+  assert.deepEqual(parseGeminiApiKeys(null), []);
+  const masked = maskApiKeyValues('fail ?key=key3 key1 key2 Bearer abc123XYZ', ['key1', 'key2']);
+  for (const leaked of ['key1', 'key2', 'key3', 'abc123XYZ']) assert.equal(masked.includes(leaked), false);
 });
 
 test('buildBoundedGuidesText truncates text beyond MAX_GUIDE_CHARS', () => {

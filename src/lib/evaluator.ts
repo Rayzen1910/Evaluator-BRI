@@ -25,6 +25,7 @@ import {
   extractScriptKeywords,
   GUIDE_IMAGE_MIME_TYPES,
   maskApiKeyValues,
+  parseGeminiApiKeys,
   postValidateEvaluationResult,
   tryParseEvalJson,
   type AuditMode,
@@ -59,10 +60,15 @@ export function getCustomStoredApiKey(): string {
   return '';
 }
 
+/** Semua key tersimpan (Settings boleh berisi banyak key, satu per baris/koma). */
+export function getCustomStoredApiKeys(): string[] {
+  return parseGeminiApiKeys(getCustomStoredApiKey());
+}
+
 export function saveCustomStoredApiKey(key: string): void {
-  const trimmed = key.trim();
-  if (trimmed) {
-    safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, trimmed);
+  const normalized = parseGeminiApiKeys(key).join('\n');
+  if (normalized) {
+    safeSetItem(STORAGE_KEYS.CUSTOM_API_KEY, normalized);
     safeRemoveItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY);
   } else {
     safeRemoveItem(STORAGE_KEYS.CUSTOM_API_KEY);
@@ -84,8 +90,8 @@ export function saveCustomDeepgramKey(key: string): void {
   else safeRemoveItem(DEEPGRAM_KEY_STORAGE_KEY);
 }
 
-export function maskApiKeysInText(text: string): string {
-  return maskApiKeyValues(text, [getCustomStoredApiKey()]);
+export function maskApiKeysInText(text: string, extraSecrets: Iterable<string> = []): string {
+  return maskApiKeyValues(text, [...getCustomStoredApiKeys(), ...extraSecrets]);
 }
 
 export function getUseServerDefaultKey(): boolean {
@@ -101,7 +107,7 @@ export function setUseServerDefaultKey(enabled: boolean): void {
 }
 
 function getApiKeyHeaders(): Record<string, string> {
-  const key = getCustomStoredApiKey();
+  const key = getCustomStoredApiKeys()[0] || '';
   return key ? { 'x-gemini-api-key': key } : {};
 }
 
@@ -1900,7 +1906,7 @@ export async function recheckAudioSegment(
   model: string,
   hint?: string
 ): Promise<string> {
-  const apiKey = (customKey || '').trim() || getCustomStoredApiKey();
+  const apiKey = parseGeminiApiKeys(customKey)[0] || getCustomStoredApiKeys()[0] || '';
   if (!apiKey) {
     throw new Error('Gemini API Key belum diatur. Isi di Settings > Konfigurasi API Key.');
   }
@@ -1991,7 +1997,7 @@ export async function recheckAudioSegment(
   }
 }
 
-async function evaluateVideoDirect(params: {
+type EvaluateVideoDirectParams = {
   apiKey: string;
   file: File;
   initialModel: string;
@@ -2007,7 +2013,11 @@ async function evaluateVideoDirect(params: {
   onStageProgress?: StageProgressCallback;
   onFallback?: (modelId: string) => void;
   signal?: AbortSignal;
-}): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+};
+
+async function evaluateVideoDirectWithKey(
+  params: EvaluateVideoDirectParams & { hasNextKey?: boolean }
+): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
     apiKey,
     file,
@@ -2174,6 +2184,12 @@ async function evaluateVideoDirect(params: {
           );
         }
 
+        // Kuota key ini habis (429 persisten sudah di-retry backoff per panggilan): langsung
+        // rotasi oleh wrapper, jangan buang sisa rantai model + countdown 60 dtk pada key sama.
+        if ((status === 429 || isDailyQuotaError(err)) && params.hasNextKey) {
+          throw err;
+        }
+
         const rawMsg = err instanceof Error ? err.message : String(err || '');
         if (
           code === 'truncated_json' ||
@@ -2274,6 +2290,39 @@ async function evaluateVideoDirect(params: {
       deleteDirectFile(apiKey, name);
     }
   }
+}
+
+/**
+ * Rotasi multi-key Gemini: coba tiap key tersimpan berurutan. Bila satu key kena 429 persisten
+ * (backoff per panggilan di evaluateVideoDirectWithKey sudah habis), lanjut ke key berikut —
+ * seluruh alur diulang sehingga video/audio otomatis di-upload ulang karena fileUri Gemini
+ * terikat proyek/key asal upload.
+ */
+async function evaluateVideoDirect(
+  params: EvaluateVideoDirectParams
+): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+  const keys = parseGeminiApiKeys(params.apiKey);
+  if (keys.length === 0) {
+    throw new Error('Gemini API Key belum diatur. Isi di Settings > Konfigurasi API Key.');
+  }
+  for (let ki = 0; ki < keys.length; ki++) {
+    try {
+      return await evaluateVideoDirectWithKey({
+        ...params,
+        apiKey: keys[ki],
+        hasNextKey: ki < keys.length - 1,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (err instanceof Error) err.message = maskApiKeysInText(err.message, keys);
+      const isQuota = getAnalyzeErrorStatus(err) === 429 || isDailyQuotaError(err);
+      if (!isQuota || ki >= keys.length - 1) throw err;
+      const msg = `Kuota Key #${ki + 1} penuh, beralih ke Key #${ki + 2}...`;
+      params.onStatus(msg);
+      params.onStageProgress?.(2, 'Mengunggah video & audio', msg);
+    }
+  }
+  throw new Error('Semua API Key habis kuotanya (429). Periksa kembali daftar key di Settings > Konfigurasi API Key.');
 }
 
 export async function evaluateVideoViaServer(params: {

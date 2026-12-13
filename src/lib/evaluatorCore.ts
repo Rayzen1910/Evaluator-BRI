@@ -693,6 +693,11 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
 
 export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [AUTO_MODEL_OPTION, ...FREE_GEMINI_MODELS];
 
+/** Pecah daftar API key (satu per baris / koma / spasi), buang kosong & duplikat, urutan tetap. */
+export function parseGeminiApiKeys(raw: string | null | undefined): string[] {
+  return [...new Set((raw || '').split(/[\s,;]+/).map((k) => k.trim()).filter(Boolean))];
+}
+
 /** Sembunyikan nilai secret (dan token Bearer) sebelum pesan error ditampilkan. */
 export function maskApiKeyValues(text: string, secrets: Iterable<string | null | undefined>): string {
   let out = String(text || '');
@@ -700,7 +705,9 @@ export function maskApiKeyValues(text: string, secrets: Iterable<string | null |
     const value = (secret || '').trim();
     if (value) out = out.split(value).join('***');
   }
-  return out.replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1***');
+  return out
+    .replace(/(Bearer\s+)[A-Za-z0-9._-]+/gi, '$1***')
+    .replace(/([?&]key=)[^&\s"']+/gi, '$1***');
 }
 
 export const DEFAULT_GEMINI_MODEL = AUTO_MODEL_OPTION.id;
