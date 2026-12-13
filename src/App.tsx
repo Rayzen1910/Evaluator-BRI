@@ -1779,6 +1779,10 @@ export default function App() {
                       Lihat Contoh Hasil
                     </button>
                   </div>
+
+                  <p className="text-xs text-slate-400 text-center">
+                    Gemini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
+                  </p>
                 </section>
               </div>
             )}
@@ -2313,6 +2317,10 @@ export default function App() {
                             </div>
                           )}
                         </div>
+
+                        <p className="text-xs text-slate-400 text-center">
+                          Gemini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
+                        </p>
                       </>
                     )}
                   </section>
