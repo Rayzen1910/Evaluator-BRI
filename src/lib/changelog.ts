@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.5';
+export const CURRENT_APP_VERSION = '1.8.6';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.5',
-    title: 'v1.8.5 (Terbaru) — Upload Foto Checklist & Label Mode Audit di Hasil',
+    version: '1.8.6',
+    title: 'v1.8.6 (Terbaru) — Transkrip Ulang Penuh Tampil Per Baris Timestamp',
     isLatest: true,
+    summary:
+      'Perbaikan transkrip ulang 100% audio yang sebelumnya menyatu menjadi satu baris panjang di [00:00]: hasil kini dipecah per penanda [MM:SS] menjadi baris-baris terpisah (mis. [00:00] Satpam, [00:03] Nasabah), masing-masing dengan tombol "Cek Audio"-nya sendiri. Cek audio satu baris juga kini memperbarui baris itu saja tanpa awalan "Audio 100%:" ganda.',
+    highlights: [
+      'Parser hasil re-check memecah teks per penanda [MM:SS] (awalan "Audio 100%:" dan pemisah "- " dibuang), bukan lagi per baris teks.',
+      'Tiap baris hasil transkrip ulang penuh tampil sebagai baris tersendiri dengan tombol "Cek Audio" masing-masing.',
+      'Cek Audio satu baris memperbarui hanya baris tersebut secara bersih, tanpa duplikasi awalan "Audio 100%:".',
+    ],
+  },
+  {
+    version: '1.8.5',
+    title: 'v1.8.5 — Upload Foto Checklist & Label Mode Audit di Hasil',
     summary:
       'Panduan minggu ini kini dapat berupa foto/screenshot checklist (.jpg, .jpeg, .png, .webp) — gambar besar otomatis diperkecil sebelum disimpan aman di perangkat, lengkap dengan thumbnail. Hasil evaluasi menampilkan mode audit terdeteksi (Roleplay Layanan, Inspeksi Visual, atau Gabungan) dan label netral "Cek Fisik" untuk poin yang memang tidak dapat dibuktikan dari video.',
     highlights: [

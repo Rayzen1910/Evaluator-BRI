@@ -67,16 +67,34 @@ const parseClockToSec = (time: string): number | null => {
   return null;
 };
 
-const parseRecheckLines = (text: string) =>
-  text.split(/\r?\n/).flatMap((line) => {
-    const m = line.trim().match(/^\[(\d{1,3}:\d{2}(?::\d{2})?)\]\s*([^:\n]+):\s*"?(.+?)"?\s*$/);
-    return m ? [{ time: m[1], role: m[2].replace(/[*`]/g, '').trim(), text: m[3].trim() }] : [];
+// Hasil re-check bisa satu paragraf ("Audio 100%: - [00:00] Satpam: ... [00:03] Nasabah: ..."), jadi pecah per penanda [MM:SS], bukan per baris.
+const stripRecheckWrapper = (s: string) =>
+  s
+    .replace(/^\s*(?:(?:[-•*]\s*)|(?:Audio\s+100%\s*:\s*))*/i, '')
+    .replace(/(?:\s*(?:[-•*]|Audio\s+100%\s*:))*\s*$/i, '')
+    .trim();
+
+const parseRecheckLines = (text: string) => {
+  const body = String(text || '')
+    .replace(/\n#{2,}\s*KESIMPULAN[\s\S]*$/i, '')
+    .trim();
+  const marks = [...body.matchAll(/\[(\d{1,3}:\d{2}(?::\d{2})?)\]/g)];
+  return marks.flatMap((m, i) => {
+    const seg = stripRecheckWrapper(body.slice((m.index ?? 0) + m[0].length, marks[i + 1]?.index));
+    const colon = seg.indexOf(':');
+    const hasRole = colon > 0 && colon <= 40;
+    const role = (hasRole ? seg.slice(0, colon) : 'Audio 100%').replace(/[*`]/g, '').trim() || 'Audio 100%';
+    const segText = stripRecheckWrapper((hasRole ? seg.slice(colon + 1) : seg).replace(/\s+/g, ' '))
+      .replace(/^"|"$/g, '')
+      .trim();
+    return segText ? [{ time: m[1], role, text: segText }] : [];
   });
+};
 
 const cleanRecheckRaw = (text: string) =>
   text
     .split(/\r?\n/)
-    .map((l) => l.trim())
+    .map((l) => stripRecheckWrapper(l.trim()))
     .filter((l) => l && !/^##/.test(l) && !/^-?\s*(Status|Bukti):/i.test(l))
     .join('\n')
     .trim();
@@ -1133,7 +1151,9 @@ export default function App() {
       const idx = Number(recheckResult.key.replace('row-', ''));
       if (!Number.isInteger(idx) || !rows[idx]) return;
       const replacement = parsed.length
-        ? parsed
+        ? parsed.map((p) =>
+            parsed.length === 1 && /^Audio\s+100%$/i.test(p.role) ? { ...p, role: rows[idx].role } : p
+          )
         : [{ ...rows[idx], text: cleanRecheckRaw(recheckResult.text) || rows[idx].text }];
       next = [...rows.slice(0, idx), ...replacement, ...rows.slice(idx + 1)];
     }
