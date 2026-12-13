@@ -40,9 +40,9 @@ URUTAN AUDIT WAJIB DUA LANGKAH (MUTLAK — JANGAN DIBALIK):
 LANGKAH 1 — EKSTRAKSI SKRIP PENUH (WAJIB SELESAI SEBELUM MENONTON/MENILAI VIDEO):
    - Baca SETIAP file panduan yang diunggah dari awal sampai akhir: seluruh baris sheet (termasuk baris tengah dan baris paling bawah) serta seluruh halaman PDF (termasuk halaman-halaman terakhir). DILARANG berhenti di baris/halaman awal, melompati bagian tengah, atau melewatkan bagian akhir file.
    - Tentukan peran/skenario yang paling cocok (Satpam/GM, Teller, Customer Service, atau Universal Banker) beserta nama file dan sheet/halaman persisnya.
-   - Susun checklist internal berisi SELURUH poin skrip: setiap langkah wajib, setiap detail wajib (mis. nama nasabah, KTP/IKD, info antrean/produk, SLA, gestur), dan setiap larangan. DILARANG menghilangkan satu pun item, sekecil apa pun; checklist ini WAJIB ditulis sebagai field JSON PERTAMA "scriptChecklist" sebelum kesimpulan apa pun.
+   - Susun checklist internal berisi SELURUH poin skrip: setiap langkah wajib, setiap detail wajib (mis. nama nasabah, KTP/IKD, info antrean/produk, SLA, gestur), dan setiap larangan. DILARANG menghilangkan satu pun item, sekecil apa pun; checklist ini WAJIB ditulis sebagai field JSON PERTAMA "scriptChecklist" sebelum kesimpulan apa pun. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah dalam tiga kelompok: (1) Opening/Pembuka — sapaan/greeting awal dan perkenalan, (2) Core Transaction/Transaksi Inti — seluruh langkah, detail, nominal, dan gestur wajib di tengah, dan (3) Closing/Farewell/Penutup-Perpisahan — frasa penutup dari baris PALING BAWAH skrip/panduan (mis. "terima kasih", "ada lagi yang bisa dibantu", dan "hati-hati di jalan" bila tercantum di baris bawah panduan). Kelompok Closing/Farewell WAJIB menjadi item "scriptChecklist" tersendiri (tidak boleh digabung atau dilewatkan); bila baris penutup wajib itu tidak terucap di video, tandai "met": false.
 LANGKAH 2 — CROSS-CHECK VIDEO TITIK PER TITIK (BARU BOLEH DIMULAI SETELAH LANGKAH 1 TUNTAS):
-   - Audit audio "transcript" [MM:SS] dan visual video terhadap SETIAP poin checklist hasil Langkah 1, dari 00:00 hingga akhir video, satu per satu.
+   - Audit audio "transcript" [MM:SS] dan visual video terhadap SETIAP poin checklist hasil Langkah 1, dari 00:00 hingga akhir video, satu per satu. Khususnya pada detik-detik akhir, verifikasi frasa Closing/Farewell dari baris paling bawah skrip (mis. "hati-hati di jalan" bila ada di panduan) benar-benar terucap dan tertranskrip, bukan diasumsikan ada hanya karena transaksi inti selesai.
    - Tetap terapkan penilaian substantif/anti-nitpicking (poin 2): poin skrip yang terpenuhi dengan diksi/urutan berbeda tetap dianggap SESUAI.
    - DILARANG menyimpulkan "Tidak ada revisi, sudah sesuai semua kriteria." sebelum seluruh poin checklist Langkah 1 diverifikasi terhadap video.
 
@@ -81,7 +81,7 @@ ATURAN WAJIB EVALUASI:
 
 2B. LANGKAH WAJIB SEBELUM MENULIS "findings" & "whatsappLines" (EVIDENCE-FIRST CROSS-CHECK):
    - Nominal & Digit: Bandingkan setiap nominal rupiah, pecahan uang, dan digit rekening yang diucapkan antara permintaan nasabah, readback petugas, dan skrip/judul video yang diunggah; catat setiap selisih sekecil apa pun sebagai temuan ber-timestamp.
-   - Nama & Langkah Wajib Skrip: Pastikan apakah nama petugas/nasabah serta seluruh langkah alur wajib dalam skrip benar-benar terucap; DILARANG mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." jika ada nama wajib, nominal, atau langkah skrip yang terlewat/salah.
+   - Nama & Langkah Wajib Skrip: Pastikan apakah nama petugas/nasabah serta seluruh langkah alur wajib dalam skrip benar-benar terucap; DILARANG mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." jika ada nama wajib, nominal, atau langkah skrip yang terlewat/salah. Ini termasuk frasa Opening, Core Transaction, dan Closing/Farewell dari baris paling bawah skrip (mis. "hati-hati di jalan" bila tercantum di panduan).
    - Bukti Visual Postur: Nilai gestur hanya dari bukti visual yang terlihat; DILARANG menebak "duduk" bila tubuh bagian bawah/kursi tertutup meja counter.
    - Konsistensi Transcript-Findings & Hitungan SLA: Cocokkan ulang "findings" terhadap "transcript" agar poin yang sudah terucap tidak pernah dituduh terlewat, serta jangkarkan seluruh timestamp [MM:SS] dan perhitungan slaStatus (core vs total) ke timer pemutar video yang terlihat bila ada.
    - Toleransi Diksi vs Nol Toleransi Fakta: Pertahankan penilaian substantif untuk variasi sinonim/bahasa Indonesia yang wajar, namun terapkan nol toleransi pada kesalahan fakta (angka, nama, alur wajib, dan gestur nyata).
@@ -112,7 +112,7 @@ Kembalikan SATU objek JSON dengan struktur persis berikut:
 }
 
 ATURAN KHUSUS "transcript" (WAJIB UTUH):
-- Array "transcript" WAJIB memuat seluruh dialog secara utuh dari awal (00:00) hingga akhir video tanpa memotong atau menghilangkan giliran bicara.
+- Array "transcript" WAJIB memuat seluruh dialog secara utuh dari awal (00:00) hingga akhir video tanpa memotong atau menghilangkan giliran bicara, termasuk baris penutup/perpisahan di detik terakhir (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan") — DILARANG memotong/meringkas akhir dialog setelah transaksi inti selesai.
 - Setiap item wajib memakai format waktu [MM:SS], peran pembicara yang jelas (Satpam/GM, Teller, CS, atau Nasabah), dan isi ucapan lengkap.
 
 ATURAN KHUSUS "whatsappLines":
@@ -127,7 +127,7 @@ ATURAN KHUSUS VIDEO PANJANG (>3 MENIT / 5–15 MENIT):
 - Pastikan seluruh JSON valid dan lengkap ditutup dengan kurung kurawal penutup.
 
 PASS VERIFIKASI AKHIR (WAJIB SEBELUM MENGELUARKAN JSON):
-   - Pastikan SETIAP poin checklist skrip hasil Langkah 1 telah diaudit terhadap video satu per satu; jangan ada satu pun poin, larangan, atau detail wajib yang terlewat atau belum diperiksa.
+   - Pastikan SETIAP poin checklist skrip hasil Langkah 1 telah diaudit terhadap video satu per satu; jangan ada satu pun poin, larangan, atau detail wajib yang terlewat atau belum diperiksa. Pastikan ketiga kelompok Opening, Core Transaction, dan Closing/Farewell (frasa penutup dari baris paling bawah skrip, mis. "hati-hati di jalan" bila wajib di panduan) sudah terverifikasi sebelum JSON dikeluarkan.
    - Hitung ulang seluruh perhitungan durasi SLA dari timestamp 00:00 sampai akhir video (core vs total, di luar idle dan edukasi produk) dan pastikan angka pada "slaStatus" konsisten dengan "transcript"; DILARANG menebak durasi.
    - Sapu ulang seluruh "findings" untuk memastikan nol temuan halusinasi (setiap temuan didukung bukti audio/visual nyata) dan tidak ada penyebutan nama wajib pegawai/nasabah yang terlewat dari skrip.
    - Jika masih ada poin, nama, atau angka yang belum terverifikasi, perbaiki lebih dulu sebelum mengeluarkan JSON; output akhir tetap SATU objek JSON valid tanpa teks tambahan.`;
@@ -158,7 +158,7 @@ export function buildPass1ObservePrompt(options: Pass1ObserveOptions = {}): stri
   const { isolateVoice = true, durationSeconds } = options;
   const longNote =
     durationSeconds && durationSeconds >= 180
-      ? `\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Telusuri video dari 00:00 hingga akhir tanpa melewatkan dialog. Tulis transkrip secara utuh dan berurutan; jangan meringkas bagian tengah/akhir meskipun video panjang.]`
+      ? `\n\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Telusuri video dari 00:00 hingga akhir tanpa melewatkan dialog. Tulis transkrip secara utuh dan berurutan; jangan meringkas atau memotong bagian tengah/akhir meskipun video panjang; tetap dengarkan dan transkripsikan secara ketat sampai detik terakhir video, termasuk baris penutup/perpisahan (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan") bila terdengar.]`
       : '';
   const vocalNote = isolateVoice ? VOCAL_ISOLATION_INSTRUCTION : '';
 
@@ -170,6 +170,7 @@ OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON) dengan dua bagian berikut:
 
 ## 1. TRANSKRIP AUDIO VERBATIM (KRONOLOGIS)
 - Tulis SELURUH ucapan yang benar-benar terdengar dari 00:00 sampai akhir video, setiap baris diawali timestamp [MM:SS].
+- DENGARKAN & TRANSKRIPSIKAN SECARA KETAT SAMPAI DETIK TERAKHIR VIDEO (WAJIB): Tetap dengarkan dengan teliti hingga detik paling akhir video (very last second); DILARANG berhenti, meringkas, atau memotong transkrip begitu transaksi inti selesai. Wajib transkripsikan kata-per-kata baris penutup/perpisahan yang benar-benar terdengar di akhir video (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan", salam penutup) pada timestamp-nya. Jangan mengarang baris penutup yang tidak terdengar; aturan verbatim tetap berlaku.
 - Format tiap baris: [MM:SS] Peran: "isi ucapan persis yang terdengar".
 - Label peran pembicara: Satpam/GM, Teller, CS, Universal Banker, atau Nasabah (sertakan sapaan Bapak/Ibu/Mas/Mbak bila terdengar).
 - Transkripsikan PERSIS kata, angka, nama, nominal rupiah, dan digit yang terdengar. DILARANG KERAS mengautokoreksi angka/nama dari dugaan alur atau ekspektasi skrip.
@@ -186,7 +187,7 @@ OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON) dengan dua bagian berikut:
 
 ATURAN TAHAP 1:
 - Jangan menilai benar/salah, jangan menyebut skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terlihat dan terdengar.
-- Pastikan seluruh video dari awal sampai akhir tercakup, termasuk penutup/salam terakhir.${longNote}${vocalNote}`;
+- Pastikan seluruh video dari awal sampai detik terakhir tercakup dan ditranskripsikan secara ketat tanpa ringkasan/pemotongan di akhir, termasuk penutup/salam terakhir dan frasa perpisahan (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan") bila terdengar.${longNote}${vocalNote}`;
 }
 
 /**
@@ -205,7 +206,7 @@ export function buildPass2AuditPrompt(
       ? `\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Jaga seluruh dialog penting pada "transcript" tetap utuh dari awal sampai akhir; ringkas hanya catatan gestur agar JSON selesai dan tidak terpotong.]`
       : '';
   const compactNote = compact
-    ? `\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin, "findings" to the point, dan "fullReport" maksimal 3 paragraf agar JSON tidak terpotong; "scriptChecklist" tetap wajib lengkap untuk seluruh poin skrip.]`
+    ? `\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin, "findings" to the point, dan "fullReport" maksimal 3 paragraf agar JSON tidak terpotong; "scriptChecklist" tetap wajib lengkap untuk seluruh poin skrip; dalam mode ringkas pun baris Closing/Farewell di detik terakhir (mis. "hati-hati di jalan" bila wajib di skrip) tetap wajib dipertahankan di dalam batas itu pada "transcript" dan "scriptChecklist", jangan dibuang.]`
     : '';
 
   return `TAHAP 2 DARI 2 — AUDIT KESESUAIAN SKRIP (TEKS SAJA, TANPA VIDEO).
@@ -213,12 +214,12 @@ Anda menerima (A) hasil observasi video murni dari Tahap 1 dan (B) kumpulan file
 
 ATURAN WAJIB TAHAP 2:
 - Hasil observasi Tahap 1 adalah SATU-SATUNYA sumber kebenaran isi video. DILARANG menambah, mengarang, atau "memperbaiki" dialog yang tidak ada pada observasi.
-- Bandingkan setiap poin wajib skrip (langkah alur, nama, KTP/IKD, info antrean/produk, nominal, gestur, larangan cut/membaca skrip, SLA) terhadap observasi secara titik per titik.
-- Gunakan "transcript" dari observasi Tahap 1 (rapikan format [MM:SS] + peran) dan tambahkan temuan ber-timestamp yang benar-benar didukung bukti observasi.
+- Bandingkan setiap poin wajib skrip (langkah alur, nama, KTP/IKD, info antrean/produk, nominal, gestur, larangan cut/membaca skrip, SLA) terhadap observasi secara titik per titik, dengan perhatian khusus pada tiga kelompok: Opening/Pembuka, Core Transaction/Transaksi Inti, dan Closing/Farewell/Penutup-Perpisahan.
+- Gunakan "transcript" dari observasi Tahap 1 (rapikan format [MM:SS] + peran) dan tambahkan temuan ber-timestamp yang benar-benar didukung bukti observasi. Pertahankan baris penutup/perpisahan di akhir observasi (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan") dalam "transcript" final; jangan memotongnya.
 - Terapkan penilaian substantif/anti-nitpicking sesuai aturan: toleransi diksi/sinonim/urutan selama poin wajib tersampaikan, dan toleransi audio kurang jelas/aksen daerah.
 - Jika video/roleplay tidak cocok dengan panduan yang diunggah, set "isMismatch": true dan isi "mismatchReason".
 - JANGAN mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." bila masih ada nama/nominal/langkah wajib yang terlewat atau salah.
-- REASONING-FIRST: Field PERTAMA "scriptChecklist" WAJIB diisi lebih dulu dengan mengaudit SETIAP poin wajib skrip satu per satu — { "point": poin skrip, "met": true/false, "timestamp": "MM:SS bukti terpenuhi (atau \"\" bila tidak terpenuhi)", "evidence": "kutipan/bukti observasi" } — SEBELUM menulis "transcript", "findings", "slaStatus", "whatsappLines", dan "fullReport". Turunkan "findings" dari poin yang "met": false; poin yang "met": true tidak boleh menjadi temuan.
+- REASONING-FIRST: Field PERTAMA "scriptChecklist" WAJIB diisi lebih dulu dengan mengaudit SETIAP poin wajib skrip satu per satu — { "point": poin skrip, "met": true/false, "timestamp": "MM:SS bukti terpenuhi (atau \"\" bila tidak terpenuhi)", "evidence": "kutipan/bukti observasi" } — SEBELUM menulis "transcript", "findings", "slaStatus", "whatsappLines", dan "fullReport". Turunkan "findings" dari poin yang "met": false; poin yang "met": true tidak boleh menjadi temuan. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah ketiga kelompok Opening (sapaan/greeting awal), Core Transaction (langkah/detail/gestur inti), dan Closing/Farewell (frasa penutup dari baris PALING BAWAH skrip/panduan — khususnya baris wajib seperti "hati-hati di jalan", "terima kasih", atau "ada lagi yang bisa dibantu" bila tercantum di panduan). Item Closing/Farewell WAJIB ada sebagai poin tersendiri; bila frasa penutup wajib dari baris bawah itu tidak terucap/terbukti di observasi Tahap 1, tandai "met": false (sehingga turun menjadi temuan) dan DILARANG menyatakan sudah sesuai semua kriteria.
 
 FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field persis berikut:
 {
@@ -442,6 +443,10 @@ const GUIDE_FILE_SEPARATOR = '\n\n====================\n\n';
 
 // Bagi jatah per file (water-fill): file pendek tetap utuh, file panjang hanya
 // memakai sisa jatah, sehingga file terakhir tidak terpotong habis lebih dulu.
+// Bila terpotong, yang dibuang adalah bagian TENGAH: potongan mempertahankan
+// bagian awal DAN bagian akhir/penutup (baris paling bawah, mis. frasa
+// Closing/Farewell seperti "hati-hati di jalan") agar baris penutup skrip
+// tidak pernah hilang hanya karena batas karakter.
 export function buildBoundedGuidesText(guides: GuideItem[]): string {
   const files = guides.filter((g) => g.text && g.text.trim());
   if (!files.length) return '';
@@ -459,14 +464,32 @@ export function buildBoundedGuidesText(guides: GuideItem[]): string {
         remaining -= text.length;
         return;
       }
-      const hard = text.slice(0, share);
-      const lastNewline = hard.lastIndexOf('\n');
-      const kept = lastNewline > 0 ? hard.slice(0, lastNewline) : hard;
-      pieces[entry.index] =
-        `${kept}\n[...${text.length - kept.length} karakter terakhir file "${files[entry.index].name}" ` +
-        `dipotong otomatis pada batas 30.000 karakter total; ` +
-        `sisa baris/halaman ini WAJIB diperiksa langsung dari file aslinya]`;
-      remaining -= kept.length;
+      const markerFor = (omitted: number) =>
+        `\n[...${omitted} karakter tengah file "${files[entry.index].name}" dipotong otomatis pada batas 30.000 karakter total; ` +
+        `bagian awal dan bagian AKHIR/PENUTUP (baris paling bawah) tetap disertakan dan WAJIB diaudit dari teks ini; ` +
+        `sisa bagian tengah WAJIB diperiksa langsung dari file aslinya]\n`;
+      // Perkiraan marker memakai digit maks (omitted <= text.length) agar
+      // potongan akhir dijamin <= share apa pun hitungan omitted aslinya.
+      const markerEstimate = markerFor(text.length).length;
+      if (share <= markerEstimate) {
+        // Jatah terlalu kecil untuk head+marker+tail: prioritaskan baris
+        // paling bawah/penutup daripada awal file.
+        const tailOnly = share > 0 ? text.slice(text.length - share) : '';
+        pieces[entry.index] = tailOnly;
+        remaining -= tailOnly.length;
+        return;
+      }
+      const available = share - markerEstimate;
+      const tailBudget = Math.floor(available * 0.4);
+      const headBudget = available - tailBudget;
+      const hardHead = text.slice(0, headBudget);
+      const lastNewline = hardHead.lastIndexOf('\n');
+      const head = lastNewline > 0 ? hardHead.slice(0, lastNewline) : hardHead;
+      const tail = tailBudget > 0 ? text.slice(text.length - tailBudget) : '';
+      const omitted = Math.max(0, text.length - head.length - tail.length);
+      const piece = `${head}${markerFor(omitted)}${tail}`;
+      pieces[entry.index] = piece;
+      remaining -= piece.length;
     });
 
   return pieces.join(GUIDE_FILE_SEPARATOR);
