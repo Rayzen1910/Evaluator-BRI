@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.5.0';
+export const CURRENT_APP_VERSION = '1.5.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.5.0',
-    title: 'v1.5.0 (Terbaru) — Pratinjau Video Lokal & Seek Timestamp',
+    version: '1.5.1',
+    title: 'v1.5.1 (Terbaru) — Pratinjau Video Adaptif Potret & Lanskap',
     isLatest: true,
+    summary:
+      'Wadah pemutar video kini mengikuti rasio asli video. Video potret (9:16) tampil ringkas tanpa bilah hitam lebar di samping, sedangkan video lanskap tetap melebar rapi hingga lebar kontainer.',
+    highlights: [
+      'Wrapper video memakai fit-content terpusat (w-fit max-w-full) sehingga tidak lagi dipaksa aspect-video penuh',
+      'Video memakai w-auto h-auto max-h-[65vh] agar potret tetap proporsional dan lanskap tetap tajam',
+      'Kontrol, subtitle, auto-play, dan seek timestamp [MM:SS] tidak berubah',
+    ],
+  },
+  {
+    version: '1.5.0',
+    title: 'v1.5.0 — Pratinjau Video Lokal & Seek Timestamp',
     summary:
       'Pemutar video lokal langsung tampil begitu video dipilih/direkam, otomatis diputar senyap selama evaluasi AI berjalan, dan timestamp transkrip dapat diklik untuk melompat ke momen video.',
     highlights: [

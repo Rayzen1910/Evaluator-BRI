@@ -909,7 +909,7 @@ export default function App() {
 
   const renderVideoPreview = () =>
     previewUrl ? (
-      <div className="bg-black rounded-md overflow-hidden border border-outline-variant">
+      <div className="w-fit max-w-full mx-auto rounded-2xl overflow-hidden bg-black">
         <video
           ref={videoPreviewRef}
           src={previewUrl}
@@ -918,7 +918,7 @@ export default function App() {
           muted
           preload="metadata"
           aria-label={`Pratinjau ${previewItem?.name || 'video'}`}
-          className="w-full max-h-[320px] object-contain bg-black"
+          className="block w-auto h-auto max-w-full max-h-[65vh] mx-auto"
         />
       </div>
     ) : null;
