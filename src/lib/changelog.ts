@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.11';
+export const CURRENT_APP_VERSION = '1.8.12';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.11',
-    title: 'v1.8.11 (Terbaru) — Kejernihan Suara Otomatis 24 kHz & Ketelitian Fonetik Angka/Nama',
+    version: '1.8.12',
+    title: 'v1.8.12 (Terbaru) — Transkripsi Audio Video Panjang per Chunk 150 Detik',
     isLatest: true,
+    summary:
+      'Untuk video non-visual_inspection berdurasi lebih dari 3 menit, Stage 5 kini mengiris audio WAV 24 kHz menjadi chunk 150 detik dengan overlap 5 detik, mentranskripsikannya berurutan dengan offset timestamp asli, lalu menggabungkannya tanpa baris [MM:SS] duplikat. Jika ekstraksi atau satu chunk gagal, transkripsi otomatis jatuh ke audio dari file video yang sudah terunggah — evaluasi tidak berhenti. Video ≤3 menit dan mode visual_inspection tidak berubah.',
+    highlights: [
+      'Stage 5 chunked (>180 dtk, non-visual_inspection): extractAudioBlobFromVideo per rentang 150 dtk (Overlap 5 dtk), buildAudioTranscriptPrompt(guidesText, startSec), progres "Audio i/total", dedup baris tumpang-tindih.',
+      'Fallback aman: kegagalan ekstraksi/chunk memakai fileUri video yang sudah terunggah; file audio chunk sementara dihapus di finally.',
+    ],
+  },
+  {
+    version: '1.8.11',
+    title: 'v1.8.11 — Kejernihan Suara Otomatis 24 kHz & Ketelitian Fonetik Angka/Nama',
     summary:
       'Audio WAV hasil ekstraksi kini 24000 Hz mono dengan rantai kejernihan bicara otomatis (high-pass 85 Hz, peaking +4 dB @ 3000 Hz, kompresor + normalisasi puncak) agar suara pelan/jauh terdengar sejelas suara depan. Prompt transkripsi audio kini mendukung offset chunk (chunkOffsetSec) pada timeline asli dan mewajibkan ketelitian fonetik untuk nominal rupiah, gram/rate, tanggal, dan nama nasabah — bunyi yang tertutup bising ditulis "[tidak terdengar jelas]" tanpa tebakan.',
     highlights: [
