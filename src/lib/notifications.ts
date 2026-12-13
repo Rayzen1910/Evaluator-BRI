@@ -311,7 +311,7 @@ export function playGentleReminderChime(): void {
     playTone(880.0, 0.18, 0.35); // A5
 
     window.setTimeout(() => {
-      void ctx.close();
+      void ctx.close().catch(() => {});
     }, 900);
   } catch {
     // Abaikan jika autoplay audio diblokir WebView

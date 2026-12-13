@@ -61,12 +61,19 @@ precacheAndRoute((self as unknown as SwScope).__WB_MANIFEST || []);
 
 // No skipWaiting on install: the waiting SW activates only when the user
 // clicks "Muat Ulang", which posts SKIP_WAITING via updateServiceWorker(true).
+let skipWaitingRequested = false;
+
 sw.addEventListener('message', (event) => {
-  if (event.data?.type === 'SKIP_WAITING') void sw.skipWaiting();
+  if (event.data?.type === 'SKIP_WAITING') {
+    skipWaitingRequested = true;
+    void sw.skipWaiting();
+  }
 });
 
 sw.addEventListener('activate', (event: SwExtendableEvent) => {
-  event.waitUntil(sw.clients.claim());
+  if (skipWaitingRequested) {
+    event.waitUntil(sw.clients.claim());
+  }
 });
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {

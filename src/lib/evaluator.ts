@@ -2296,7 +2296,6 @@ async function evaluateVideoDirectWithKey(
     onProgress(54);
 
     const chain = getModelFallbackChain(initialModel);
-    let lastErrorMessage = '';
 
     for (let i = 0; i < chain.length; i++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -2370,7 +2369,6 @@ async function evaluateVideoDirectWithKey(
           rawMsg.includes('truncated_json') ||
           rawMsg.includes('empty_response')
         ) {
-          lastErrorMessage = `Output ${modelLabel} terpotong/kosong pada video panjang.`;
           try {
             onStageChange?.('fallback');
             onStatus(`Meringkas output ${modelLabel}...`);
@@ -2409,10 +2407,6 @@ async function evaluateVideoDirectWithKey(
         }
 
         if (isRetryableClientError(err)) {
-          lastErrorMessage =
-            status === 429 || status === 503
-              ? `Model ${modelLabel} sedang sibuk / kuota penuh (${status}).`
-              : `Koneksi/waktu analisis ${modelLabel} terputus (${status || 'timeout'}).`;
           if (i < chain.length - 1) continue;
         } else {
           throw err;
@@ -2641,7 +2635,6 @@ export async function evaluateVideoViaServer(params: {
           rawMsg.includes('truncated_json') ||
           rawMsg.includes('empty_response')
         ) {
-          lastErrorMessage = `Output ${modelLabel} terpotong/kosong pada video panjang.`;
           try {
             onStageChange?.('fallback');
             onStatus(`Meringkas output ${modelLabel}...`);

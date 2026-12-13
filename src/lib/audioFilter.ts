@@ -77,8 +77,9 @@ export function createFilteredRecordingStream(rawStream: MediaStream): {
     return { stream: rawStream, cleanup: () => {} };
   }
 
+  let audioCtx: AudioContext | null = null;
   try {
-    const audioCtx = new AudioContext();
+    audioCtx = new AudioContext();
     const audioOnlyStream = new MediaStream(audioTracks);
     const source = audioCtx.createMediaStreamSource(audioOnlyStream);
     const destination = audioCtx.createMediaStreamDestination();
@@ -96,13 +97,14 @@ export function createFilteredRecordingStream(rawStream: MediaStream): {
         try {
           source.disconnect();
           destination.disconnect();
-          void audioCtx.close();
+          void audioCtx?.close().catch(() => {});
         } catch {
           // abaikan error cleanup
         }
       },
     };
   } catch {
+    void audioCtx?.close().catch(() => {});
     return { stream: rawStream, cleanup: () => {} };
   }
 }
@@ -244,7 +246,7 @@ export async function preprocessVideoVocalFilter(
       try {
         videoEl?.pause();
         if (objectUrl) URL.revokeObjectURL(objectUrl);
-        if (audioCtx) void audioCtx.close();
+        if (audioCtx) void audioCtx.close().catch(() => {});
       } catch {
         // abaikan error cleanup
       }
@@ -299,7 +301,7 @@ export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
     return decoded;
   } finally {
     try {
-      void decodeCtx?.close();
+      void decodeCtx?.close().catch(() => {});
     } catch {
       // abaikan error cleanup
     }

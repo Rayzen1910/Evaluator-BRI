@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.7';
+export const CURRENT_APP_VERSION = '1.9.8';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.7',
-    title: 'v1.9.7 (Terbaru) — Dukungan API Key AQ. & Rotasi Otomatis 401/403',
+    version: '1.9.8',
+    title: 'v1.9.8 (Terbaru) — Status Kuota Per-Key, Checkpoint Stage 3–4 & Stabilitas SW',
     isLatest: true,
+    summary:
+      'Menambahkan pelacakan status kuota lokal per API Key di Settings, checkpoint hasil observasi visual Stage 3–4 agar rotasi key atau fallback model pada Stage 5 tidak mengulang dari awal, pengisian gap senyap >8 detik Deepgram dari audio, serta perlindungan Service Worker agar evaluasi aktif tidak terputus pembaruan latar belakang.',
+    highlights: [
+      'Status Key Lokal: Settings menampilkan badge status per key (Aktif • Nx hari ini, Limit 429, Invalid 401/403) dengan tombol Reset Status; key mentah tetap di-mask.',
+      'Checkpoint Stage 3–4: fallback MODEL_CHAIN maupun rotasi key akibat 429 pada Stage 5 langsung melanjutkan dari Stage 5 tanpa mengulang observasi visual.',
+      'Service Worker & Audio: clients.claim() pada activate kini menunggu konfirmasi SKIP_WAITING pengguna; pembersihan AudioContext dan warning TypeScript diperbaiki.',
+    ],
+  },
+  {
+    version: '1.9.7',
+    title: 'v1.9.7 — Dukungan API Key AQ. & Rotasi Otomatis 401/403',
     summary:
       'Memperbaiki error 401 ACCESS_TOKEN_TYPE_UNSUPPORTED pada API Key baru Google AI Studio berawalan AQ. dengan mengirim key via header x-goog-api-key, memperluas rotasi multi-key ke error 401/403 selain 429, serta memperketat validasi dan sanitasi token.',
     highlights: [
