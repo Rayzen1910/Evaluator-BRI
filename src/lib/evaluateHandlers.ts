@@ -611,6 +611,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           contents: ContentListUnion;
           systemInstruction?: string;
           mediaResolution?: MediaResolution;
+          thinkingLevel?: ThinkingLevel;
           responseMimeType?: string;
           responseJsonSchema?: unknown;
           temperature: number;
@@ -656,10 +657,10 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
 
           let streamResp;
           {
-            // Fallback aman bertahap: mediaResolution HIGH -> MEDIUM -> LOW, thinking HIGH -> MEDIUM -> (tanpa thinking),
+            // Fallback aman bertahap: mediaResolution (Pass 1 mulai MEDIUM) -> LOW, thinking -> (tanpa thinking),
             // dan responseJsonSchema dibuang bila ditolak model (prompt JSON tetap berlaku).
             let curMedia = options.mediaResolution;
-            let curThinking = requestedThinking;
+            let curThinking = options.thinkingLevel ?? requestedThinking;
             let curSchema = options.responseJsonSchema;
             for (let attempt = 0; ; attempt++) {
               try {
@@ -685,6 +686,9 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
                     curThinking = ThinkingLevel.MEDIUM;
                     degraded = true;
                   } else if (curThinking === ThinkingLevel.MEDIUM) {
+                    curThinking = undefined;
+                    degraded = true;
+                  } else if (curThinking === ThinkingLevel.LOW) {
                     curThinking = undefined;
                     degraded = true;
                   }
@@ -715,7 +719,8 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
         const pass1Text = (
           await streamPass({
             contents: [createPartFromUri(fileUri, mimeType), pass1Prompt],
-            mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
+            mediaResolution: MediaResolution.MEDIA_RESOLUTION_MEDIUM,
+            thinkingLevel: ThinkingLevel.LOW,
             temperature: 0.1,
           })
         ).trim();

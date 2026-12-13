@@ -955,6 +955,7 @@ async function generateDirectContent(params: {
     contents: unknown[];
     systemInstruction?: string;
     mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
+    thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
     responseMimeType?: string;
     responseJsonSchema?: unknown;
     temperature: number;
@@ -1033,10 +1034,10 @@ async function generateDirectContent(params: {
       return rawText;
     };
 
-    // Fallback aman bertahap: buang responseJsonSchema bila ditolak, mediaResolution HIGH -> MEDIUM -> LOW,
-    // dan thinking HIGH -> MEDIUM -> (tanpa thinking).
+    // Fallback aman bertahap: buang responseJsonSchema bila ditolak, mediaResolution (Pass 1 mulai MEDIUM) -> LOW,
+    // dan thinking -> (tanpa thinking).
     let curMedia = options.mediaResolution;
-    let curThinking = thinkingLevel;
+    let curThinking = options.thinkingLevel ?? thinkingLevel;
     let curSchema = options.responseJsonSchema;
     for (let attempt = 0; ; attempt++) {
       try {
@@ -1078,6 +1079,9 @@ async function generateDirectContent(params: {
           } else if (curThinking === 'MEDIUM') {
             curThinking = undefined;
             degraded = true;
+          } else if (curThinking === 'LOW') {
+            curThinking = undefined;
+            degraded = true;
           }
         }
         if (!degraded || attempt >= 3) throw err;
@@ -1098,7 +1102,8 @@ async function generateDirectContent(params: {
           ],
         },
       ],
-      mediaResolution: 'HIGH',
+      mediaResolution: 'MEDIUM',
+      thinkingLevel: 'LOW',
       temperature: 0.1,
     })
   ).trim();
