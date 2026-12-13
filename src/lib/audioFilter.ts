@@ -249,7 +249,7 @@ export async function preprocessVideoVocalFilter(
   return Promise.race([processPromise, timeoutPromise]);
 }
 
-const AUDIO_EXTRACT_SAMPLE_RATE = 16_000; // 16 kHz mono WAV: standar speech-to-text, kecil & cukup untuk vokal.
+const AUDIO_EXTRACT_SAMPLE_RATE = 24000; // 24 kHz mono WAV: lebih jernih untuk konsonan/angka dibanding 16 kHz, tetap kecil untuk speech-to-text.
 
 function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -278,10 +278,11 @@ function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
 }
 
 /**
- * Ekstrak audio murni dari file video sebagai WAV mono 16 kHz (OfflineAudioContext
+ * Ekstrak audio murni dari file video sebagai WAV mono 24000 Hz (OfflineAudioContext
  * melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
  * `{ start, end }` (detik, timeline video asli) hanya irisan itu untuk targeted
- * re-check. Tidak memakai rantai filter vokal — output faithful ke audio sumber.
+ * re-check. Selalu menjalankan rantai kejernihan bicara offline: High-Pass 85 Hz
+ * -> Peaking EQ +4 dB @ 3000 Hz (Q 1.2) -> DynamicsCompressor -> normalisasi puncak.
  */
 export async function extractAudioBlobFromVideo(
   file: File,
@@ -316,11 +317,45 @@ export async function extractAudioBlobFromVideo(
     const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
     const source = offlineCtx.createBufferSource();
     source.buffer = decoded;
-    source.connect(offlineCtx.destination);
+
+    // Rantai kejernihan bicara otomatis (OfflineAudioContext, khusus ekstraksi WAV):
+    // High-Pass 85 Hz buang hum AC/ruangan; Peaking +4 dB @ 3000 Hz (Q 1.2) pertajam konsonan.
+    const highPass = offlineCtx.createBiquadFilter();
+    highPass.type = 'highpass';
+    highPass.frequency.value = 85;
+    highPass.Q.value = 0.707;
+    const presenceEq = offlineCtx.createBiquadFilter();
+    presenceEq.type = 'peaking';
+    presenceEq.frequency.value = 3000;
+    presenceEq.Q.value = 1.2;
+    presenceEq.gain.value = 4;
+    // Kompresor: rapatkan dinamika agar pembicara pelan/jauh terangkat mendekati volume depan.
+    const compressor = offlineCtx.createDynamicsCompressor();
+    compressor.threshold.value = -30;
+    compressor.knee.value = 12;
+    compressor.ratio.value = 4;
+    compressor.attack.value = 0.003;
+    compressor.release.value = 0.15;
+    source.connect(highPass);
+    highPass.connect(presenceEq);
+    presenceEq.connect(compressor);
+    compressor.connect(offlineCtx.destination);
     source.start(0, startSec, endSec - startSec);
 
     const rendered = await offlineCtx.startRendering();
-    return encodeWav16MonoPcm(rendered.getChannelData(0), AUDIO_EXTRACT_SAMPLE_RATE);
+    const samples = rendered.getChannelData(0);
+    // Peak normalization: skala puncak tertinggi ke ~0.99 agar suara pelan/jauh terdengar
+    // sekeras pembicara foreground tanpa clipping (diam total dilewati).
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const abs = Math.abs(samples[i] || 0);
+      if (abs > peak) peak = abs;
+    }
+    if (peak > 0) {
+      const peakGain = 0.99 / peak;
+      for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] || 0) * peakGain;
+    }
+    return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
   } finally {
     try {
       void decodeCtx?.close();

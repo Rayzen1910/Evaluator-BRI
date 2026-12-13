@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.10';
+export const CURRENT_APP_VERSION = '1.8.11';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.10',
-    title: 'v1.8.10 (Terbaru) — Update PWA Menunggu Klik & Proteksi Muat Ulang Saat Evaluasi',
+    version: '1.8.11',
+    title: 'v1.8.11 (Terbaru) — Kejernihan Suara Otomatis 24 kHz & Ketelitian Fonetik Angka/Nama',
     isLatest: true,
+    summary:
+      'Audio WAV hasil ekstraksi kini 24000 Hz mono dengan rantai kejernihan bicara otomatis (high-pass 85 Hz, peaking +4 dB @ 3000 Hz, kompresor + normalisasi puncak) agar suara pelan/jauh terdengar sejelas suara depan. Prompt transkripsi audio kini mendukung offset chunk (chunkOffsetSec) pada timeline asli dan mewajibkan ketelitian fonetik untuk nominal rupiah, gram/rate, tanggal, dan nama nasabah — bunyi yang tertutup bising ditulis "[tidak terdengar jelas]" tanpa tebakan.',
+    highlights: [
+      'extractAudioBlobFromVideo: WAV mono 24000 Hz + OfflineAudioContext chain High-Pass 85 Hz -> Peaking +4 dB @ 3000 Hz (Q 1.2) -> DynamicsCompressor -> peak normalization.',
+      'buildAudioTranscriptPrompt(guidesText, chunkOffsetSec?): timestamp chunk digeser akurat ke timeline video asli (bentuk angka maupun options.chunkOffsetSec didukung).',
+      'Ketelitian fonetik wajib untuk rupiah, gram/rate, tanggal, dan nama nasabah; segmen bising ditulis "[tidak terdengar jelas]" bukan ditebak.',
+    ],
+  },
+  {
+    version: '1.8.10',
+    title: 'v1.8.10 — Update PWA Menunggu Klik & Proteksi Muat Ulang Saat Evaluasi',
     summary:
       'Versi baru aplikasi tidak lagi mengambil alih halaman secara otomatis dan tidak memuat ulang saat video sedang diunggah/dievaluasi: pembaruan PWA hanya aktif setelah tombol "Muat Ulang" diklik, penutupan/muat ulang halaman saat evaluasi berjalan meminta konfirmasi, dan reset panduan mingguan dilewati selama evaluasi aktif.',
     highlights: [

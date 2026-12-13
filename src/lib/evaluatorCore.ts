@@ -281,6 +281,8 @@ export interface Pass1ObserveOptions {
   scriptKeywords?: string[];
   /** Petunjuk mode audit Stage 1 untuk memprioritaskan bukti Stage 3-5; klasifikasi final di Stage 6. */
   auditMode?: AuditMode;
+  /** Offset chunk pada timeline video asli (detik); timestamp output = chunkOffsetSec + waktu relatif di chunk. */
+  chunkOffsetSec?: number;
 }
 
 export interface Pass2AuditOptions {
@@ -384,12 +386,24 @@ ATURAN VISUAL/MOVEMENT PASS:
  * PASS 1b — Audio-Only Pass: 100% audio-only, verbatim [MM:SS].
  * Input idealnya blob audio murni hasil extractAudioBlobFromVideo (tanpa frame video).
  * `guidesText` hanya menjadi kosakata bantuan dengar (seeded terms), bukan sumber dialog.
+ * `chunkOffsetSec` (argumen ke-2 sebagai angka, atau via options.chunkOffsetSec) menggeser
+ * semua timestamp output ke timeline video asli: output = chunkOffsetSec + waktu relatif chunk.
  */
 export function buildAudioTranscriptPrompt(
   guidesText: string = '',
-  options: Pass1ObserveOptions = {}
+  options: Pass1ObserveOptions | number = {}
 ): string {
-  const { isolateVoice = true, durationSeconds, scriptKeywords, auditMode } = options;
+  // Argumen kedua boleh berupa options lama atau langsung chunkOffsetSec (detik, timeline asli).
+  const opts: Pass1ObserveOptions = typeof options === 'number' ? { chunkOffsetSec: options } : options;
+  const { isolateVoice = true, durationSeconds, scriptKeywords, auditMode, chunkOffsetSec } = opts;
+  const offsetSec = Number.isFinite(chunkOffsetSec) && (chunkOffsetSec as number) > 0 ? Math.floor(chunkOffsetSec as number) : 0;
+  const fmtMmSs = (sec: number) =>
+    `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+  const offsetLabel = fmtMmSs(offsetSec);
+  const offsetNote =
+    offsetSec > 0
+      ? `\n- OFFSET TIMELINE CHUNK (WAJIB, chunkOffsetSec=${offsetSec}): Audio ini adalah potongan/chunk dari video asli yang dimulai pada detik ${offsetSec} ([${offsetLabel}]). DILARANG menulis timestamp mulai dari [00:00]; tambahkan offset ${offsetSec} detik ke setiap waktu relatif di dalam chunk: timestamp_output = chunkOffsetSec + waktu relatif di chunk. Contoh: bunyi 5 detik di dalam chunk -> [${fmtMmSs(offsetSec + 5)}]; bunyi 90 detik di dalam chunk -> [${fmtMmSs(offsetSec + 90)}]. Timestamp pertama yang benar adalah [${offsetLabel}].`
+      : '';
   const keywords = (scriptKeywords && scriptKeywords.length > 0 ? scriptKeywords : extractScriptKeywords(guidesText))
     .map((k) => String(k).trim())
     .filter(Boolean)
@@ -416,12 +430,18 @@ ${(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}${glo
 OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON):
 
 ## TRANSKRIP AUDIO VERBATIM (KRONOLOGIS)
-- Tulis SELURUH ucapan yang benar-benar terdengar dari [00:00] sampai detik terakhir audio, berurutan, setiap baris diawali timestamp [MM:SS] pada timeline audio/video asli.
+- Tulis SELURUH ucapan yang benar-benar terdengar dari [${offsetLabel}] sampai detik terakhir audio, berurutan, setiap baris diawali timestamp [MM:SS] pada timeline audio/video asli (tambah offset chunk di bawah bila ada).${offsetNote}
 - DENGARKAN SAMPAI DETIK TERAKHIR: tetap transkripsikan kata-per-kata baris penutup/perpisahan yang terdengar (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan", salam penutup) pada timestamp-nya; jangan mengarang baris penutup yang tidak terdengar.
 - Format tiap baris: [MM:SS] Peran: "isi ucapan persis yang terdengar". Label peran pembicara: Satpam/GM, Teller, CS, Universal Banker, atau Nasabah (sertakan sapaan Bapak/Ibu/Mas/Mbak bila terdengar).
 - Transkripsikan PERSIS kata, angka, nama, nominal rupiah, dan digit yang terdengar. DILARANG KERAS mengautokoreksi angka/nama dari skrip di atas, judul, atau ekspektasi alur. Dengarkan ekstra teliti akhiran angka bahasa Indonesia seperti "lima puluh", "dua puluh", "lima ratus", dan "lima ribu", dan tulis nominal apa adanya (mis. audio menyebut "enam belas juta tiga ratus lima puluh ribu" -> '16.350.000').
-- Jika suatu segmen benar-benar tidak dapat didengar (tertutup bising/adzan/terputus), tulis "(tidak terdengar jelas)" pada timestamp tersebut. Jangan mengarang kata/kalimat.
-- Istilah khas BRI (BRImo, IKD, Form WIC, Simpedes, BritAma, QRIS, KUR, Kupedes, Satpam/GM, Teller, CS, Universal Banker) hanya untuk memetakan kata yang memang terdengar jelas, BUKAN untuk menambah kata yang tidak diucapkan.${vocalNote}${auditMode === 'visual_inspection' ? `\n- MODE VISUAL_INSPECTION: bila audio HANYA berisi musik latar tanpa narasi/dialog, tulis tepat satu baris [00:00] Peserta: "(hanya musik latar, tanpa narasi/dialog)" dan jangan mentranskripsikan musik atau mengarang dialog; bila ada narasi/dialog/penjelasan yang terdengar, transkripsikan verbatim seperti biasa.` : ''}
+- KEKETATIFAN FONETIK ANGKA, SATUAN & NAMA (WAJIB — DILARANG MENGIRA): Dengarkan ulang secara fonetis per suku kata/digit sebelum menulis angka atau nama; dilarang membulatkan, menebak, atau mengoreksi dari skrip.
+  - Nominal rupiah: tuliskan persis digit yang terdengar incl. akhiran "lima puluh", "dua puluh", "lima ratus", "lima ribu" (mis. enam belas juta tiga ratus lima puluh ribu -> '16.350.000', jangan dibulatkan ke '16.300.000'); verifikasi hitung pecahan (lembar × pecahan = total) terhadap angka literal yang terdengar.
+  - Gram & rate/tarif: dengarkan angka beserta satuannya — berat dalam gram (mis. "5 gram", "10 gram") dan rate/tarif/persentase (mis. suku bunga/rate sekian % per tahun); jangan tertukar antara gram dan nominal rupiah, dan jangan menebak rate yang tidak terdengar jelas.
+  - Tanggal: dengarkan hari, bulan, dan tahun secara lengkap (mis. "tiga belas Desember dua ribu dua puluh enam"); tulis tanggal persis yang terucap, jangan mengisi dari kalender/skrip bila bunyinya tidak jelas.
+  - Nama nasabah (dan nama pegawai): eja per bunyi/suku kata persis seperti yang terucap; dilarang mengganti nama nasabah dengan nama dari skrip/nametag bila nama itu tidak benar-benar terdengar.
+  - Bila nominal rupiah, gram/rate, tanggal, atau nama nasabah tidak terdengar jelas karena bising, tulis persis "[tidak terdengar jelas]" pada bagian/ts tersebut — JANGAN menebak angka/nama pengganti.
+- Jika suatu segmen benar-benar tidak dapat didengar (tertutup bising/adzan/terputus), tulis "(tidak terdengar jelas)" pada timestamp tersebut. Jangan mengarang kata/kalimat. Khusus untuk bunyi yang tertutup bising, output persis "[tidak terdengar jelas]" — dilarang mengarang isi segmen tersebut.
+- Istilah khas BRI (BRImo, IKD, Form WIC, Simpedes, BritAma, QRIS, KUR, Kupedes, Satpam/GM, Teller, CS, Universal Banker) hanya untuk memetakan kata yang memang terdengar jelas, BUKAN untuk menambah kata yang tidak diucapkan.${vocalNote}${auditMode === 'visual_inspection' ? `\n- MODE VISUAL_INSPECTION: bila audio HANYA berisi musik latar tanpa narasi/dialog, tulis tepat satu baris [${offsetLabel}] Peserta: "(hanya musik latar, tanpa narasi/dialog)" dan jangan mentranskripsikan musik atau mengarang dialog; bila ada narasi/dialog/penjelasan yang terdengar, transkripsikan verbatim seperti biasa.` : ''}
 
 ATURAN AUDIO-ONLY PASS:
 - Jangan melaporkan gestur/postur/objek, jangan menilai benar/salah terhadap skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terdengar, verbatim [MM:SS], dari awal sampai akhir audio.${longNote}`;
