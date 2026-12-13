@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.8.12';
+export const CURRENT_APP_VERSION = '1.9.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,30 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.8.12',
-    title: 'v1.8.12 (Terbaru) — Transkripsi Audio Video Panjang per Chunk 150 Detik',
+    version: '1.9.1',
+    title: 'v1.9.1 (Terbaru) — Deepgram Nova-3 Opsional di Stage 5 & Cek Audio',
     isLatest: true,
+    summary:
+      'Stage 5 (selain mode visual_inspection) dan tombol "Cek Audio" kini dapat memakai Deepgram Nova-3 bila Deepgram API Key opsional diisi di Settings: audio WAV 24 kHz diiris 70 detik (overlap 3 detik, di bawah batas Vercel) dengan keyterm BRI dari skrip, lalu diformat [MM:SS] Speaker. Bila kunci kosong atau Deepgram gagal, transkripsi otomatis fallback ke Gemini 24 kHz — evaluasi tidak berhenti.',
+    highlights: [
+      'Settings: input "Deepgram API Key (Opsional — Akurasi Audio Ekstra)" (password, localStorage custom_deepgram_key); kredit starter gratis $200 di console.deepgram.com.',
+      'Stage 5 & recheckAudioSegment ("Cek Audio") memanggil POST /api/deepgram/transcribe per chunk 70 dtk overlap 3 dtk dengan keyterm skrip (maks 30) dan mendeduplikasi baris tumpang-tindih.',
+      'Fallback aman: kunci kosong/Deepgram error -> jalur Gemini 24 kHz yang sudah ada, tanpa membatalkan evaluasi.',
+    ],
+  },
+  {
+    version: '1.9.0',
+    title: 'v1.9.0 — Proxy Transkripsi Deepgram Nova-3',
+    summary:
+      'Endpoint proxy baru POST /api/deepgram/transcribe (Vercel serverless + Express dev) meneruskan audio mentah wav/webm ke Deepgram Nova-3 bahasa Indonesia dengan diarization dan utterances, mengembalikan utterances ternormalisasi {startSec, endSec, speaker, text} beserta fullText. Kunci API diambil dari header x-deepgram-key atau env server DEEPGRAM_API_KEY dan disanitasi dari pesan/log error.',
+    highlights: [
+      'POST /api/deepgram/transcribe menerima body audio mentah audio/wav atau audio/webm, header x-deepgram-key (fallback DEEPGRAM_API_KEY), serta keyterm BRI opsional dari query/header (maksimal 30 istilah, diteruskan sebagai parameter keyterm berulang).',
+      'Respons Deepgram Nova-3 (model=nova-3, language=id, diarize, smart_format, utterances) dinormalisasi menjadi { utterances: [{startSec,endSec,speaker,text}], fullText } dengan timeout upstream 120 detik.',
+    ],
+  },
+  {
+    version: '1.8.12',
+    title: 'v1.8.12 — Transkripsi Audio Video Panjang per Chunk 150 Detik',
     summary:
       'Untuk video non-visual_inspection berdurasi lebih dari 3 menit, Stage 5 kini mengiris audio WAV 24 kHz menjadi chunk 150 detik dengan overlap 5 detik, mentranskripsikannya berurutan dengan offset timestamp asli, lalu menggabungkannya tanpa baris [MM:SS] duplikat. Jika ekstraksi atau satu chunk gagal, transkripsi otomatis jatuh ke audio dari file video yang sudah terunggah — evaluasi tidak berhenti. Video ≤3 menit dan mode visual_inspection tidak berubah.',
     highlights: [

@@ -20,6 +20,7 @@ import {
   formatIndonesianPeriod,
   formatModelRouteBadge,
   formatWeekId,
+  getCustomDeepgramKey,
   getCustomStoredApiKey,
   getMondayOfCurrentWeek,
   getUseServerDefaultKey,
@@ -37,6 +38,7 @@ import {
   safeRemoveItem,
   safeSetItem,
   SAMPLE_RESULT,
+  saveCustomDeepgramKey,
   saveCustomStoredApiKey,
   saveGuidesToStorage,
   setUseServerDefaultKey,
@@ -214,6 +216,10 @@ export default function App() {
   const [showInlineApiKey, setShowInlineApiKey] = useState(false);
   const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
   const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
+  // Deepgram API Key opsional (localStorage custom_deepgram_key); kosong = fallback Gemini.
+  const [settingsDeepgramInput, setSettingsDeepgramInput] = useState<string>(() => getCustomDeepgramKey());
+  const [showSettingsDeepgramKey, setShowSettingsDeepgramKey] = useState(false);
+  const [deepgramKeyFeedback, setDeepgramKeyFeedback] = useState('');
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
   const [showAllChangelog, setShowAllChangelog] = useState(false);
   const [auditorNotes, setAuditorNotes] = useState<string>(() => safeGetItem('bri_auditor_notes') || '');
@@ -504,6 +510,19 @@ export default function App() {
       setApiKeyFeedback('API Key mandiri dikosongkan.');
     }
     setTimeout(() => setApiKeyFeedback(''), 3500);
+  };
+
+  const handleSaveSettingsDeepgramKey = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = settingsDeepgramInput.trim();
+    saveCustomDeepgramKey(trimmed);
+    setSettingsDeepgramInput(trimmed);
+    setDeepgramKeyFeedback(
+      trimmed
+        ? 'Deepgram API Key berhasil disimpan di perangkat ini. Stage 5 & "Cek Audio" akan memakai Deepgram Nova-3.'
+        : 'Deepgram API Key dikosongkan. Transkripsi audio memakai Gemini seperti sebelumnya.'
+    );
+    setTimeout(() => setDeepgramKeyFeedback(''), 3500);
   };
 
   const handleResetSettingsApiKey = () => {
@@ -3201,6 +3220,68 @@ export default function App() {
                   </button>
                 </div>
               </form>
+
+              <div className="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">
+                <form onSubmit={handleSaveSettingsDeepgramKey} className="flex flex-col gap-gutter-sm">
+                  <label
+                    htmlFor="settings-deepgram-api-key"
+                    className="font-label text-label-md text-on-surface"
+                  >
+                    Deepgram API Key (Opsional — Akurasi Audio Ekstra)
+                  </label>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Boleh dikosongkan: transkripsi Stage 5 dan tombol &ldquo;Cek Audio&rdquo; otomatis
+                    memakai Gemini bila kunci kosong atau Deepgram gagal. Ambil kunci gratis dengan
+                    kredit starter $200 di{' '}
+                    <a
+                      href="https://console.deepgram.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary font-medium underline"
+                    >
+                      console.deepgram.com
+                    </a>{' '}
+                    — tersimpan hanya di perangkat ini (localStorage).
+                  </p>
+                  <div className="relative flex items-center">
+                    <input
+                      id="settings-deepgram-api-key"
+                      type={showSettingsDeepgramKey ? 'text' : 'password'}
+                      value={settingsDeepgramInput}
+                      onChange={(e) => setSettingsDeepgramInput(e.target.value)}
+                      placeholder="Tempel Deepgram API Key (opsional)..."
+                      autoComplete="off"
+                      className="w-full min-h-[42px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsDeepgramKey(!showSettingsDeepgramKey)}
+                      aria-label={showSettingsDeepgramKey ? 'Sembunyikan Deepgram API Key' : 'Tampilkan Deepgram API Key'}
+                      className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {showSettingsDeepgramKey ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                  <div>
+                    <button
+                      type="submit"
+                      className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        save
+                      </span>
+                      <span>Simpan Deepgram API Key</span>
+                    </button>
+                  </div>
+                </form>
+                {deepgramKeyFeedback && (
+                  <div role="status" className="bg-success-container text-on-success-container rounded p-gutter-sm text-body-sm">
+                    {deepgramKeyFeedback}
+                  </div>
+                )}
+              </div>
 
             </section>
 

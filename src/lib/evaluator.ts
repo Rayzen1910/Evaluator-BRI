@@ -70,6 +70,19 @@ export function saveCustomStoredApiKey(key: string): void {
   }
 }
 
+/** Deepgram API Key opsional (Settings); kosong = Stage 5 & "Cek Audio" fallback ke Gemini. */
+export const DEEPGRAM_KEY_STORAGE_KEY = 'custom_deepgram_key';
+
+export function getCustomDeepgramKey(): string {
+  return (safeGetItem(DEEPGRAM_KEY_STORAGE_KEY) || '').trim();
+}
+
+export function saveCustomDeepgramKey(key: string): void {
+  const trimmed = key.trim();
+  if (trimmed) safeSetItem(DEEPGRAM_KEY_STORAGE_KEY, trimmed);
+  else safeRemoveItem(DEEPGRAM_KEY_STORAGE_KEY);
+}
+
 export function maskApiKeysInText(text: string): string {
   return maskApiKeyValues(text, [getCustomStoredApiKey()]);
 }
@@ -1207,6 +1220,84 @@ function toWavFile(blob: Blob, sourceName: string, suffix = ''): File {
   return new File([blob], `${base}${suffix}.wav`, { type: 'audio/wav' });
 }
 
+interface DeepgramUtterance {
+  startSec?: number;
+  speaker?: number;
+  text?: string;
+}
+
+function formatDeepgramTimestamp(sec: number): string {
+  const total = Math.max(0, Math.floor(sec || 0));
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Transkripsi Deepgram Nova-3 via /api/deepgram/transcribe untuk rentang [startSec, endSec]:
+ * WAV 24 kHz diiris 70 dtk (overlap 3 dtk, ~3,4 MB per chunk untuk batas Vercel),
+ * keyterm BRI dari skrip (endpoint membatasi 30), format `[MM:SS] Speaker N: teks`.
+ * Kunci kosong -> ''. Endpoint gagal -> throw (pemanggil fallback ke Gemini).
+ */
+async function transcribeWithDeepgram(params: {
+  sourceFile: File;
+  startSec: number;
+  endSec: number;
+  guidesText: string;
+  signal?: AbortSignal;
+  onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
+}): Promise<string> {
+  const apiKey = getCustomDeepgramKey();
+  if (!apiKey) return '';
+  const { sourceFile, startSec, endSec, signal } = params;
+  if (!(endSec > startSec)) return '';
+  const ranges: { startSec: number; endSec: number }[] = [];
+  for (let s = startSec; s < endSec; s += 67) {
+    ranges.push({ startSec: s, endSec: Math.min(s + 70, endSec) });
+  }
+  const keytermParams = new URLSearchParams();
+  for (const term of extractScriptKeywords(params.guidesText || '', 30)) {
+    keytermParams.append('keyterm', term);
+  }
+  const qs = keytermParams.toString();
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (let i = 0; i < ranges.length; i++) {
+    const range = ranges[i];
+    params.onChunk?.(i + 1, ranges.length, range.startSec, range.endSec);
+    const slice = await extractAudioBlobFromVideo(sourceFile, { start: range.startSec, end: range.endSec });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const res = await fetch(`/api/deepgram/transcribe${qs ? `?${qs}` : ''}`, {
+      method: 'POST',
+      headers: { 'x-deepgram-key': apiKey, 'Content-Type': 'audio/wav' },
+      body: slice,
+      signal,
+    });
+    if (!res.ok) throw new Error(`Deepgram HTTP ${res.status}`);
+    const data = (await res.json().catch(() => null)) as {
+      utterances?: DeepgramUtterance[];
+      fullText?: string;
+    } | null;
+    const utterances = data?.utterances ?? [];
+    if (utterances.length === 0) {
+      const fullText = (data?.fullText || '').trim();
+      if (fullText && !seen.has(fullText)) {
+        seen.add(fullText);
+        lines.push(fullText);
+      }
+      continue;
+    }
+    for (const u of utterances) {
+      const text = (u.text || '').trim();
+      if (!text) continue;
+      const line = `[${formatDeepgramTimestamp(range.startSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
+      const key = line.replace(/\s+/g, ' ');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      lines.push(line);
+    }
+  }
+  return lines.join('\n').trim();
+}
+
 const REVERIFY_STOPWORDS = new Set([
   'yang', 'dan', 'untuk', 'dengan', 'pada', 'adalah', 'tidak', 'atau', 'dari', 'dalam', 'poin',
   'gagal', 'terdeteksi', 'terdengar', 'jelas', 'salah', 'dengar',
@@ -1412,6 +1503,26 @@ async function generateDirectContent(params: {
   } else {
     stage(5, 'Transkripsi audio-only', 'Mendengarkan audio murni & mentranskripsikan verbatim...');
     onProgress?.(72);
+    // Deepgram Nova-3 opsional (Settings): kunci terisi + file lokal -> utamakan Deepgram;
+    // kunci kosong/gagal -> fallback otomatis ke transkripsi Gemini 24 kHz di bawah.
+    if (sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0) {
+      try {
+        audioText = await transcribeWithDeepgram({
+          sourceFile,
+          startSec: 0,
+          endSec: Math.floor(durationSeconds),
+          guidesText,
+          signal,
+          onChunk: (i, n, s, e) =>
+            stage(5, 'Transkripsi audio-only', `Deepgram Nova-3 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
+        });
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        onStatus?.('Transkripsi Deepgram gagal; memakai transkripsi Gemini...');
+        audioText = '';
+      }
+    }
+    if (!audioText) {
     const transcribeAudio = async (uri: string, audioMime: string, promptText: string) =>
       (
         await callDirectGemini({
@@ -1507,6 +1618,7 @@ async function generateDirectContent(params: {
       } finally {
         for (const name of tempAudioNames) deleteDirectFile(apiKey, name);
       }
+    }
     }
     if (!audioText) {
       throw new AnalyzeHttpError(
@@ -1649,6 +1761,19 @@ export async function recheckAudioSegment(
     throw new Error(`Rentang re-check tidak valid: [${startSec}, ${endSec}].`);
   }
   const reason = (hint || '').trim() || ('reason' in range ? String(range.reason || '') : '');
+
+  // Deepgram Nova-3 opsional untuk "Cek Audio": kunci kosong/gagal -> fallback Gemini di bawah.
+  try {
+    const deepgramText = await transcribeWithDeepgram({
+      sourceFile: file,
+      startSec,
+      endSec,
+      guidesText,
+    });
+    if (deepgramText) return deepgramText;
+  } catch {
+    // fallback ke Gemini
+  }
 
   let sliceFileName: string | undefined;
   try {
