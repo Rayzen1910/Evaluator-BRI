@@ -106,7 +106,7 @@ test('resolveInitialModel routes Auto mode by video duration and respects manual
 });
 
 test('resolveInitialModel Auto is Gemini-only regardless of stale stored keys', () => {
-  const store: Record<string, string> = { openrouter_api_key: 'sk-or-x', groq_api_key: 'gsk_x' };
+  const store: Record<string, string> = { stale_provider_api_key: 'sk-stale-x', stale_transcription_key: 'stale_y' };
   const g = globalThis as { window?: unknown };
   const hadWindow = 'window' in g;
   const prevWindow = g.window;
@@ -168,11 +168,6 @@ test('model selector is Gemini-only and secrets are masked', () => {
   assert.deepEqual(
     ALL_MODEL_OPTIONS.map((m) => m.id),
     ['auto', 'gemini-4-hydrogen', 'gemini-4-hydrogen-fast', 'gemini-3.8-flash', 'gemini-3.6-flash']
-  );
-  assert.equal(getModelFallbackChain('gemini-4-hydrogen').includes('meta/muse-ember-1.1:free'), false);
-  assert.equal(
-    getModelFallbackChain('gemini-4-hydrogen').includes('nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free'),
-    false
   );
   assert.equal(formatModelRouteBadge('gemini-4-hydrogen', 'gemini-4-hydrogen', false), '4 Hydrogen');
   const masked = maskApiKeyValues('failed Bearer abc123XYZ key=secret123', ['secret123']);

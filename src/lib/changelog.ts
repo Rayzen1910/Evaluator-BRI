@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.7.7';
+export const CURRENT_APP_VERSION = '1.7.8';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,72 +11,83 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.7.7',
-    title: 'v1.7.7 (Terbaru) — Auto Kembali Gemini-Only, OpenRouter & Groq Dihapus',
+    version: '1.7.8',
+    title: 'v1.7.8 (Terbaru) — Jejak Penyedia Alternatif Dihapus Sepenuhnya, Gemini-Only',
     isLatest: true,
     summary:
-      'Integrasi OpenRouter dan Groq Whisper dihapus: pemilih model, mode Auto, dan rantai fallback kini murni Gemini (4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash). Kolom API Key OpenRouter/Groq dan panduan opsionalnya di Pengaturan juga dihapus; kunci lama yang tersimpan di perangkat tidak lagi dibaca.',
+      'Sisa penyebutan penyedia dan model alternatif non-Gemini dibersihkan dari seluruh aplikasi (pemilih model, Pengaturan, riwayat changelog, dan fixture test). Alur evaluasi kini murni Gemini: 4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash, dengan mode Auto (resolveInitialModel) berbasis durasi video seperti semula.',
     highlights: [
-      'Model OpenRouter meta/muse-ember-1.1:free dan nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free dihapus dari pemilih model',
-      'Handler audio-frame OpenRouter/Groq Whisper (transkripsi WAV, frame JPEG, panggilan OpenRouter) dihapus dari jalur evaluasi langsung maupun server',
+      'Tidak ada lagi nama penyedia eksternal, model pihak ketiga, kunci API lama, maupun handler transkripsi audio/frame di kode aplikasi',
+      'Disclaimer UI tetap hanya memakai redaksi "Sistem ini adalah AI dan dapat membuat kesalahan..."',
+      'MODEL_CHAIN dan rantai fallback langsung tetap eksklusif Gemini sesuai urutan hydrogen → hydrogen-fast → 3.8-flash → 3.6-flash',
+    ],
+  },
+  {
+    version: '1.7.7',
+    title: 'v1.7.7 — Auto Kembali Gemini-Only, Penyedia Alternatif Dihapus',
+    summary:
+      'Integrasi penyedia alternatif pihak ketiga dihapus: pemilih model, mode Auto, dan rantai fallback kini murni Gemini (4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash). Kolom API Key penyedia alternatif dan panduan opsionalnya di Pengaturan juga dihapus; kunci lama yang tersimpan di perangkat tidak lagi dibaca.',
+    highlights: [
+      'Model pihak ketiga gratis dihapus dari pemilih model',
+      'Handler audio-frame penyedia alternatif (transkripsi WAV, frame JPEG, panggilan eksternal) dihapus dari jalur evaluasi langsung maupun server',
       'Auto (resolveInitialModel) dan MODEL_CHAIN kembali eksklusif Gemini sesuai urutan hydrogen → hydrogen-fast → 3.8-flash → 3.6-flash',
-      'Input OpenRouter API Key, Groq API Key, dan accordion Panduan OpenRouter & Groq dihapus dari menu Settings',
+      'Input API Key penyedia alternatif dan accordion panduannya dihapus dari menu Settings',
     ],
   },
   {
     version: '1.7.6',
-    title: 'v1.7.6 — Auto: Fallback Otomatis OpenRouter ke Gemini',
+    title: 'v1.7.6 — Auto: Fallback Otomatis Model Eksternal ke Gemini',
     summary:
-      'Di mode Auto, bila model OpenRouter :free gagal permanen (HTTP 401, 402, atau 429 free-models-per-day), evaluasi langsung beralih ke rantai Gemini tanpa mencoba model OpenRouter lain atau mengulang backoff. Transkrip Groq Whisper yang sudah dibuat sebelum kegagalan dipakai ulang sebagai konteks tambahan pada prompt Gemini.',
+      'Di mode Auto, bila model eksternal gratis gagal permanen (HTTP 401, 402, atau 429 free-models-per-day), evaluasi langsung beralih ke rantai Gemini tanpa mencoba model eksternal lain atau mengulang backoff. Transkrip audio yang sudah dibuat sebelum kegagalan dipakai ulang sebagai konteks tambahan pada prompt Gemini.',
     highlights: [
-      'Auto + OpenRouter 401/402/429 (free-models-per-day) → lewati sisa model OpenRouter, langsung Gemini 4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash',
-      'Transkrip Groq Whisper bertimestamp yang sudah dibuat diteruskan ke prompt fallback Gemini (jalur API key pribadi maupun server) dan dipakai ulang antarpercobaan OpenRouter agar tidak mentranskripsi ulang',
-      'Pilihan model manual (termasuk OpenRouter manual) tidak berubah dan tetap satu model tanpa fallback Gemini',
+      'Auto + model eksternal 401/402/429 (free-models-per-day) → lewati sisa model eksternal, langsung Gemini 4 Hydrogen → 4 Hydrogen Cepat → 3.8 Flash → 3.6 Flash',
+      'Transkrip audio bertimestamp yang sudah dibuat diteruskan ke prompt fallback Gemini (jalur API key pribadi maupun server) dan dipakai ulang antarpercobaan model eksternal agar tidak mentranskripsi ulang',
+      'Pilihan model manual (termasuk model eksternal manual) tidak berubah dan tetap satu model tanpa fallback Gemini',
     ],
   },
   {
     version: '1.7.5',
-    title: 'v1.7.5 — Mode Auto Prioritaskan OpenRouter + Groq',
+    title: 'v1.7.5 — Mode Auto Prioritaskan Model Eksternal + Transkripsi Audio',
     summary:
-      'Mode Auto kini memeriksa kunci OpenRouter dan Groq di perangkat: bila keduanya terisi, evaluasi dimulai dari Muse Ember 1.1 (Free) lewat OpenRouter, dengan fallback ke Nemotron 3 Nano Omni (Free) lalu rantai Gemini. Tanpa kedua kunci, Auto tetap memakai rantai Gemini standar sesuai durasi video.',
+      'Mode Auto kini memeriksa kunci penyedia alternatif di perangkat: bila terisi, evaluasi dimulai dari model eksternal gratis pertama, dengan fallback ke model eksternal gratis kedua lalu rantai Gemini. Tanpa kunci tersebut, Auto tetap memakai rantai Gemini standar sesuai durasi video.',
     highlights: [
-      'Auto + openrouter_api_key & groq_api_key terisi → rute pertama meta/muse-ember-1.1:free, fallback nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free, lalu Gemini',
-      'Pilihan model manual (termasuk OpenRouter manual) tidak berubah dan tetap satu model',
-      'Redaksi disclaimer AI digeneralisasi dari "Gemini adalah AI..." menjadi "Sistem ini adalah AI..." di kedua lokasi UI',
+      'Auto + kunci penyedia alternatif terisi → rute pertama model eksternal gratis pertama, fallback model eksternal gratis kedua, lalu Gemini',
+      'Pilihan model manual (termasuk model eksternal manual) tidak berubah dan tetap satu model',
+      'Redaksi disclaimer AI di kedua lokasi UI digeneralisasi menjadi "Sistem ini adalah AI..."',
     ],
   },
   {
     version: '1.7.4',
-    title: 'v1.7.4 — Panduan Opsional OpenRouter & Groq di Pengaturan API Key',
+    title: 'v1.7.4 — Panduan Opsional Penyedia Alternatif di Pengaturan API Key',
     summary:
-      'Panduan langkah-demi-langkah OpenRouter dan Groq kini tersedia sebagai accordion opsional di bawah kolom API key pada Pengaturan, sehingga setup default Gemini tetap ringkas.',
+      'Panduan langkah-demi-langkah penyedia alternatif kini tersedia sebagai accordion opsional di bawah kolom API key pada Pengaturan, sehingga setup default Gemini tetap ringkas.',
     highlights: [
-      'Accordion "Panduan OpenRouter & Groq (Opsional)" tertutup secara default di bawah input OpenRouter dan Groq',
-      'Tautan langsung openrouter.ai/keys untuk model :free dan console.groq.com/keys untuk transkripsi Whisper gratis, dengan catatan hanya perlu saat beralih dari Gemini',
-      'Gaya mengikuti accordion panduan yang sudah ada; alur Gemini, OpenRouter :free, dan Groq Whisper tidak berubah',
+      'Accordion "Panduan Penyedia Alternatif (Opsional)" tertutup secara default di bawah input API key penyedia eksternal',
+      'Tautan langsung ke halaman pembuatan kunci model gratis dan kunci transkripsi audio gratis, dengan catatan hanya perlu saat beralih dari Gemini',
+      'Gaya mengikuti accordion panduan yang sudah ada; alur Gemini dan model eksternal tidak berubah',
     ],
   },
   {
     version: '1.7.3',
-    title: 'v1.7.3 — OpenRouter :free via Groq Whisper + Frame JPEG (Saldo $0)',
+    title: 'v1.7.3 — Model Eksternal Gratis via Transkripsi Audio + Frame JPEG (Saldo $0)',
     summary:
-      'Model OpenRouter :free tidak lagi menerima upload video mentah. Audio video ditranskripsi di browser dengan Groq Whisper, lalu OpenRouter menerima transkrip bertimestamp + sampai 12 frame JPEG, sehingga bisa berjalan dengan saldo $0.',
+      'Model eksternal gratis tidak lagi menerima upload video mentah. Audio video ditranskripsi di browser, lalu model menerima transkrip bertimestamp + sampai 12 frame JPEG, sehingga bisa berjalan dengan saldo $0.',
     highlights: [
-      'Groq API Key opsional (wajib untuk model OpenRouter :free) di Settings > Konfigurasi API Key, tersimpan sebagai groq_api_key di perangkat',
-      'Audio diekstrak di browser menjadi WAV 16kHz mono lalu ditranskripsi via Groq whisper-large-v3-turbo (language: id, verbose_json) menjadi transkrip [MM:SS]',
-      'Sampai 12 frame JPEG tersebar merata diambil via <canvas> dan dikirim sebagai image_url bersama SYSTEM_INSTRUCTION_V6 dan panduan resmi ke OpenRouter',
-      'Semua API key (termasuk Groq gsk_*) disensor dari pesan error; alur Gemini (server, BYOK, fallback, antrean) tidak berubah',
+      'API Key transkripsi audio opsional (wajib untuk model eksternal gratis) di Settings > Konfigurasi API Key, tersimpan terpisah di perangkat',
+      'Audio diekstrak di browser menjadi WAV 16kHz mono lalu ditranskripsi via layanan transkripsi audio (language: id, verbose_json) menjadi transkrip [MM:SS]',
+      'Sampai 12 frame JPEG tersebar merata diambil via <canvas> dan dikirim sebagai image_url bersama SYSTEM_INSTRUCTION_V6 dan panduan resmi ke model eksternal',
+      'Semua API key (termasuk kunci transkripsi) disensor dari pesan error; alur Gemini (server, BYOK, fallback, antrean) tidak berubah',
     ],
   },
   {
     version: '1.7.2',
-    title: 'v1.7.2 — Dukungan OpenRouter Free Omni-Modal (Opsional)',
+    title: 'v1.7.2 — Dukungan Model Eksternal Gratis Omni-Modal (Opsional)',
     summary:
-      'Model Muse Ember 1.1 (Free) dan Nemotron 3 Nano Omni (Free) dari OpenRouter kini dapat dipilih sebagai alternatif Gemini, dengan OpenRouter API Key opsional yang tersimpan terpisah di perangkat.',
+      'Model eksternal gratis omni-modal kini dapat dipilih sebagai alternatif Gemini, dengan API Key penyedia eksternal opsional yang tersimpan terpisah di perangkat.',
     highlights: [
-      'Pilihan model baru di pemilih model: Muse Ember 1.1 (Free) dan Nemotron 3 Nano Omni (Free) lewat OpenRouter',
-      'Pengaturan OpenRouter API Key opsional di Settings > Konfigurasi API Key (tersimpan sebagai openrouter_api_key) tanpa mengubah Gemini API Key',
-      'Saat model OpenRouter dipilih, video dikirim langsung sebagai video_url base64 ke OpenRouter bersama SYSTEM_INSTRUCTION_V6 dan panduan resmi, lalu hasilnya diparsing menjadi JSON evaluasi yang sama',
+      'Pilihan model baru di pemilih model: dua model eksternal gratis omni-modal lewat penyedia alternatif',
+      'Pengaturan API Key penyedia eksternal opsional di Settings > Konfigurasi API Key tanpa mengubah Gemini API Key',
+      'Saat model eksternal dipilih, video dikirim langsung sebagai video_url base64 ke penyedia eksternal bersama SYSTEM_INSTRUCTION_V6 dan panduan resmi, lalu hasilnya diparsing menjadi JSON evaluasi yang sama',
       'API key disensor dari pesan error; alur Gemini (server, BYOK, fallback, antrean) tidak berubah',
     ],
   },
