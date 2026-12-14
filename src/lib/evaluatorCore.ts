@@ -291,6 +291,8 @@ export interface Pass2AuditOptions {
   compact?: boolean;
   /** Catatan khusus auditor: disuntikkan sebagai aturan penilaian wajib di Pass 2. */
   auditorNotes?: string;
+  /** Memori koreksi auditor (few-shot & pola tim) dari learningStore: preseden penilaian Pass 2. */
+  learningContext?: string;
   /** Petunjuk klasifikasi Stage 1; model tetap memutuskan auditMode final dari isi panduan teks/gambar. */
   auditMode?: AuditMode;
 }
@@ -584,13 +586,17 @@ export function buildPass2AuditPrompt(
   guidesText: string,
   options: Pass2AuditOptions = {}
 ): string {
-  const { durationSeconds, compact = false, auditorNotes, auditMode: auditModeHint } = options;
+  const { durationSeconds, compact = false, auditorNotes, learningContext, auditMode: auditModeHint } = options;
   const auditModeNote = auditModeHint
     ? `\n- MODE AUDIT (Stage 1): Petunjuk klasifikasi awal panduan ini adalah "${auditModeHint}". Putuskan "auditMode" final dari isi panduan teks dan gambar yang dilampirkan (roleplay = terutama dialog/layanan; visual_inspection = terutama inspeksi fisik/objek/kondisi; hybrid = keduanya substantif) dan tulis sebagai field JSON PERTAMA. Tag setiap poin "scriptChecklist" dengan "evidenceType": "VISUAL", "AUDIO", "VISUAL+AUDIO", atau "NON_VIDEO" (hal yang tidak dapat dibuktikan dari audio/video, mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik bila tidak ditunjukkan pada video). Pada visual_inspection (dan porsi inspeksi hybrid), prioritaskan bukti visual frame-demi-frame; poin dialog/SLA hanya dinilai bila panduan memuatnya, dan bila Stage 5 hanya berisi musik latar tanpa narasi/dialog JANGAN menilai dialog/SLA hilang. Poin NON_VIDEO yang tidak ditunjukkan video: "met": false, "timestamp": "", "evidence": "Tidak dapat diverifikasi dari video" — tanpa findings/whatsappLines untuk poin itu dan tanpa menurunkan aiAccuracyScore; bila poin NON_VIDEO ditunjukkan eksplisit di kamera (mis. uji kunci terlihat), nilai dari bukti visual tersebut.`
     : `\n- MODE AUDIT (Stage 1): Klasifikasikan panduan ini ke dalam "auditMode" (field JSON PERTAMA): "roleplay" (terutama dialog/layanan), "visual_inspection" (terutama inspeksi fisik/objek/kondisi), atau "hybrid" (keduanya substantif). Tag setiap poin "scriptChecklist" dengan "evidenceType": "VISUAL", "AUDIO", "VISUAL+AUDIO", atau "NON_VIDEO" (mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik bila tidak ditunjukkan pada video). Pada visual_inspection, prioritaskan bukti visual; hanya nilai dialog/SLA bila panduan memuatnya, dan musik latar saja pada Stage 5 bukan kegagalan dialog/SLA. Poin NON_VIDEO yang tidak ditunjukkan video: "met": false, "timestamp": "", "evidence": "Tidak dapat diverifikasi dari video", tanpa findings/whatsappLines dan tanpa menurunkan aiAccuracyScore.`;
   const auditorNote = String(auditorNotes || '').trim().slice(0, 4000);
   const auditorNoteSection = auditorNote
     ? `\n\n[CATATAN KHUSUS AUDITOR — ATURAN PENILAIAN WAJIB (MANDATORY GRADING RULES)]\nAuditor menetapkan aturan berikut dan Anda WAJIB menerapkannya pada grading (scriptChecklist, findings, slaStatus, whatsappLines) di atas toleransi default bila dinyatakan eksplisit di sini. Catatan ini TIDAK boleh membuat Anda mengarang dialog/bukti yang tidak ada pada observasi Tahap 1:\n${auditorNote}`
+    : '';
+  const learning = String(learningContext || '').trim().slice(0, 4000);
+  const learningContextSection = learning
+    ? `\n\n[MEMORI KOREKSI AUDITOR — FEW-SHOT & POLA TIM]\nTerapkan memori koreksi berikut sebagai preseden penilaian yang konsisten dengan keputusan auditor terdahulu (terutama pada poin yang sama); memori ini TIDAK boleh membuat Anda mengarang dialog/bukti yang tidak ada pada observasi Tahap 1:\n${learning}`
     : '';
   const observation = pass1Output || '';
   const longNote =
@@ -645,7 +651,7 @@ FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field pers
 ${observation.trim() || '(observasi kosong)'}
 
 [B] KUMPULAN FILE PANDUAN / SKRIP RESMI (panduan gambar/foto checklist, bila ada, dilampirkan sebagai bagian gambar pada prompt ini dan WAJIB dibaca sebagai bagian dari [B]):
-${guidesText.trim() || '(tidak ada file panduan teks yang dilampirkan)'}${auditorNoteSection}${longNote}${compactNote}`;
+${guidesText.trim() || '(tidak ada file panduan teks yang dilampirkan)'}${auditorNoteSection}${learningContextSection}${longNote}${compactNote}`;
 }
 
 /**
