@@ -3,6 +3,14 @@ import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from
 import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
 import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import {
+  addGlossaryTerms,
+  clearLearningData,
+  getCorrectionCount,
+  getPersistentGlossary,
+  removeGlossaryTerm,
+  saveAuditorCorrection,
+} from './lib/learningStore';
 import { registerSW } from 'virtual:pwa-register';
 import {
   abortableDelay,
@@ -360,6 +368,18 @@ export default function App() {
   const [recheckResult, setRecheckResult] = useState<{ key: string; text: string } | null>(null);
   const [recheckError, setRecheckError] = useState('');
   const [recheckAppliedMsg, setRecheckAppliedMsg] = useState('');
+  // Koreksi auditor per item scriptChecklist (key `${recordId}:${idx}`).
+  const [correctionOpenKey, setCorrectionOpenKey] = useState<string | null>(null);
+  const [correctionVerdict, setCorrectionVerdict] = useState(true);
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [correctionTerms, setCorrectionTerms] = useState('');
+  const [correctionSavedKeys, setCorrectionSavedKeys] = useState<string[]>([]);
+  // Memori Belajar & Glosarium (Settings).
+  const [correctionCount, setCorrectionCount] = useState(0);
+  const [glossaryTerms, setGlossaryTerms] = useState<string[]>([]);
+  const [newGlossaryTerm, setNewGlossaryTerm] = useState('');
+  const [confirmResetMemory, setConfirmResetMemory] = useState(false);
+  const [memoryFeedback, setMemoryFeedback] = useState('');
   const [reselectedVideoFile, setReselectedVideoFile] = useState<File | null>(null);
   const recheckVideoInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
@@ -489,13 +509,14 @@ export default function App() {
         if (historyDrawerOpen) setHistoryDrawerOpen(false);
         if (guideModalOpen) setGuideModalOpen(false);
         if (confirmCacheResetOpen) setConfirmCacheResetOpen(false);
+        if (confirmResetMemory) setConfirmResetMemory(false);
         if (whatsNewModalOpen) handleDismissWhatsNew();
         if (mismatchReason) setMismatchReason(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, whatsNewModalOpen, mismatchReason]);
+  }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, confirmResetMemory, whatsNewModalOpen, mismatchReason]);
 
   // Lock background page scroll while What's New modal is open
   useEffect(() => {
@@ -1208,6 +1229,9 @@ export default function App() {
     setRecheckAppliedMsg('');
     setRecheckHint('');
     setReselectedVideoFile(null);
+    setCorrectionOpenKey(null);
+    setCorrectionReason('');
+    setCorrectionTerms('');
     // Reset hanya saat berpindah hasil evaluasi.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [displayedRecord?.id]);
@@ -1369,6 +1393,89 @@ export default function App() {
         ? `Transkrip diperbarui dari audio 100%. ${revisedTimes.length} bagian direvisi: ${revisedTimes.join(', ')}. Ringkasan WhatsApp tidak berubah.`
         : 'Transkrip diperbarui dari audio 100%. Tidak ada perubahan teks. Ringkasan WhatsApp tidak berubah.'
     );
+  };
+
+  const refreshLearningMemory = async () => {
+    const [terms, count] = await Promise.all([getPersistentGlossary(), getCorrectionCount()]);
+    setGlossaryTerms(terms);
+    setCorrectionCount(count);
+  };
+
+  useEffect(() => {
+    void refreshLearningMemory();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const toggleCorrection = (key: string, aiMet: boolean) => {
+    if (correctionOpenKey === key) {
+      setCorrectionOpenKey(null);
+      return;
+    }
+    setCorrectionOpenKey(key);
+    setCorrectionVerdict(!aiMet);
+    setCorrectionReason('');
+    setCorrectionTerms('');
+  };
+
+  const handleSaveCorrection = async (e: React.FormEvent, idx: number) => {
+    e.preventDefault();
+    const item = displayedRecord?.scriptChecklist?.[idx];
+    if (!displayedRecord || !item?.point) return;
+    await saveAuditorCorrection({
+      role: displayedRecord.roleBadge,
+      point: item.point,
+      aiMet: !!item.met,
+      auditorMet: correctionVerdict,
+      note: correctionReason.trim() || undefined,
+    });
+    const terms = correctionTerms.split(',').map((t) => t.trim()).filter(Boolean);
+    if (terms.length > 0) await addGlossaryTerms(terms);
+    const updated: EvaluationRecord = {
+      ...displayedRecord,
+      scriptChecklist: displayedRecord.scriptChecklist?.map((c, i) =>
+        i === idx ? { ...c, met: correctionVerdict } : c
+      ),
+    };
+    if (standaloneResult) {
+      setStandaloneResult(updated);
+    } else if (activeQueueItem) {
+      updateQueueItem(activeQueueItem.id, { result: updated });
+    }
+    if (history.some((h) => h.id === updated.id)) {
+      persistHistory(history.map((h) => (h.id === updated.id ? updated : h)));
+    }
+    const key = `${updated.id}:${idx}`;
+    setCorrectionSavedKeys((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    setCorrectionOpenKey(null);
+    setCorrectionReason('');
+    setCorrectionTerms('');
+    void refreshLearningMemory();
+  };
+
+  const handleAddGlossaryTerm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const terms = newGlossaryTerm.split(',').map((t) => t.trim()).filter(Boolean);
+    if (terms.length === 0) return;
+    await addGlossaryTerms(terms);
+    setNewGlossaryTerm('');
+    await refreshLearningMemory();
+    setMemoryFeedback('Istilah ditambahkan ke glosarium.');
+    setTimeout(() => setMemoryFeedback(''), 3000);
+  };
+
+  const handleRemoveGlossaryTerm = async (term: string) => {
+    setGlossaryTerms((prev) => prev.filter((t) => t !== term));
+    await removeGlossaryTerm(term);
+    void refreshLearningMemory();
+  };
+
+  const handleResetLearningMemory = async () => {
+    await clearLearningData();
+    setConfirmResetMemory(false);
+    setGlossaryTerms([]);
+    setCorrectionCount(0);
+    setMemoryFeedback('Memori belajar direset.');
+    setTimeout(() => setMemoryFeedback(''), 3000);
   };
 
   const renderRecheckResultPanel = () => {
@@ -3066,6 +3173,174 @@ export default function App() {
                                 </div>
                               )}
 
+                              {displayedRecord.scriptChecklist && displayedRecord.scriptChecklist.length > 0 && (
+                                <div className="flex flex-col gap-gutter-md">
+                                  <header className="border-b border-outline-variant pb-gutter-sm">
+                                    <h3 className="font-headline text-headline-sm text-primary">
+                                      Checklist Skrip
+                                    </h3>
+                                    <p className="text-body-sm text-on-surface-variant mt-gutter-xs">
+                                      Tidak setuju dengan penilaian AI? Klik Koreksi untuk menilai ulang poin ini.
+                                    </p>
+                                  </header>
+                                  <ul className="flex flex-col gap-gutter-sm">
+                                    {displayedRecord.scriptChecklist.map((item, idx) => {
+                                      const corrKey = `${displayedRecord.id}:${idx}`;
+                                      const isOpen = correctionOpenKey === corrKey;
+                                      const baseId = `correction-${displayedRecord.id.replace(/[^A-Za-z0-9_-]/g, '-')}-${idx}`;
+                                      return (
+                                        <motion.li
+                                          key={`${item.point}-${idx}`}
+                                          initial={{ opacity: 0, y: 6 }}
+                                          animate={{ opacity: 1, y: 0 }}
+                                          transition={{
+                                            duration: 0.18,
+                                            ease: 'easeOut',
+                                            delay: Math.min(idx * 0.03, 0.3),
+                                          }}
+                                          className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
+                                        >
+                                          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+                                            <span className="text-body-md text-on-surface min-w-0">{item.point}</span>
+                                            <span className="inline-flex flex-wrap items-center gap-1.5 shrink-0">
+                                              {correctionSavedKeys.includes(corrKey) && (
+                                                <span className="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
+                                                  Koreksi auditor
+                                                </span>
+                                              )}
+                                              <span
+                                                className={`px-2 py-0.5 rounded-full font-label text-[11px] ${
+                                                  item.met
+                                                    ? 'bg-success-container text-on-success-container'
+                                                    : 'bg-error-container text-on-error-container'
+                                                }`}
+                                              >
+                                                {item.met ? 'Sesuai' : 'Gagal'}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() => toggleCorrection(corrKey, !!item.met)}
+                                                aria-expanded={isOpen}
+                                                aria-controls={`${baseId}-form`}
+                                                aria-label={`Koreksi poin ${item.point || ''}`}
+                                                className="min-h-[32px] px-2 py-1 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-[11px] inline-flex items-center gap-1 hover:bg-surface-container"
+                                              >
+                                                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                                  fact_check
+                                                </span>
+                                                <span>Koreksi</span>
+                                              </button>
+                                            </span>
+                                          </div>
+                                          {(item.evidence || item.timestamp) && (
+                                            <p className="text-body-sm text-on-surface-variant break-words">
+                                              {item.timestamp ? `[${item.timestamp}] ` : ''}
+                                              {item.evidence}
+                                            </p>
+                                          )}
+                                          {isOpen && (
+                                            <motion.form
+                                              id={`${baseId}-form`}
+                                              onSubmit={(e) => void handleSaveCorrection(e, idx)}
+                                              aria-label={`Form koreksi auditor: ${item.point || ''}`}
+                                              initial={{ opacity: 0, y: 6 }}
+                                              animate={{ opacity: 1, y: 0 }}
+                                              transition={{ duration: 0.18, ease: 'easeOut' }}
+                                              className="flex flex-col gap-gutter-sm border-t border-outline-variant pt-gutter-sm"
+                                            >
+                                              <fieldset>
+                                                <legend className="font-label text-label-md text-on-surface">
+                                                  Verdict auditor
+                                                </legend>
+                                                <div className="flex flex-wrap gap-gutter-md mt-1">
+                                                  <label
+                                                    htmlFor={`${baseId}-sesuai`}
+                                                    className="inline-flex items-center gap-1.5 text-body-md text-on-surface cursor-pointer"
+                                                  >
+                                                    <input
+                                                      id={`${baseId}-sesuai`}
+                                                      name={`${baseId}-verdict`}
+                                                      type="radio"
+                                                      checked={correctionVerdict}
+                                                      onChange={() => setCorrectionVerdict(true)}
+                                                    />
+                                                    <span>Seharusnya Sesuai</span>
+                                                  </label>
+                                                  <label
+                                                    htmlFor={`${baseId}-gagal`}
+                                                    className="inline-flex items-center gap-1.5 text-body-md text-on-surface cursor-pointer"
+                                                  >
+                                                    <input
+                                                      id={`${baseId}-gagal`}
+                                                      name={`${baseId}-verdict`}
+                                                      type="radio"
+                                                      checked={!correctionVerdict}
+                                                      onChange={() => setCorrectionVerdict(false)}
+                                                    />
+                                                    <span>Seharusnya Gagal</span>
+                                                  </label>
+                                                </div>
+                                              </fieldset>
+                                              <div className="flex flex-col gap-1">
+                                                <label htmlFor={`${baseId}-reason`} className="font-label text-label-md text-on-surface">
+                                                  Alasan singkat (opsional)
+                                                </label>
+                                                <input
+                                                  id={`${baseId}-reason`}
+                                                  name="reason"
+                                                  type="text"
+                                                  value={correctionReason}
+                                                  onChange={(e) => setCorrectionReason(e.target.value)}
+                                                  maxLength={200}
+                                                  placeholder="Mis. terdengar jelas di audio pada timestamp ini…"
+                                                  className="w-full min-h-[40px] px-3 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary"
+                                                />
+                                              </div>
+                                              <div className="flex flex-col gap-1">
+                                                <label htmlFor={`${baseId}-terms`} className="font-label text-label-md text-on-surface">
+                                                  Istilah salah dengar (opsional)
+                                                </label>
+                                                <input
+                                                  id={`${baseId}-terms`}
+                                                  name="glossaryTerms"
+                                                  type="text"
+                                                  value={correctionTerms}
+                                                  onChange={(e) => setCorrectionTerms(e.target.value)}
+                                                  placeholder="IKD, Qlola"
+                                                  aria-describedby={`${baseId}-terms-help`}
+                                                  className="w-full min-h-[40px] px-3 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary"
+                                                />
+                                                <p id={`${baseId}-terms-help`} className="text-body-sm text-on-surface-variant">
+                                                  Pisahkan dengan koma — langsung ditambah ke glosarium.
+                                                </p>
+                                              </div>
+                                              <div className="flex flex-wrap gap-gutter-sm">
+                                                <button
+                                                  type="submit"
+                                                  className="min-h-[36px] px-3 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center gap-1 hover:opacity-95 active:scale-[0.98]"
+                                                >
+                                                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                                    save
+                                                  </span>
+                                                  <span>Simpan Koreksi</span>
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  onClick={() => setCorrectionOpenKey(null)}
+                                                  className="min-h-[36px] px-3 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-md hover:bg-surface-container"
+                                                >
+                                                  Batal
+                                                </button>
+                                              </div>
+                                            </motion.form>
+                                          )}
+                                        </motion.li>
+                                      );
+                                    })}
+                                  </ul>
+                                </div>
+                              )}
+
                               <div className="flex flex-col gap-gutter-md">
                                 <header className="border-b border-outline-variant pb-gutter-sm">
                                   <h3 className="font-headline text-headline-sm text-primary">
@@ -3704,6 +3979,127 @@ export default function App() {
                 )}
               </div>
 
+            </section>
+
+            {/* Memori Belajar & Glosarium */}
+            <section
+              aria-labelledby="learning-memory-title"
+              className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <header className="flex items-center gap-gutter-sm">
+                <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    psychology
+                  </span>
+                </div>
+                <div>
+                  <h3 id="learning-memory-title" className="font-headline text-headline-sm text-on-surface">
+                    Memori Belajar &amp; Glosarium
+                  </h3>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Koreksi auditor &amp; istilah salah dengar dipakai evaluasi berikutnya (tersimpan lokal).
+                  </p>
+                </div>
+              </header>
+              <p role="status" className="text-body-sm text-on-surface-variant">
+                <strong className="text-on-surface">{correctionCount} koreksi</strong> tersimpan •{' '}
+                <strong className="text-on-surface">{glossaryTerms.length} istilah glosarium</strong> (
+                <code>custom_glossary</code>)
+              </p>
+              {memoryFeedback && (
+                <div role="status" className="bg-success-container text-on-success-container rounded p-gutter-sm text-body-sm">
+                  {memoryFeedback}
+                </div>
+              )}
+              {glossaryTerms.length > 0 ? (
+                <ul aria-label="Istilah glosarium" className="flex flex-wrap gap-1.5">
+                  {glossaryTerms.map((term) => (
+                    <li
+                      key={term}
+                      className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[12px]"
+                    >
+                      <span>{term}</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveGlossaryTerm(term)}
+                        aria-label={`Hapus istilah ${term} dari glosarium`}
+                        className="w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-surface-container-lowest/60"
+                      >
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          close
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-body-sm text-on-surface-variant">
+                  Belum ada istilah. Tambah misalnya <strong className="text-on-surface">IKD</strong> atau{' '}
+                  <strong className="text-on-surface">Qlola</strong>.
+                </p>
+              )}
+              <form onSubmit={handleAddGlossaryTerm} aria-label="Tambah istilah glosarium" className="flex flex-col gap-1">
+                <label htmlFor="glossary-new-term" className="font-label text-label-md text-on-surface">
+                  Istilah baru
+                </label>
+                <div className="flex gap-gutter-sm">
+                  <input
+                    id="glossary-new-term"
+                    name="glossaryTerm"
+                    type="text"
+                    value={newGlossaryTerm}
+                    onChange={(e) => setNewGlossaryTerm(e.target.value)}
+                    maxLength={100}
+                    placeholder="IKD, Qlola"
+                    aria-describedby="glossary-new-term-help"
+                    className="flex-1 min-w-0 min-h-[40px] px-3 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                      add
+                    </span>
+                    <span>Tambah</span>
+                  </button>
+                </div>
+                <p id="glossary-new-term-help" className="text-body-sm text-on-surface-variant">
+                  Pisahkan dengan koma untuk beberapa istilah sekaligus.
+                </p>
+              </form>
+              {confirmResetMemory ? (
+                <div role="alert" className="bg-warning-container text-on-warning-container rounded p-gutter-sm text-body-sm flex flex-wrap items-center gap-gutter-sm">
+                  <span>Hapus semua koreksi auditor &amp; glosarium dari perangkat ini?</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleResetLearningMemory()}
+                    className="min-h-[32px] px-3 rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
+                  >
+                    Ya, reset memori
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetMemory(false)}
+                    className="min-h-[32px] px-3 rounded border border-outline-variant font-label text-label-md hover:bg-surface-container"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetMemory(true)}
+                    className="min-h-[40px] px-gutter-md rounded border border-error/40 bg-error-container/50 text-on-error-container font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-error-container active:scale-[0.98] transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      delete_outline
+                    </span>
+                    <span>Reset Memori</span>
+                  </button>
+                </div>
+              )}
             </section>
 
             {/* Kartu 2: Panduan Singkat & Manajemen Penyimpanan */}

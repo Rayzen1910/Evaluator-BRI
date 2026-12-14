@@ -181,6 +181,18 @@ export async function getLearningContextForPrompt(role?: string): Promise<string
   return lines.join('\n');
 }
 
+export async function getCorrectionCount(): Promise<number> {
+  const db = await openLearningDB();
+  if (!db) return 0;
+  try {
+    return (await getAllCorrections(db)).length;
+  } catch {
+    return 0;
+  } finally {
+    db.close();
+  }
+}
+
 interface GlossaryRow {
   key: string;
   term: string;
