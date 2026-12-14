@@ -34,6 +34,7 @@ import {
   type ReverifyRange,
 } from './evaluatorCore';
 import { decodeVideoAudioBuffer, extractAudioBlobFromVideo } from './audioFilter';
+import { extractVideoVisionTelemetry } from './visionTelemetry';
 
 export * from './evaluatorCore';
 
@@ -1772,6 +1773,12 @@ async function generateDirectContent(params: {
     durationSeconds > 0 &&
     durationSeconds <= 180;
 
+  // Telemetri MediaPipe lokal berjalan paralel dengan Stage 3-4/5 (maks 20 dtk; gagal -> '').
+  const visionTelemetryPromise =
+    sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0
+      ? extractVideoVisionTelemetry(sourceFile, durationSeconds, signal).catch(() => '')
+      : Promise.resolve('');
+
   // Stage 3-4: satu panggilan visual/movement (HIGH); gunakan checkpoint bila sudah ada (fallback/rotasi Stage 5).
   let visualText = (params.stageCheckpoint?.visualText || '').trim();
   if (visualText) {
@@ -2059,12 +2066,13 @@ async function generateDirectContent(params: {
   }
 
   // Stage 6: cross-check teks — visual + audio vs skrip (system instruction + schema JSON).
+  const visionTelemetry = (await visionTelemetryPromise).trim();
   stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit checklist skrip terhadap observasi visual + audio...');
   onProgress?.(86);
   const systemText = isolateVoice
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
     : SYSTEM_INSTRUCTION_V6;
-  const combinedObservation = `## OBSERVASI VISUAL/MOVEMENT (STAGE 3-4)\n${visualText}\n\n## TRANSKRIPSI AUDIO-ONLY (STAGE 5)\n${audioText}`;
+  const combinedObservation = `## OBSERVASI VISUAL/MOVEMENT (STAGE 3-4)\n${visualText}\n\n## TRANSKRIPSI AUDIO-ONLY (STAGE 5)\n${audioText}${visionTelemetry ? `\n\n## TELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
   const rawText = (
     await callDirectGemini({
       apiKey,
