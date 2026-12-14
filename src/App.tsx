@@ -2178,7 +2178,7 @@ export default function App() {
                       void processGuideFiles(Array.from(e.dataTransfer.files));
                     }
                   }}
-                  className={`h-full rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
+                  className={`rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
                     isGuideDragging
                       ? 'bg-primary-container/50 border-2 border-dashed border-primary'
                       : 'bg-surface-container-lowest border border-outline-variant'
@@ -2370,7 +2370,7 @@ export default function App() {
                 </motion.section>
 
                 {/* Kartu 2: Evaluasi Video Peserta (Multi-Video Antrean Maks. 5) */}
-                <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
+                <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
                   <div className="flex items-center justify-between gap-gutter-sm">
                     <h2 className="font-headline text-headline-sm text-on-surface">Evaluasi Video Peserta</h2>
                     <span className="px-gutter-sm py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono text-[12px]">

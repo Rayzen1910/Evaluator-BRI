@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.1';
+export const CURRENT_APP_VERSION = '2.0.2';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.1',
-    title: 'v2.0.1 (Terbaru) — Animasi Mikro Tombol & Accordion Hemat GPU',
+    version: '2.0.2',
+    title: 'v2.0.2 (Terbaru) — Tinggi Kartu Input Independen',
     isLatest: true,
+    summary:
+      'Melepas h-full dari Kartu 1 (Panduan Roleplay) dan Kartu 2 (Evaluasi Video) agar grid items-start mempertahankan tinggi natural masing-masing kartu, sehingga Mulai Evaluasi Video tidak bergeser saat Catatan Khusus Auditor dibuka.',
+    highlights: [
+      'Kartu 1 & Kartu 2 tidak lagi dipaksa setinggi baris grid; ekspansi accordion kiri tidak lagi meregangkan kartu kanan.',
+      'Semua kelas, mt-auto, animasi, dan logika lain tetap utuh.',
+    ],
+  },
+  {
+    version: '2.0.1',
+    title: 'v2.0.1 — Animasi Mikro Tombol & Accordion Hemat GPU',
+    isLatest: false,
     summary:
       'Menambahkan feedback tekan/hover ringan berbasis transform pada tombol, panel accordion mulus (0fr → 1fr) untuk Catatan Khusus Auditor, Panduan Singkat, dan panduan ekstensi, serta transisi buka/tutup <details> dengan chevron berputar — semuanya nonaktif otomatis saat prefers-reduced-motion.',
     highlights: [
