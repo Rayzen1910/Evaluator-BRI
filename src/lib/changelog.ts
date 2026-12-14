@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.5';
+export const CURRENT_APP_VERSION = '2.0.6';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.5',
-    title: 'v2.0.5 (Terbaru) — Dua Kotak di Halaman Awal Kini Rapi Sampai Bawah',
+    version: '2.0.6',
+    title: 'v2.0.6 (Terbaru) — Tombol Kelola Langsung Lompat ke Bagian yang Dimaksud',
     isLatest: true,
+    summary:
+      'Di halaman awal, tombol Kelola pada bagian Ingatan Aplikasi sekarang langsung membuka Pengaturan dan melompat tepat ke bagian Ingatan Belajar & Kata Khusus. Tidak perlu lagi menggulir layar mencari-cari sendiri.',
+    highlights: [
+      'Menekan tombol Kelola langsung membawa Bapak/Ibu ke bagian Ingatan Belajar & Kata Khusus di Pengaturan.',
+      'Bagian yang dituju berhenti tepat di tengah layar, jadi tidak terpotong atau tersembunyi di balik tepi atas.',
+      'Geseran layar tetap lembut, dan otomatis tidak bergerak bagi perangkat yang disetel untuk mengurangi gerakan.',
+      'Semua tombol, isian, dan cara pakai aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.5',
+    title: 'v2.0.5 — Dua Kotak di Halaman Awal Kini Rapi Sampai Bawah',
+    isLatest: false,
     summary:
       'Di halaman awal, kotak panduan dan kotak evaluasi video sekarang tingginya sama dan rapi sampai ke bawah. Tidak ada lagi ruang kosong menganggur di sudut kiri bawah, jadi tampilannya terlihat lebih seimbang dan enak dipandang.',
     highlights: [

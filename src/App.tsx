@@ -2389,7 +2389,15 @@ export default function App() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => setActiveBottomTab('settings')}
+                          onClick={() => {
+                            setActiveBottomTab('settings');
+                            requestAnimationFrame(() => {
+                              document.getElementById('settings-learning-memory')?.scrollIntoView({
+                                block: 'center',
+                                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+                              });
+                            });
+                          }}
                           aria-label="Buka Pengaturan untuk mengelola ingatan aplikasi"
                           className="inline-flex items-center gap-0.5 shrink-0 text-primary font-label text-label-md hover:underline"
                         >
@@ -4093,8 +4101,9 @@ export default function App() {
 
             {/* Memori Belajar & Glosarium */}
             <section
+              id="settings-learning-memory"
               aria-labelledby="learning-memory-title"
-              className="bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md"
+              className="scroll-mt-20 bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md"
             >
               <header className="flex items-center gap-gutter-sm">
                 <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
