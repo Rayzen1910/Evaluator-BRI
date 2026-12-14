@@ -1538,12 +1538,19 @@ async function transcribeWithGroqWhisper(params: {
   sourceFile: File;
   startSec: number;
   endSec: number;
+  guidesText?: string;
   signal?: AbortSignal;
   onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
 }): Promise<string> {
   const { sourceFile, startSec, endSec, signal } = params;
   if (!(endSec > startSec)) return '';
   const apiKey = getCustomGroqKey();
+  // Kata kunci skrip (maks 20) dikirim sebagai prompt domain agar istilah BRI tidak salah dengar.
+  const scriptKeywords = extractScriptKeywords(params.guidesText || '', 20)
+    .join(', ')
+    .replace(/\s+/g, ' ')
+    .slice(0, 200)
+    .trim();
   const queue: { startSec: number; endSec: number }[] = [];
   for (let s = startSec; s < endSec; s += 357) {
     queue.push({ startSec: s, endSec: Math.min(s + 360, endSec) });
@@ -1569,6 +1576,7 @@ async function transcribeWithGroqWhisper(params: {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const headers: Record<string, string> = { 'Content-Type': 'audio/wav' };
     if (apiKey) headers['x-groq-key'] = apiKey;
+    if (scriptKeywords) headers['x-groq-prompt'] = scriptKeywords;
     const res = await fetch('/api/groq/transcribe', {
       method: 'POST',
       headers,
@@ -1836,6 +1844,7 @@ async function generateDirectContent(params: {
           sourceFile,
           startSec: 0,
           endSec: Math.floor(durationSeconds),
+          guidesText,
           signal,
           onChunk: (i, n, s, e) =>
             stage(5, 'Transkripsi audio-only', `Groq Whisper audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
@@ -2206,6 +2215,7 @@ export async function recheckAudioSegment(
       sourceFile: file,
       startSec: paddedStartSec,
       endSec: paddedEndSec,
+      guidesText,
     });
     if (sttText) engineTag = 'Groq Whisper';
   } catch {

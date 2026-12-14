@@ -22,6 +22,18 @@ const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 120_000;
 const GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
 const BRI_GLOSSARY_PROMPT = "BRImo, BritAma, Reksadana, Tabungan Emas, KSEI, 1500017";
+const MAX_PROMPT_HINT_CHARS = 200;
+
+/** Satu baris, <= 200 karakter: kata kunci skrip dari klien untuk prompt Whisper. */
+function sanitizePromptHint(raw: string | undefined): string {
+  return (raw ?? "")
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, MAX_PROMPT_HINT_CHARS)
+    .trim();
+}
+
 const ALLOWED_AUDIO_TYPES = new Map<string, string>([
   ["audio/wav", "audio.wav"],
   ["audio/x-wav", "audio.wav"],
@@ -94,6 +106,7 @@ async function transcribeWithGroqUpstream(params: {
   audio: Uint8Array;
   contentTypeRaw: string | undefined;
   apiKey: string | undefined;
+  promptHint?: string;
   signal?: AbortSignal;
 }): Promise<TranscribeResult> {
   const { audio, apiKey } = params;
@@ -121,7 +134,8 @@ async function transcribeWithGroqUpstream(params: {
   form.append("model", "whisper-large-v3");
   form.append("language", "id");
   form.append("response_format", "verbose_json");
-  form.append("prompt", BRI_GLOSSARY_PROMPT);
+  const promptHint = sanitizePromptHint(params.promptHint);
+  form.append("prompt", promptHint ? `${BRI_GLOSSARY_PROMPT}, ${promptHint}` : BRI_GLOSSARY_PROMPT);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
@@ -175,6 +189,12 @@ function getNodeHeader(req: NodeReq, name: string): string | undefined {
   return undefined;
 }
 
+function getQueryParam(req: NodeReq, name: string): string | undefined {
+  const queryIndex = (req.url || "").indexOf("?");
+  if (queryIndex < 0) return undefined;
+  return new URLSearchParams((req.url || "").slice(queryIndex + 1)).get(name)?.trim() || undefined;
+}
+
 async function readNodeAudioBody(req: NodeReq): Promise<Uint8Array> {
   const body = req.body as unknown;
   if (Buffer.isBuffer(body)) return new Uint8Array(body);
@@ -206,6 +226,7 @@ export default async function handler(req: NodeReq, res: ServerResponse): Promis
       audio,
       contentTypeRaw: getNodeHeader(req, "content-type"),
       apiKey: resolveApiKey(getNodeHeader(req, "x-groq-key")),
+      promptHint: getNodeHeader(req, "x-groq-prompt") ?? getQueryParam(req, "prompt"),
     });
     sendJson(res, result.status, result.body);
   } catch (err) {
