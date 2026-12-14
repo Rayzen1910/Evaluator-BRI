@@ -2160,7 +2160,7 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.18, ease: 'easeOut' }}
-                className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-start"
+                className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-stretch"
               >
                 {/* Kartu 1: Panduan Roleplay Minggu Ini (Support Drag & Drop + Anti-Duplikat) */}
                 <motion.section
@@ -2182,7 +2182,7 @@ export default function App() {
                       void processGuideFiles(Array.from(e.dataTransfer.files));
                     }
                   }}
-                  className={`rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
+                  className={`h-full rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
                     isGuideDragging
                       ? 'bg-primary-container/50 border-2 border-dashed border-primary'
                       : 'bg-surface-container-lowest border border-outline-variant'
@@ -2374,7 +2374,7 @@ export default function App() {
                   </div>
 
                   {/* Memori AI & Kesiapan Audit: status ringkas di bawah Catatan Khusus Auditor */}
-                  <article className="border border-outline-variant rounded-md bg-surface-container-low p-gutter-md flex flex-col gap-gutter-sm">
+                  <article className="mt-auto border border-outline-variant rounded-md bg-surface-container-low p-gutter-md flex flex-col gap-gutter-sm">
                     <h3 className="font-label text-label-md text-on-surface inline-flex items-center gap-1.5">
                       <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
                         psychology
@@ -2426,7 +2426,7 @@ export default function App() {
                 </motion.section>
 
                 {/* Kartu 2: Evaluasi Video Peserta (Multi-Video Antrean Maks. 5) */}
-                <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
+                <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
                   <div className="flex items-center justify-between gap-gutter-sm">
                     <h2 className="font-headline text-headline-sm text-on-surface">Evaluasi Video Peserta</h2>
                     <span className="px-gutter-sm py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono text-[12px]">
@@ -2802,7 +2802,7 @@ export default function App() {
                     </div>
                   )}
 
-                  <div className="mt-auto pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
+                  <div className="pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
                     <motion.button
                       type="button"
                       whileTap={{ scale: 0.97 }}

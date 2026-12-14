@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.4';
+export const CURRENT_APP_VERSION = '2.0.5';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.4',
-    title: 'v2.0.4 (Terbaru) — Panduan Ditulis Ulang Jadi Lebih Mudah Dimengerti',
+    version: '2.0.5',
+    title: 'v2.0.5 (Terbaru) — Dua Kotak di Halaman Awal Kini Rapi Sampai Bawah',
     isLatest: true,
+    summary:
+      'Di halaman awal, kotak panduan dan kotak evaluasi video sekarang tingginya sama dan rapi sampai ke bawah. Tidak ada lagi ruang kosong menganggur di sudut kiri bawah, jadi tampilannya terlihat lebih seimbang dan enak dipandang.',
+    highlights: [
+      'Ruang kosong di sudut kiri bawah halaman awal sudah diisi, sehingga kedua kotak tampak sejajar dan rapi.',
+      'Bagian Ingatan Aplikasi & Kesiapan Pemeriksaan kini menempel rapi di dasar kotak kirinya.',
+      'Tombol Mulai Evaluasi Video tetap berada di tempatnya dan tidak ikut bergeser walaupun kotak panduan bertambah panjang.',
+      'Semua tombol, isian, dan cara pakai aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.4',
+    title: 'v2.0.4 — Panduan Ditulis Ulang Jadi Lebih Mudah Dimengerti',
+    isLatest: false,
     summary:
       'Semua panduan ditulis ulang memakai bahasa sehari-hari yang hangat dan mudah, supaya Bapak/Ibu dan orang tua bisa mengikuti setiap langkah tanpa bingung — mulai dari cara memasang kunci Google, mengunggah video, merekam suara, sampai memasang alat bantu kecil di laptop.',
     highlights: [
