@@ -1007,7 +1007,58 @@ const DIRECT_MODEL_MAP: Record<
   'gemini-3.6-flash': { apiModel: 'gemini-3.6-flash' },
 };
 
+const UPLOAD_RETRY_DELAYS_SEC = [3, 6, 12] as const;
+
+class UploadHttpError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'UploadHttpError';
+    this.status = status;
+  }
+}
+
+function isRetryableUploadError(err: unknown): boolean {
+  if (err instanceof DOMException && err.name === 'AbortError') return false;
+  const status = err instanceof UploadHttpError ? err.status : undefined;
+  if (status === 400 || status === 401 || status === 403) return false;
+  if (status !== undefined) {
+    return status === 408 || status === 429 || (status >= 500 && status <= 599);
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /failed to fetch|network|koneksi terputus|networkerror|load failed/i.test(msg);
+}
+
 async function uploadDirectWithApiKey(params: {
+  file: File;
+  apiKey: string;
+  onProgress: (pct: number) => void;
+  onStatus: (status: string) => void;
+  signal?: AbortSignal;
+}): Promise<UploadedGeminiFile> {
+  const { signal, onStatus } = params;
+
+  for (let attempt = 0; ; attempt++) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    try {
+      return await attemptDirectUpload(params);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      if (!isRetryableUploadError(err) || attempt >= UPLOAD_RETRY_DELAYS_SEC.length) throw err;
+
+      const reason =
+        err instanceof UploadHttpError ? `Server sibuk (${err.status})` : 'Koneksi terputus';
+      const waitSec = UPLOAD_RETRY_DELAYS_SEC[attempt];
+      for (let sec = waitSec; sec >= 1; sec--) {
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        onStatus(`${reason}, mencoba unggah ulang (${attempt + 1}/3) dalam ${sec} dtk...`);
+        await abortableDelay(1000, signal);
+      }
+    }
+  }
+}
+
+async function attemptDirectUpload(params: {
   file: File;
   apiKey: string;
   onProgress: (pct: number) => void;
@@ -1037,11 +1088,15 @@ async function uploadDirectWithApiKey(params: {
 
   if (!startRes.ok) {
     if (startRes.status === 400 || startRes.status === 401 || startRes.status === 403) {
-      throw new Error(
-        `API Key tidak valid atau akses ditolak (${startRes.status}). Periksa Gemini API Key Anda di Settings > Konfigurasi API Key.`
+      throw new UploadHttpError(
+        `API Key tidak valid atau akses ditolak (${startRes.status}). Periksa Gemini API Key Anda di Settings > Konfigurasi API Key.`,
+        startRes.status
       );
     }
-    throw new Error(`Gagal memulai unggahan ke Gemini (${startRes.status}).`);
+    throw new UploadHttpError(
+      `Gagal memulai unggahan ke Gemini (${startRes.status}).`,
+      startRes.status
+    );
   }
 
   const uploadUrl =
@@ -1090,7 +1145,7 @@ async function uploadDirectWithApiKey(params: {
           reject(new Error('Gagal membaca respons metadata file video dari Gemini.'));
         }
       } else {
-        reject(new Error(`Gagal mengunggah video ke Gemini (${xhr.status}).`));
+        reject(new UploadHttpError(`Gagal mengunggah video ke Gemini (${xhr.status}).`, xhr.status));
       }
     };
 
