@@ -35,6 +35,7 @@ import {
 } from './evaluatorCore';
 import { decodeVideoAudioBuffer, extractAudioBlobFromVideo } from './audioFilter';
 import { extractVideoVisionTelemetry } from './visionTelemetry';
+import { getLearningContextForPrompt, getPersistentGlossary } from './learningStore';
 
 export * from './evaluatorCore';
 
@@ -1549,7 +1550,12 @@ async function transcribeWithDeepgram(params: {
   // Istilah inti BRI selalu di-seed pertama; kata kunci skrip mengisi sisa kuota endpoint (maks 30).
   const coreKeyterms = ['Bank BRI', 'bertransaksi', 'BRImo', 'Reksadana', 'Tabungan Emas'];
   const seenKeyterms = new Set<string>();
-  for (const term of [...coreKeyterms, ...extractScriptKeywords(params.guidesText || '', 30)]) {
+  const persistentGlossary = await getPersistentGlossary().catch(() => [] as string[]);
+  for (const term of [
+    ...coreKeyterms,
+    ...persistentGlossary,
+    ...extractScriptKeywords(params.guidesText || '', 30),
+  ]) {
     const t = term.trim();
     const key = t.toLowerCase();
     if (!t || genericKeyterms.has(t.toUpperCase()) || seenKeyterms.has(key)) continue;
@@ -1626,8 +1632,9 @@ async function transcribeWithGroqWhisper(params: {
   if (!(endSec > startSec)) return '';
   const apiKeys = getCustomGroqKeys();
   let keyIdx = 0;
-  // Kata kunci skrip (maks 20) dikirim sebagai prompt domain agar istilah BRI tidak salah dengar.
-  const scriptKeywords = extractScriptKeywords(params.guidesText || '', 20)
+  // Kata kunci skrip (maks 20) + glosarium persisten dikirim sebagai prompt domain agar istilah BRI tidak salah dengar.
+  const persistentGlossary = await getPersistentGlossary().catch(() => [] as string[]);
+  const scriptKeywords = [...persistentGlossary, ...extractScriptKeywords(params.guidesText || '', 20)]
     .join(', ')
     .replace(/\s+/g, ' ')
     .slice(0, 200)
@@ -2178,6 +2185,7 @@ async function generateDirectContent(params: {
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
     : SYSTEM_INSTRUCTION_V6;
   const combinedObservation = `## OBSERVASI VISUAL/MOVEMENT (STAGE 3-4)\n${visualText}\n\n## TRANSKRIPSI AUDIO-ONLY (STAGE 5)\n${audioText}${visionTelemetry ? `\n\n## TELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
+  const learningContext = await getLearningContextForPrompt().catch(() => '');
   const rawText = (
     await callDirectGemini({
       apiKey,
@@ -2193,6 +2201,7 @@ async function generateDirectContent(params: {
                 durationSeconds,
                 compact: compactRetry,
                 auditorNotes: params.auditorNotes,
+                learningContext,
                 auditMode: params.auditMode,
               }),
             },
