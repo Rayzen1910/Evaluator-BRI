@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from 'motion/react';
 import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
 import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
@@ -153,6 +154,25 @@ const compressGuideImageIfLarge = async (file: File): Promise<File> => {
   } catch {
     return file;
   }
+};
+
+// Count-up ~500ms untuk skor akurasi AI; langsung tampil bila reduced-motion.
+const AnimatedAccuracyScore = ({ score }: { score: number }) => {
+  const reduceMotion = useReducedMotion();
+  const [displayScore, setDisplayScore] = useState(reduceMotion ? score : 0);
+  useEffect(() => {
+    if (reduceMotion) {
+      setDisplayScore(score);
+      return;
+    }
+    const controls = animate(0, score, {
+      duration: 0.5,
+      ease: 'easeOut',
+      onUpdate: (v) => setDisplayScore(Math.round(v)),
+    });
+    return () => controls.stop();
+  }, [score, reduceMotion]);
+  return <>{displayScore}%</>;
 };
 
 type QueueItemStatus = 'waiting' | 'uploading' | 'analyzing' | 'fallback' | 'done' | 'error';
@@ -1551,7 +1571,9 @@ export default function App() {
     const barClass = score >= 85 ? 'bg-success' : score >= 65 ? 'bg-warning' : 'bg-error';
     return (
       <div className={`border-b border-outline-variant px-3.5 sm:px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm ${toneClass}`}>
-        <p className="font-label text-label-md">Akurasi Analisis AI: {score}%</p>
+        <p className="font-label text-label-md">
+          Akurasi Analisis AI: <AnimatedAccuracyScore score={score} />
+        </p>
         <div
           role="progressbar"
           aria-valuenow={score}
@@ -1618,6 +1640,7 @@ export default function App() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-surface flex flex-col">
       {/* Animasi Pembuka & Loading Bar */}
       {isLaunching && (
@@ -1819,7 +1842,11 @@ export default function App() {
       {/* Main Content (pb-24 agar tidak tertutup Bottom Navigation Bar) */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl pt-3 sm:pt-gutter-xl pb-24">
         {/* VIEW 1: EVALUASI (State selalu terjaga dengan hidden/block saat pindah ke Settings) */}
-        <div className={activeBottomTab === 'evaluasi' ? 'block' : 'hidden'}>
+        <motion.div
+          animate={{ opacity: activeBottomTab === 'evaluasi' ? 1 : 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          className={activeBottomTab === 'evaluasi' ? 'block' : 'hidden'}
+        >
         {weeklyResetBanner && (
           <div
             role="status"
@@ -1966,14 +1993,22 @@ export default function App() {
                 onClick={() => setMainTab('input')}
                 className={
                   mainTab === 'input'
-                    ? 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
-                    : 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
+                    ? 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary -mb-[1px]'
+                    : 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
                 }
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   upload_file
                 </span>
                 <span className="truncate">1. Input &amp; Panduan</span>
+                {mainTab === 'input' && (
+                  <motion.span
+                    layoutId="main-tab-indicator"
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
 
               <button
@@ -1981,14 +2016,22 @@ export default function App() {
                 onClick={() => setMainTab('result')}
                 className={
                   mainTab === 'result'
-                    ? 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary border-b-2 border-primary -mb-[1px]'
-                    : 'inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
+                    ? 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary -mb-[1px]'
+                    : 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
                 }
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   fact_check
                 </span>
                 <span className="truncate">2. Hasil Evaluasi</span>
+                {mainTab === 'result' && (
+                  <motion.span
+                    layoutId="main-tab-indicator"
+                    transition={{ duration: 0.18, ease: 'easeOut' }}
+                    className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
+                    aria-hidden="true"
+                  />
+                )}
                 {doneQueueItems.length > 0 || standaloneResult ? (
                   <span className="px-1.5 py-0.2 rounded-full bg-success text-on-success font-mono text-[10px] shrink-0">
                     {standaloneResult ? '1' : doneQueueItems.length}
@@ -1998,10 +2041,20 @@ export default function App() {
             </nav>
 
             {/* TAB 1: Input Panduan & Antrean Video Peserta (Seimbang 50% / 50%) */}
+            <AnimatePresence mode="wait" initial={false}>
             {mainTab === 'input' && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-stretch">
+              <motion.div
+                key="main-input"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-stretch"
+              >
                 {/* Kartu 1: Panduan Roleplay Minggu Ini (Support Drag & Drop + Anti-Duplikat) */}
-                <section
+                <motion.section
+                  animate={{ scale: isGuideDragging ? 1.01 : 1 }}
+                  transition={{ duration: 0.18, ease: 'easeOut' }}
                   onDragOver={(e) => {
                     e.preventDefault();
                     if (!guideParsing) setIsGuideDragging(true);
@@ -2199,7 +2252,7 @@ export default function App() {
                       </div>
                     )}
                   </div>
-                </section>
+                </motion.section>
 
                 {/* Kartu 2: Evaluasi Video Peserta (Multi-Video Antrean Maks. 5) */}
                 <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
@@ -2258,7 +2311,9 @@ export default function App() {
 
                   {/* Input Ganda: Upload Multi-File + Rekam Tab Browser (Laptop) */}
                   <div className={supportsTabRecording ? 'grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm' : 'grid grid-cols-1'}>
-                    <div
+                    <motion.div
+                      animate={{ scale: isDragging ? 1.015 : 1 }}
+                      transition={{ duration: 0.18, ease: 'easeOut' }}
                       role="button"
                       tabIndex={queueFull || isEvaluating || isRecording ? -1 : 0}
                       onClick={() => !queueFull && !isEvaluating && !isRecording && videoInputRef.current?.click()}
@@ -2297,7 +2352,7 @@ export default function App() {
                       <span className="text-body-sm text-on-surface-variant">
                         Pilih 1–5 file (.mp4, .mov, .webm) atau tarik ke sini
                       </span>
-                    </div>
+                    </motion.div>
 
                     {supportsTabRecording && (
                       <button
@@ -2514,11 +2569,22 @@ export default function App() {
                     <div className="bg-primary-container rounded p-gutter-md flex flex-col gap-gutter-sm">
                       <div className="flex items-center justify-between">
                         <span className="font-label text-label-md text-on-primary-container">
-                          {activeQueueItem
-                            ? `Video ${activeVideoTabIndex + 1}/${videoQueue.length}: ${
-                                activeQueueItem.statusDetail || 'Memproses...'
-                              }`
-                            : 'Memproses antrean...'}
+                          <AnimatePresence mode="wait" initial={false}>
+                            <motion.span
+                              key={`${activeVideoTabIndex}-${activeQueueItem?.statusDetail ?? 'waiting'}`}
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0, y: -4 }}
+                              transition={{ duration: 0.18, ease: 'easeOut' }}
+                              className="inline-block"
+                            >
+                              {activeQueueItem
+                                ? `Video ${activeVideoTabIndex + 1}/${videoQueue.length}: ${
+                                    activeQueueItem.statusDetail || 'Memproses...'
+                                  }`
+                                : 'Memproses antrean...'}
+                            </motion.span>
+                          </AnimatePresence>
                         </span>
                         <span className="font-mono text-mono-md text-on-primary-container tabular-nums">
                           {activeQueueItem?.progress ?? 0}%
@@ -2526,14 +2592,15 @@ export default function App() {
                       </div>
                       <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
                         <div
-                          className="h-2 bg-primary rounded-full transition-all duration-200"
+                          className="h-2 bg-primary rounded-full transition-all duration-200 ai-progress-shimmer"
                           style={{ width: `${Math.max(10, activeQueueItem?.progress ?? 10)}%` }}
                         />
                       </div>
                       {renderStageSteps(activeQueueItem?.stage, activeQueueItem?.auditMode)}
                       <div className="flex justify-end pt-1">
-                        <button
+                        <motion.button
                           type="button"
+                          whileTap={{ scale: 0.97 }}
                           onClick={handleCancelEvaluation}
                           className="min-h-[36px] px-gutter-md py-1 rounded border border-error/40 bg-error-container text-on-error-container font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-90 active:scale-[0.98] transition-all"
                         >
@@ -2541,7 +2608,7 @@ export default function App() {
                             stop_circle
                           </span>
                           <span>Hentikan Analisis</span>
-                        </button>
+                        </motion.button>
                       </div>
                     </div>
                   )}
@@ -2553,8 +2620,9 @@ export default function App() {
                   )}
 
                   <div className="mt-auto pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
-                    <button
+                    <motion.button
                       type="button"
+                      whileTap={{ scale: 0.97 }}
                       disabled={isEvaluating || isRecording}
                       onClick={handleStartQueueEvaluation}
                       className="w-full sm:flex-1 min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
@@ -2569,19 +2637,26 @@ export default function App() {
                             ? `Mulai Evaluasi (${videoQueue.length} Video)`
                             : 'Mulai Evaluasi Video'}
                       </span>
-                    </button>
+                    </motion.button>
                   </div>
 
                   <p className="text-xs text-slate-400 text-center">
                     Sistem ini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
                   </p>
                 </section>
-              </div>
+              </motion.div>
             )}
 
             {/* TAB 2: Area Laporan Hasil Evaluasi (Wadah Tab Terpisah per Video) */}
             {mainTab === 'result' && (
-              <div className="flex flex-col gap-gutter-md sm:gap-gutter-lg">
+              <motion.div
+                key="main-result"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: 'easeOut' }}
+                className="flex flex-col gap-gutter-md sm:gap-gutter-lg"
+              >
                 {!hasAnyResultOrQueue ? (
                   <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-lg">
                     <div className="w-16 h-16 rounded-full bg-primary-container text-primary flex items-center justify-center">
@@ -2632,8 +2707,9 @@ export default function App() {
 
                           <div className="flex flex-wrap items-center gap-gutter-xs">
                             {doneQueueItems.length >= 2 && (
-                              <button
+                              <motion.button
                                 type="button"
+                                whileTap={{ scale: 0.97 }}
                                 onClick={handleCopyAllWhatsApp}
                                 className="min-h-[38px] px-gutter-md py-1 rounded bg-success text-on-success font-label text-label-md inline-flex items-center gap-1.5 hover:opacity-95 active:scale-[0.98]"
                               >
@@ -2643,12 +2719,13 @@ export default function App() {
                                 <span>
                                   {copiedAllToast ? 'Semua Tersalin ✓' : 'Salin Semua Ringkasan WA'}
                                 </span>
-                              </button>
+                              </motion.button>
                             )}
 
                             {isEvaluating && (
-                              <button
+                              <motion.button
                                 type="button"
+                                whileTap={{ scale: 0.97 }}
                                 onClick={handleCancelEvaluation}
                                 className="min-h-[38px] px-gutter-md py-1 rounded border border-error/40 bg-error-container text-on-error-container font-label text-label-md inline-flex items-center gap-1 hover:opacity-90"
                               >
@@ -2656,7 +2733,7 @@ export default function App() {
                                   stop_circle
                                 </span>
                                 <span>Hentikan</span>
-                              </button>
+                              </motion.button>
                             )}
                           </div>
                         </div>
@@ -2756,13 +2833,24 @@ export default function App() {
                               Video {activeVideoTabIndex + 1}: {activeQueueItem.name}
                             </h3>
                             <p className="text-body-md text-on-surface-variant">
-                              {activeQueueItem.statusDetail || 'Menunggu giliran evaluasi...'}
+                              <AnimatePresence mode="wait" initial={false}>
+                                <motion.span
+                                  key={activeQueueItem.statusDetail || 'waiting'}
+                                  initial={{ opacity: 0, y: 4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: -4 }}
+                                  transition={{ duration: 0.18, ease: 'easeOut' }}
+                                  className="inline-block"
+                                >
+                                  {activeQueueItem.statusDetail || 'Menunggu giliran evaluasi...'}
+                                </motion.span>
+                              </AnimatePresence>
                             </p>
                             {(activeQueueItem.status === 'uploading' || activeQueueItem.status === 'analyzing') && (
                               <div className="w-full max-w-sm flex flex-col gap-1">
                                 <div className="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
                                   <div
-                                    className="h-full bg-primary rounded-full transition-all duration-200"
+                                    className="h-full bg-primary rounded-full transition-all duration-200 ai-progress-shimmer"
                                     style={{ width: `${Math.max(8, activeQueueItem.progress)}%` }}
                                   />
                                 </div>
@@ -2845,8 +2933,9 @@ export default function App() {
                             {(displayedRecord.whatsappLines || []).join('\n')}
                           </pre>
 
-                          <button
+                          <motion.button
                             type="button"
+                            whileTap={{ scale: 0.97 }}
                             onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
                             className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-success text-on-success font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change"
                           >
@@ -2854,7 +2943,7 @@ export default function App() {
                               {copiedToast ? 'check' : 'content_copy'}
                             </span>
                             <span>{copiedToast ? 'Tersalin ✓' : 'Copy Ringkasan WhatsApp'}</span>
-                          </button>
+                          </motion.button>
                         </article>
 
                         {/* Sub-Tab Pemisah: Ringkasan & SLA | Transkrip & Gestur | Laporan Lengkap AI */}
@@ -2956,15 +3045,22 @@ export default function App() {
                                   </header>
                                   <ul className="flex flex-col gap-gutter-sm">
                                     {unverifiableNonVideoItems.map((item, idx) => (
-                                      <li
+                                      <motion.li
                                         key={`${item.point}-${idx}`}
+                                        initial={{ opacity: 0, y: 6 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        transition={{
+                                          duration: 0.18,
+                                          ease: 'easeOut',
+                                          delay: Math.min(idx * 0.03, 0.3),
+                                        }}
                                         className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm"
                                       >
                                         <span className="text-body-md text-on-surface min-w-0">{item.point}</span>
                                         <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant font-label text-[11px] shrink-0">
                                           Cek Fisik
                                         </span>
-                                      </li>
+                                      </motion.li>
                                     ))}
                                   </ul>
                                 </div>
@@ -2979,8 +3075,15 @@ export default function App() {
                                 {displayedRecord.findings && displayedRecord.findings.length > 0 ? (
                                   <div className="flex flex-col gap-gutter-md">
                                     {displayedRecord.findings.map((f, idx) => (
-                                      <div
+                                      <motion.div
                                         key={idx}
+                                        initial={{ opacity: 0, y: 6 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        transition={{
+                                          duration: 0.18,
+                                          ease: 'easeOut',
+                                          delay: Math.min(idx * 0.03, 0.3),
+                                        }}
                                         className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
                                       >
                                         <div className="flex flex-wrap items-center gap-gutter-sm">
@@ -3023,7 +3126,7 @@ export default function App() {
                                           <p className="font-label text-label-md text-success">Seharusnya apa?</p>
                                           <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
                                         </div>
-                                      </div>
+                                      </motion.div>
                                     ))}
                                   </div>
                                 ) : (
@@ -3089,8 +3192,15 @@ export default function App() {
                                 {displayedRecord.findings && displayedRecord.findings.length > 0 ? (
                                   <div className="flex flex-col gap-gutter-md">
                                     {displayedRecord.findings.map((f, idx) => (
-                                      <div
+                                      <motion.div
                                         key={idx}
+                                        initial={{ opacity: 0, y: 6 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        transition={{
+                                          duration: 0.18,
+                                          ease: 'easeOut',
+                                          delay: Math.min(idx * 0.03, 0.3),
+                                        }}
                                         className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
                                       >
                                         <div className="flex flex-wrap items-center gap-gutter-sm">
@@ -3133,7 +3243,7 @@ export default function App() {
                                           <p className="font-label text-label-md text-success">Seharusnya apa?</p>
                                           <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
                                         </div>
-                                      </div>
+                                      </motion.div>
                                     ))}
                                   </div>
                                 ) : (
@@ -3149,8 +3259,9 @@ export default function App() {
                                   <h4 className="font-headline text-title-md text-on-surface">
                                     3. Format Ringkasan Siap Kirim WhatsApp
                                   </h4>
-                                  <button
+                                  <motion.button
                                     type="button"
+                                    whileTap={{ scale: 0.97 }}
                                     onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
                                     className="px-gutter-md py-gutter-xs rounded bg-success text-on-success font-label text-label-md flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.99] transition-all duration-state-change shrink-0"
                                   >
@@ -3158,7 +3269,7 @@ export default function App() {
                                       {copiedToast ? 'check' : 'content_copy'}
                                     </span>
                                     <span>{copiedToast ? 'Tersalin ✓' : 'Salin WhatsApp'}</span>
-                                  </button>
+                                  </motion.button>
                                 </div>
                                 <pre className="bg-surface-container-low border border-outline-variant rounded p-gutter-md font-mono text-mono-md text-on-surface whitespace-pre-wrap break-words">
                                   {cleanWhatsAppText(displayedRecord.whatsappLines || []) ||
@@ -3187,14 +3298,19 @@ export default function App() {
                     )}
                   </section>
                 )}
-              </div>
+              </motion.div>
             )}
+            </AnimatePresence>
             </>
             )}
-        </div>
+        </motion.div>
 
         {/* VIEW 2: SETTINGS */}
-        <div className={activeBottomTab === 'settings' ? 'block' : 'hidden'}>
+        <motion.div
+          animate={{ opacity: activeBottomTab === 'settings' ? 1 : 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
+          className={activeBottomTab === 'settings' ? 'block' : 'hidden'}
+        >
           <div className="max-w-2xl mx-auto flex flex-col gap-gutter-lg">
             {/* Header Halaman Settings */}
             <div className="flex items-center justify-between gap-gutter-sm">
@@ -3820,7 +3936,7 @@ export default function App() {
               </div>
             </section>
           </div>
-        </div>
+        </motion.div>
       </main>
 
       {/* Bottom Navigation Bar (Fixed Bottom Mobile-First) */}
@@ -3836,13 +3952,21 @@ export default function App() {
             className="flex flex-col items-center justify-center gap-0.5 py-1 group"
           >
             <span
-              className={`inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
+              className={`relative inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
                 activeBottomTab === 'evaluasi'
-                  ? 'bg-primary text-on-primary shadow-xs'
+                  ? 'text-on-primary shadow-xs'
                   : 'text-on-surface-variant group-hover:bg-surface-container'
               }`}
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              {activeBottomTab === 'evaluasi' && (
+                <motion.span
+                  layoutId="bottom-nav-indicator"
+                  transition={{ duration: 0.18, ease: 'easeOut' }}
+                  className="absolute inset-0 rounded-full bg-primary"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="material-symbols-outlined text-[20px] relative" aria-hidden="true">
                 assignment
               </span>
             </span>
@@ -3862,13 +3986,21 @@ export default function App() {
             className="flex flex-col items-center justify-center gap-0.5 py-1 group"
           >
             <span
-              className={`inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
+              className={`relative inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
                 activeBottomTab === 'settings'
-                  ? 'bg-primary text-on-primary shadow-xs'
+                  ? 'text-on-primary shadow-xs'
                   : 'text-on-surface-variant group-hover:bg-surface-container'
               }`}
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              {activeBottomTab === 'settings' && (
+                <motion.span
+                  layoutId="bottom-nav-indicator"
+                  transition={{ duration: 0.18, ease: 'easeOut' }}
+                  className="absolute inset-0 rounded-full bg-primary"
+                  aria-hidden="true"
+                />
+              )}
+              <span className="material-symbols-outlined text-[20px] relative" aria-hidden="true">
                 settings
               </span>
             </span>
@@ -4007,16 +4139,25 @@ export default function App() {
       )}
 
       {/* Modal Riwayat Evaluasi */}
+      <AnimatePresence initial={false}>
       {historyDrawerOpen && (
-        <div
+        <motion.div
           role="dialog"
           aria-modal="true"
           aria-labelledby="history-modal-title"
           onClick={() => setHistoryDrawerOpen(false)}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
           className="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg"
         >
-          <div
+          <motion.div
             onClick={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
             className="w-full max-w-md max-h-[85vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-xl"
           >
             <header className="flex items-center justify-between">
@@ -4092,21 +4233,31 @@ export default function App() {
                 </button>
               </footer>
             )}
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Modal Panduan Penggunaan Fitur */}
+      <AnimatePresence initial={false}>
       {guideModalOpen && (
-        <div
+        <motion.div
           role="dialog"
           aria-modal="true"
           aria-labelledby="guide-modal-title"
           onClick={() => setGuideModalOpen(false)}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: 'easeOut' }}
           className="fixed inset-0 z-50 bg-on-surface/50 flex items-center justify-center p-gutter-lg"
         >
-          <div
+          <motion.div
             onClick={(e) => e.stopPropagation()}
+            initial={{ opacity: 0, y: 8, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 4, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: 'easeOut' }}
             className="w-full max-w-2xl max-h-[85vh] bg-surface-container-lowest border border-outline-variant rounded-lg p-gutter-lg flex flex-col gap-gutter-md shadow-xl"
           >
             <header className="flex items-start justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
@@ -4220,9 +4371,10 @@ export default function App() {
                 Mengerti
               </button>
             </footer>
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* Pop-up Peringatan: Video Tidak Nyambung / Tidak Ada dalam Skrip */}
       {mismatchReason && (
@@ -4294,5 +4446,6 @@ export default function App() {
       )}
       <OfflineIndicator />
     </div>
+    </MotionConfig>
   );
 }
