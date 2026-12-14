@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '1.9.8';
+export const CURRENT_APP_VERSION = '2.0.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '1.9.8',
-    title: 'v1.9.8 (Terbaru) — Status Kuota Per-Key, Checkpoint Stage 3–4 & Stabilitas SW',
+    version: '2.0.0',
+    title: 'v2.0.0 (Terbaru) — Keamanan BYOK, Telemetri MediaPipe & Koreksi Auditor',
     isLatest: true,
+    summary:
+      'Rilis besar dua jalur: keamanan BYOK 100% (validasi ketat header API, proteksi PUSH_ADMIN_TOKEN, dan CSP ketat di Vercel), pipeline evaluasi yang lebih akurat (telemetri visual lokal MediaPipe, glosarium skrip dinamis Groq Whisper, Scenario Lock Pass 2, auto-retry upload, checkpoint Stage 5–6 dengan timeout 240 detik), serta fitur Koreksi Auditor & Auto-Learning yang menyimpan memori koreksi few-shot dan glosarium permanen di IndexedDB — dilengkapi animasi UI motion.',
+    highlights: [
+      'Keamanan BYOK 100%: header API divalidasi ketat, PUSH_ADMIN_TOKEN terlindungi, dan CSP ketat diterapkan di Vercel.',
+      'Telemetri visual lokal MediaPipe, glosarium skrip dinamis Groq Whisper, Scenario Lock Pass 2, auto-retry upload, serta checkpoint Stage 5–6 dengan timeout 240 dtk.',
+      'Koreksi Auditor & Auto-Learning: memori koreksi few-shot dan glosarium permanen tersimpan di IndexedDB, plus animasi UI motion.',
+    ],
+  },
+  {
+    version: '1.9.8',
+    title: 'v1.9.8 — Status Kuota Per-Key, Checkpoint Stage 3–4 & Stabilitas SW',
+    isLatest: false,
     summary:
       'Menambahkan pelacakan status kuota lokal per API Key di Settings, checkpoint hasil observasi visual Stage 3–4 agar rotasi key atau fallback model pada Stage 5 tidak mengulang dari awal, pengisian gap senyap >8 detik Deepgram dari audio, serta perlindungan Service Worker agar evaluasi aktif tidak terputus pembaruan latar belakang.',
     highlights: [
