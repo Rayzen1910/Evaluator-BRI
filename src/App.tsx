@@ -2156,7 +2156,7 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.18, ease: 'easeOut' }}
-                className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-stretch"
+                className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-start"
               >
                 {/* Kartu 1: Panduan Roleplay Minggu Ini (Support Drag & Drop + Anti-Duplikat) */}
                 <motion.section
