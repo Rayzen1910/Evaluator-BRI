@@ -60,7 +60,7 @@ function keytermsFromSearchParams(params: URLSearchParams): string[] {
 }
 
 function resolveApiKey(headerKey: string | undefined): string | undefined {
-  return headerKey?.trim() || process.env.DEEPGRAM_API_KEY?.trim() || undefined;
+  return headerKey?.trim() || undefined;
 }
 
 function normalizeDeepgramResponse(data: unknown): { utterances: NormalizedUtterance[]; fullText: string } {
@@ -94,8 +94,8 @@ async function transcribeRawAudio(params: {
 
   if (!apiKey) {
     return {
-      status: 500,
-      body: { error: "DEEPGRAM_API_KEY belum terpasang di server. Kirim header x-deepgram-key atau atur env server." },
+      status: 401,
+      body: { error: "Header x-deepgram-key wajib diisi dengan API key Deepgram milik Anda (BYOK)." },
     };
   }
   if (!ALLOWED_AUDIO_TYPES.has(contentType)) {

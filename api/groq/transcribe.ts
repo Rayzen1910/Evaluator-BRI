@@ -54,7 +54,7 @@ function formatTimestamp(sec: number): string {
 }
 
 function resolveApiKey(headerKey: string | undefined): string | undefined {
-  return headerKey?.trim() || process.env.GROQ_API_KEY?.trim() || undefined;
+  return headerKey?.trim() || undefined;
 }
 
 function normalizeGroqResponse(data: unknown): {
@@ -102,8 +102,8 @@ async function transcribeWithGroqUpstream(params: {
 
   if (!apiKey) {
     return {
-      status: 500,
-      body: { error: "GROQ_API_KEY belum terpasang di server. Kirim header x-groq-key atau atur env server." },
+      status: 401,
+      body: { error: "Header x-groq-key wajib diisi dengan API key Groq milik Anda (BYOK)." },
     };
   }
   if (!filename) {
