@@ -266,6 +266,8 @@ export default function App() {
   const [confirmOverwriteApiKey, setConfirmOverwriteApiKey] = useState(false);
   const [confirmDeleteApiKey, setConfirmDeleteApiKey] = useState(false);
   const customApiKeyCount = parseGeminiApiKeys(customApiKey).length;
+  const groqApiKeyCount = parseGeminiApiKeys(settingsGroqInput).length;
+  const deepgramApiKeyCount = parseGeminiApiKeys(settingsDeepgramInput).length;
   const [keyStatuses, setKeyStatuses] = useState<GeminiKeyStatusRecord[]>(() =>
     getGeminiKeyStatuses(parseGeminiApiKeys(getCustomStoredApiKey()))
   );
@@ -2367,6 +2369,57 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Memori AI & Kesiapan Audit: status ringkas di bawah Catatan Khusus Auditor */}
+                  <article className="border border-outline-variant rounded-md bg-surface-container-low p-gutter-md flex flex-col gap-gutter-sm">
+                    <h3 className="font-label text-label-md text-on-surface inline-flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                        psychology
+                      </span>
+                      <span>Memori AI &amp; Kesiapan Audit</span>
+                    </h3>
+                    <ul className="flex flex-col gap-gutter-xs text-body-sm">
+                      <li className="flex items-center justify-between gap-gutter-sm">
+                        <span className="text-on-surface-variant min-w-0">
+                          <span className="font-label text-label-md text-on-surface">Auto-Learning:</span>{' '}
+                          {correctionCount} koreksi · {glossaryTerms.length} istilah glosarium
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setActiveBottomTab('settings')}
+                          aria-label="Buka Pengaturan untuk mengelola memori AI"
+                          className="inline-flex items-center gap-0.5 shrink-0 text-primary font-label text-label-md hover:underline"
+                        >
+                          <span>Kelola</span>
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            chevron_right
+                          </span>
+                        </button>
+                      </li>
+                      <li className="flex flex-wrap items-center gap-gutter-xs">
+                        <span className="font-label text-label-md text-on-surface">Koneksi BYOK:</span>
+                        {customApiKeyCount > 0 ? (
+                          <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
+                            Gemini Key siap{customApiKeyCount > 1 ? ` (${customApiKeyCount})` : ''}
+                          </span>
+                        ) : (
+                          <span className="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm">
+                            Gemini Key belum diatur
+                          </span>
+                        )}
+                        {(groqApiKeyCount > 0 || deepgramApiKeyCount > 0) && (
+                          <span className="text-on-surface-variant">
+                            {[
+                              groqApiKeyCount > 0 && `Groq aktif (${groqApiKeyCount})`,
+                              deepgramApiKeyCount > 0 && `Deepgram aktif (${deepgramApiKeyCount})`,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        )}
+                      </li>
+                    </ul>
+                  </article>
                 </motion.section>
 
                 {/* Kartu 2: Evaluasi Video Peserta (Multi-Video Antrean Maks. 5) */}
