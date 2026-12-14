@@ -1244,6 +1244,7 @@ async function callDirectGemini(params: {
   responseMimeType?: string;
   responseJsonSchema?: unknown;
   temperature?: number;
+  timeoutMs?: number;
   compactRetry?: boolean;
   signal?: AbortSignal;
   onWaitProgress?: (elapsedSec: number) => void;
@@ -1254,6 +1255,7 @@ async function callDirectGemini(params: {
     contents,
     systemInstruction,
     compactRetry = false,
+    timeoutMs = 120_000,
     signal,
     onWaitProgress,
   } = params;
@@ -1311,7 +1313,7 @@ async function callDirectGemini(params: {
     };
 
     const request = async (body: string): Promise<string> => {
-      // Timeout per-request: fetch yang macet diabort setelah 120 dtk (bukan hang selamanya);
+      // Timeout per-request: fetch yang macet diabort setelah timeoutMs (default 120 dtk, Stage 6 240 dtk);
       // abort eksternal (tombol batal) tetap diteruskan apa adanya.
       const controller = new AbortController();
       const startedAt = Date.now();
@@ -1319,7 +1321,7 @@ async function callDirectGemini(params: {
       const timeoutTimer = window.setTimeout(() => {
         timedOut = true;
         controller.abort();
-      }, 120_000);
+      }, timeoutMs);
       const waitTimer = onWaitProgress
         ? window.setInterval(() => {
             onWaitProgress(Math.round((Date.now() - startedAt) / 1000));
@@ -1385,7 +1387,7 @@ async function callDirectGemini(params: {
         // bukan berhenti sebagai AbortError.
         if (timedOut && !signal?.aborted) {
           throw new AnalyzeHttpError(
-            'timeout: Respons Gemini tidak selesai dalam 120 dtk.',
+            `timeout: Respons Gemini tidak selesai dalam ${Math.round(timeoutMs / 1000)} dtk.`,
             408
           );
         }
@@ -1792,7 +1794,7 @@ async function generateDirectContent(params: {
   isolateVoice: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
-  stageCheckpoint?: { visualText?: string };
+  stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string };
   onStatus?: (status: string) => void;
   onProgress?: (pct: number) => void;
   onStageProgress?: StageProgressCallback;
@@ -1829,10 +1831,13 @@ async function generateDirectContent(params: {
     durationSeconds <= 180;
 
   // Telemetri MediaPipe lokal berjalan paralel dengan Stage 3-4/5 (maks 20 dtk; gagal -> '').
+  // Checkpoint: bila sudah tersimpan dari percobaan sebelumnya, jangan jalankan MediaPipe lagi.
   const visionTelemetryPromise =
-    sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0
-      ? extractVideoVisionTelemetry(sourceFile, durationSeconds, signal).catch(() => '')
-      : Promise.resolve('');
+    params.stageCheckpoint?.visionTelemetry !== undefined
+      ? Promise.resolve(params.stageCheckpoint.visionTelemetry)
+      : sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0
+        ? extractVideoVisionTelemetry(sourceFile, durationSeconds, signal).catch(() => '')
+        : Promise.resolve('');
 
   // Stage 3-4: satu panggilan visual/movement (HIGH); gunakan checkpoint bila sudah ada (fallback/rotasi Stage 5).
   let visualText = (params.stageCheckpoint?.visualText || '').trim();
@@ -1890,8 +1895,15 @@ async function generateDirectContent(params: {
   // Stage 5: audio-only 100% pada WAV murni (tanpa videoMetadata/frame); fallback ke video bila ekstraksi gagal.
   // Dilewati hanya untuk visual_inspection (deteksi Stage 1); roleplay/hybrid tetap menjalankan Stage 5.
   // Video >180 dtk: WAV diiris 150 dtk per chunk (overlap 5 dtk) agar transkrip tidak terpotong; gagal -> fileUri.
-  let audioText = '';
-  if (params.auditMode === 'visual_inspection') {
+  let audioText = (params.stageCheckpoint?.audioText || '').trim();
+  if (audioText) {
+    stage(
+      5,
+      'Transkripsi audio-only',
+      `Memakai transkrip audio tersimpan (${audioText.length} karakter), lanjut Stage 6...`
+    );
+    onProgress?.(72);
+  } else if (params.auditMode === 'visual_inspection') {
     stage(5, 'Transkripsi audio-only', 'Transkripsi audio dilewati untuk mode visual_inspection...');
     onProgress?.(72);
     audioText = '(Stage 5 dilewati untuk auditMode visual_inspection; tidak ada transkripsi audio.)';
@@ -2119,9 +2131,15 @@ async function generateDirectContent(params: {
       );
     }
   }
+  if (params.stageCheckpoint) {
+    params.stageCheckpoint.audioText = audioText;
+  }
 
   // Stage 6: cross-check teks — visual + audio vs skrip (system instruction + schema JSON).
   const visionTelemetry = (await visionTelemetryPromise).trim();
+  if (params.stageCheckpoint) {
+    params.stageCheckpoint.visionTelemetry = visionTelemetry;
+  }
   stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit checklist skrip terhadap observasi visual + audio...');
   onProgress?.(86);
   const systemText = isolateVoice
@@ -2152,13 +2170,16 @@ async function generateDirectContent(params: {
       systemInstruction: systemText,
       responseMimeType: 'application/json',
       responseJsonSchema: PASS2_RESPONSE_SCHEMA,
+      // Cap thinking Stage 6: HIGH pada gemini-4-hydrogen bisa >120 dtk sebelum JSON keluar.
+      thinkingLevel: compactRetry ? 'LOW' : 'MEDIUM',
+      timeoutMs: 240_000,
       temperature: 0.1,
       signal,
       onWaitProgress: (sec) =>
         stage(
           6,
           'Cross-check kesesuaian skrip',
-          `Mengaudit checklist skrip terhadap observasi visual + audio... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+          `Mengaudit checklist skrip terhadap observasi visual + audio... menunggu respons Gemini ${sec} dtk (timeout 240 dtk)...`
         ),
     })
   ).trim();
@@ -2402,7 +2423,7 @@ type EvaluateVideoDirectParams = {
 async function evaluateVideoDirectWithKey(
   params: EvaluateVideoDirectParams & {
     hasNextKey?: boolean;
-    stageCheckpoint?: { visualText?: string };
+    stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string };
   }
 ): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
@@ -2434,9 +2455,11 @@ async function evaluateVideoDirectWithKey(
   };
   // Stage aktif terakhir (3-6 dari generateDirectContent) agar status retry backoff
   // tetap ter-update via onStageProgress, bukan hanya teks status.
-  const activeStage: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string } = params.stageCheckpoint?.visualText
-    ? { n: 5, label: 'Transkripsi audio-only' }
-    : { n: 3, label: 'Observasi visual & gerakan' };
+  const activeStage: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string } = params.stageCheckpoint?.audioText
+    ? { n: 6, label: 'Cross-check kesesuaian skrip' }
+    : params.stageCheckpoint?.visualText
+      ? { n: 5, label: 'Transkripsi audio-only' }
+      : { n: 3, label: 'Observasi visual & gerakan' };
   const trackedOnStageProgress: StageProgressCallback = (n, label, detail) => {
     activeStage.n = n;
     activeStage.label = label;
@@ -2688,7 +2711,7 @@ async function evaluateVideoDirect(
   if (keys.length === 0) {
     throw new Error('Gemini API Key belum diatur. Isi di Settings > Konfigurasi API Key.');
   }
-  const stageCheckpoint: { visualText?: string } = {};
+  const stageCheckpoint: { visualText?: string; audioText?: string; visionTelemetry?: string } = {};
   for (let ki = 0; ki < keys.length; ki++) {
     try {
       return await evaluateVideoDirectWithKey({
