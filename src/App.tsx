@@ -3710,25 +3710,9 @@ export default function App() {
 
               <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 text-body-sm text-on-surface-variant">
                 <p>
-                  Buat API Key gratis di{' '}
-                  <a
-                    href="https://aistudio.google.com/apikeys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary font-medium underline"
-                  >
-                    aistudio.google.com/apikeys
-                  </a>{' '}
-                  (atau buka{' '}
-                  <a
-                    href="https://aistudio.google.com/"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-primary font-medium underline"
-                  >
-                    aistudio.google.com
-                  </a>{' '}
-                  → klik <strong>Get API key</strong> di menu kiri → <strong>Create API key</strong>).
+                  <strong className="text-on-surface">Tujuan pemasangan:</strong> Gemini{' '}
+                  <strong className="text-on-surface">wajib</strong> untuk analisis video, visual, &amp; audit
+                  skrip.
                 </p>
               </div>
 
@@ -3881,6 +3865,31 @@ export default function App() {
                   </div>
                 )}
               </form>
+              <details className="accordion-details rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
+                <summary className="cursor-pointer font-label text-label-sm text-on-surface select-none">
+                  Cara mendapatkan Gemini API Key gratis (3 langkah)
+                </summary>
+                <ol className="mt-2 list-decimal pl-5 flex flex-col gap-1">
+                  <li>
+                    Buka{' '}
+                    <a
+                      href="https://aistudio.google.com/apikeys"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary font-medium underline"
+                    >
+                      aistudio.google.com/apikeys
+                    </a>{' '}
+                    (login Google, gratis).
+                  </li>
+                  <li>
+                    Klik <strong>Get API key</strong> di menu kiri.
+                  </li>
+                  <li>
+                    Klik <strong>Create API key</strong>, salin kodenya, lalu tempel di kolom atas.
+                  </li>
+                </ol>
+              </details>
 
               <div className="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">
                 <form onSubmit={handleSaveSettingsGroqKey} className="flex flex-col gap-gutter-sm">
@@ -3890,12 +3899,14 @@ export default function App() {
                   >
                     Groq API Key (Whisper Gratis - Opsional, boleh banyak key)
                   </label>
-                  <p className="text-body-sm text-on-surface-variant">
-                    Saat diisi, Groq Whisper (<code>whisper-large-v3</code>) diprioritaskan di atas
-                    Deepgram untuk akurasi audio bahasa Indonesia (tersimpan hanya di perangkat ini /{' '}
-                    <code>localStorage</code>). Boleh dikosongkan untuk memakai fallback server,
-                    Deepgram, atau Gemini.
-                  </p>
+                  <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 text-body-sm text-on-surface-variant">
+                    <p>
+                      <strong className="text-on-surface">Tujuan pemasangan:</strong> Groq{' '}
+                      <strong className="text-on-surface">opsional</strong> untuk transkripsi dialog cepat
+                      gratis via Whisper (<code>whisper-large-v3</code>). Boleh dikosongkan untuk memakai
+                      fallback server, Deepgram, atau Gemini (tersimpan hanya di perangkat ini).
+                    </p>
+                  </div>
                   <div className="relative flex items-start">
                     <textarea
                       id="settings-groq-api-key"
@@ -3986,20 +3997,14 @@ export default function App() {
                   >
                     Deepgram API Key (Opsional — Akurasi Audio Ekstra, boleh banyak key)
                   </label>
-                  <p className="text-body-sm text-on-surface-variant">
-                    Boleh dikosongkan: transkripsi Stage 5 dan tombol &ldquo;Cek Audio&rdquo; otomatis
-                    memakai Gemini bila kunci kosong atau Deepgram gagal. Ambil kunci gratis dengan
-                    kredit starter $200 di{' '}
-                    <a
-                      href="https://console.deepgram.com"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary font-medium underline"
-                    >
-                      console.deepgram.com
-                    </a>{' '}
-                    — tersimpan hanya di perangkat ini (localStorage).
-                  </p>
+                  <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 text-body-sm text-on-surface-variant">
+                    <p>
+                      <strong className="text-on-surface">Tujuan pemasangan:</strong> Deepgram{' '}
+                      <strong className="text-on-surface">opsional</strong> untuk akurasi audio ekstra &amp;
+                      pemisahan pembicara (diarization). Boleh dikosongkan: transkripsi otomatis memakai
+                      Gemini bila kunci kosong atau Deepgram gagal (tersimpan hanya di perangkat ini).
+                    </p>
+                  </div>
                   <div className="relative flex items-start">
                     <textarea
                       id="settings-deepgram-api-key"
@@ -4046,6 +4051,31 @@ export default function App() {
                     {deepgramKeyFeedback}
                   </div>
                 )}
+                <details className="accordion-details rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
+                  <summary className="cursor-pointer font-label text-label-sm text-on-surface select-none">
+                    Cara mendapatkan Deepgram API Key gratis (3 langkah)
+                  </summary>
+                  <ol className="mt-2 list-decimal pl-5 flex flex-col gap-1">
+                    <li>
+                      Buka{' '}
+                      <a
+                        href="https://console.deepgram.com"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-primary font-medium underline"
+                      >
+                        console.deepgram.com
+                      </a>{' '}
+                      — daftar/login dengan Google (kredit starter $200).
+                    </li>
+                    <li>
+                      Buka menu <strong>API Keys</strong>.
+                    </li>
+                    <li>
+                      Klik <strong>Create a New API Key</strong>, salin kodenya, lalu tempel di kolom atas.
+                    </li>
+                  </ol>
+                </details>
               </div>
 
             </section>

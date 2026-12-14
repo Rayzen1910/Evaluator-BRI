@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.2';
+export const CURRENT_APP_VERSION = '2.0.3';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.2',
-    title: 'v2.0.2 (Terbaru) — Tinggi Kartu Input Independen',
+    version: '2.0.3',
+    title: 'v2.0.3 (Terbaru) — Panduan API Key Settings Terstandar',
     isLatest: true,
+    summary:
+      'Menstandarkan panduan API Key di Settings: setiap key (Gemini, Groq, Deepgram) kini memiliki kotak tujuan pemasangan dan panduan collapsible 3 langkah cara mendapatkan key gratis.',
+    highlights: [
+      'Gemini: kotak tujuan “wajib untuk analisis video, visual, & audit skrip” + <details> 3 langkah via aistudio.google.com/apikeys.',
+      'Deepgram: kotak tujuan opsional (akurasi audio ekstra & diarization) + <details> 3 langkah via console.deepgram.com; Groq mempertahankan panduan 3 langkah yang ada dengan kotak tujuan opsional Whisper.',
+    ],
+  },
+  {
+    version: '2.0.2',
+    title: 'v2.0.2 — Tinggi Kartu Input Independen',
+    isLatest: false,
     summary:
       'Melepas h-full dari Kartu 1 (Panduan Roleplay) dan Kartu 2 (Evaluasi Video) agar grid items-start mempertahankan tinggi natural masing-masing kartu, sehingga Mulai Evaluasi Video tidak bergeser saat Catatan Khusus Auditor dibuka.',
     highlights: [
