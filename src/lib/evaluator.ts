@@ -81,31 +81,44 @@ export function saveCustomStoredApiKey(key: string): void {
 /** Deepgram API Key opsional (Settings); kosong = Stage 5 & "Cek Audio" fallback ke Gemini. */
 export const DEEPGRAM_KEY_STORAGE_KEY = 'custom_deepgram_key';
 
+export function getCustomDeepgramKeys(): string[] {
+  return parseGeminiApiKeys(safeGetItem(DEEPGRAM_KEY_STORAGE_KEY));
+}
+
 export function getCustomDeepgramKey(): string {
-  return (safeGetItem(DEEPGRAM_KEY_STORAGE_KEY) || '').trim();
+  return getCustomDeepgramKeys()[0] || '';
 }
 
 export function saveCustomDeepgramKey(key: string): void {
-  const trimmed = key.trim();
-  if (trimmed) safeSetItem(DEEPGRAM_KEY_STORAGE_KEY, trimmed);
+  const normalized = parseGeminiApiKeys(key).join('\n');
+  if (normalized) safeSetItem(DEEPGRAM_KEY_STORAGE_KEY, normalized);
   else safeRemoveItem(DEEPGRAM_KEY_STORAGE_KEY);
 }
 
 /** Groq API Key opsional (Settings); kosong = fallback ke env server lalu Deepgram/Gemini. */
 export const GROQ_KEY_STORAGE_KEY = 'custom_groq_key';
 
+export function getCustomGroqKeys(): string[] {
+  return parseGeminiApiKeys(safeGetItem(GROQ_KEY_STORAGE_KEY));
+}
+
 export function getCustomGroqKey(): string {
-  return (safeGetItem(GROQ_KEY_STORAGE_KEY) || '').trim();
+  return getCustomGroqKeys()[0] || '';
 }
 
 export function saveCustomGroqKey(key: string): void {
-  const trimmed = key.trim();
-  if (trimmed) safeSetItem(GROQ_KEY_STORAGE_KEY, trimmed);
+  const normalized = parseGeminiApiKeys(key).join('\n');
+  if (normalized) safeSetItem(GROQ_KEY_STORAGE_KEY, normalized);
   else safeRemoveItem(GROQ_KEY_STORAGE_KEY);
 }
 
 export function maskApiKeysInText(text: string, extraSecrets: Iterable<string> = []): string {
-  return maskApiKeyValues(text, [...getCustomStoredApiKeys(), ...extraSecrets]);
+  return maskApiKeyValues(text, [
+    ...getCustomStoredApiKeys(),
+    ...getCustomDeepgramKeys(),
+    ...getCustomGroqKeys(),
+    ...extraSecrets,
+  ]);
 }
 
 const KEY_STATUS_STORAGE_KEY = 'gemini_key_statuses_v1';
@@ -1522,8 +1535,9 @@ async function transcribeWithDeepgram(params: {
   signal?: AbortSignal;
   onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
 }): Promise<string> {
-  const apiKey = getCustomDeepgramKey();
-  if (!apiKey) return '';
+  const apiKeys = getCustomDeepgramKeys();
+  if (apiKeys.length === 0) return '';
+  let keyIdx = 0;
   const { sourceFile, startSec, endSec, signal } = params;
   if (!(endSec > startSec)) return '';
   const ranges: { startSec: number; endSec: number }[] = [];
@@ -1552,13 +1566,21 @@ async function transcribeWithDeepgram(params: {
     params.onChunk?.(i + 1, ranges.length, range.startSec, range.endSec);
     const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const res = await fetch(`/api/deepgram/transcribe${qs ? `?${qs}` : ''}`, {
-      method: 'POST',
-      headers: { 'x-deepgram-key': apiKey, 'Content-Type': 'audio/wav' },
-      body: slice,
-      signal,
-    });
-    if (!res.ok) throw new Error(`Deepgram HTTP ${res.status}`);
+    let res: Response;
+    for (;;) {
+      res = await fetch(`/api/deepgram/transcribe${qs ? `?${qs}` : ''}`, {
+        method: 'POST',
+        headers: { 'x-deepgram-key': apiKeys[keyIdx], 'Content-Type': 'audio/wav' },
+        body: slice,
+        signal,
+      });
+      if (res.ok) break;
+      if ((res.status === 401 || res.status === 403 || res.status === 429) && keyIdx < apiKeys.length - 1) {
+        keyIdx++;
+        continue;
+      }
+      throw new Error(`Deepgram HTTP ${res.status}`);
+    }
     const data = (await res.json().catch(() => null)) as {
       utterances?: DeepgramUtterance[];
       fullText?: string;
@@ -1602,7 +1624,8 @@ async function transcribeWithGroqWhisper(params: {
 }): Promise<string> {
   const { sourceFile, startSec, endSec, signal } = params;
   if (!(endSec > startSec)) return '';
-  const apiKey = getCustomGroqKey();
+  const apiKeys = getCustomGroqKeys();
+  let keyIdx = 0;
   // Kata kunci skrip (maks 20) dikirim sebagai prompt domain agar istilah BRI tidak salah dengar.
   const scriptKeywords = extractScriptKeywords(params.guidesText || '', 20)
     .join(', ')
@@ -1632,16 +1655,25 @@ async function transcribeWithGroqWhisper(params: {
     processed += 1;
     params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    const headers: Record<string, string> = { 'Content-Type': 'audio/wav' };
-    if (apiKey) headers['x-groq-key'] = apiKey;
-    if (scriptKeywords) headers['x-groq-prompt'] = scriptKeywords;
-    const res = await fetch('/api/groq/transcribe', {
-      method: 'POST',
-      headers,
-      body: slice,
-      signal,
-    });
-    if (!res.ok) throw new Error(`Groq Whisper HTTP ${res.status}`);
+    let res: Response;
+    for (;;) {
+      const headers: Record<string, string> = { 'Content-Type': 'audio/wav' };
+      const apiKey = apiKeys[keyIdx];
+      if (apiKey) headers['x-groq-key'] = apiKey;
+      if (scriptKeywords) headers['x-groq-prompt'] = scriptKeywords;
+      res = await fetch('/api/groq/transcribe', {
+        method: 'POST',
+        headers,
+        body: slice,
+        signal,
+      });
+      if (res.ok) break;
+      if ((res.status === 401 || res.status === 403 || res.status === 429) && keyIdx < apiKeys.length - 1) {
+        keyIdx++;
+        continue;
+      }
+      throw new Error(`Groq Whisper HTTP ${res.status}`);
+    }
     const data = (await res.json().catch(() => null)) as {
       utterances?: DeepgramUtterance[];
       transcript?: string;
@@ -2394,7 +2426,7 @@ export async function recheckAudioSegment(
     }
   } catch (err) {
     if (err instanceof Error) {
-      err.message = maskApiKeysInText(err.message, [apiKey, getCustomDeepgramKey(), getCustomGroqKey()]);
+      err.message = maskApiKeysInText(err.message, [apiKey, ...getCustomDeepgramKeys(), ...getCustomGroqKeys()]);
     }
     throw err;
   } finally {

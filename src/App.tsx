@@ -20,8 +20,8 @@ import {
   formatIndonesianPeriod,
   formatModelRouteBadge,
   formatWeekId,
-  getCustomDeepgramKey,
-  getCustomGroqKey,
+  getCustomDeepgramKeys,
+  getCustomGroqKeys,
   getCustomStoredApiKey,
   getGeminiKeyStatuses,
   getMondayOfCurrentWeek,
@@ -225,11 +225,13 @@ export default function App() {
   const [settingsApiInput, setSettingsApiInput] = useState<string>(() => getCustomStoredApiKey());
   const [showSettingsApiKey, setShowSettingsApiKey] = useState(false);
   // Deepgram API Key opsional (localStorage custom_deepgram_key); kosong = fallback Gemini.
-  const [settingsDeepgramInput, setSettingsDeepgramInput] = useState<string>(() => getCustomDeepgramKey());
+  const [settingsDeepgramInput, setSettingsDeepgramInput] = useState<string>(() =>
+    getCustomDeepgramKeys().join('\n')
+  );
   const [showSettingsDeepgramKey, setShowSettingsDeepgramKey] = useState(false);
   const [deepgramKeyFeedback, setDeepgramKeyFeedback] = useState('');
   // Groq API Key opsional (localStorage custom_groq_key); kosong = fallback server/Deepgram/Gemini.
-  const [settingsGroqInput, setSettingsGroqInput] = useState<string>(() => getCustomGroqKey());
+  const [settingsGroqInput, setSettingsGroqInput] = useState<string>(() => getCustomGroqKeys().join('\n'));
   const [showSettingsGroqKey, setShowSettingsGroqKey] = useState(false);
   const [groqKeyFeedback, setGroqKeyFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
@@ -578,12 +580,13 @@ export default function App() {
 
   const handleSaveSettingsDeepgramKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = settingsDeepgramInput.trim();
-    saveCustomDeepgramKey(trimmed);
-    setSettingsDeepgramInput(trimmed);
+    const normalized = parseGeminiApiKeys(settingsDeepgramInput).join('\n');
+    saveCustomDeepgramKey(normalized);
+    setSettingsDeepgramInput(normalized);
+    const count = parseGeminiApiKeys(normalized).length;
     setDeepgramKeyFeedback(
-      trimmed
-        ? 'Deepgram API Key berhasil disimpan di perangkat ini. Stage 5 & "Cek Audio" akan memakai Deepgram Nova-3.'
+      count > 0
+        ? `Deepgram API Key berhasil disimpan di perangkat ini (${count} key). Stage 5 & "Cek Audio" akan memakai Deepgram Nova-3; bila key ditolak/kuota habis (401/403/429) otomatis beralih ke key berikutnya.`
         : 'Deepgram API Key dikosongkan. Transkripsi audio memakai Gemini seperti sebelumnya.'
     );
     setTimeout(() => setDeepgramKeyFeedback(''), 3500);
@@ -591,21 +594,23 @@ export default function App() {
 
   const handleSaveSettingsGroqKey = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = settingsGroqInput.trim();
-    if (trimmed && !trimmed.startsWith('gsk_')) {
+    const keys = parseGeminiApiKeys(settingsGroqInput);
+    if (keys.some((k) => !k.startsWith('gsk_'))) {
       setGroqKeyFeedback({
         type: 'error',
-        text: 'Format Groq API Key tidak valid. Kunci harus diawali dengan "gsk_".',
+        text: 'Format Groq API Key tidak valid. Setiap kunci harus diawali dengan "gsk_".',
       });
       return;
     }
-    saveCustomGroqKey(trimmed);
-    setSettingsGroqInput(trimmed);
+    const normalized = keys.join('\n');
+    saveCustomGroqKey(normalized);
+    setSettingsGroqInput(normalized);
     setGroqKeyFeedback({
       type: 'success',
-      text: trimmed
-        ? 'Groq API Key berhasil disimpan di perangkat ini. Stage 5 & "Cek Audio" memprioritaskan Groq Whisper.'
-        : 'Groq API Key dikosongkan. Transkripsi memakai fallback server, Deepgram, atau Gemini.',
+      text:
+        keys.length > 0
+          ? `Groq API Key berhasil disimpan di perangkat ini (${keys.length} key). Stage 5 & "Cek Audio" memprioritaskan Groq Whisper; bila key ditolak/kuota habis (401/403/429) otomatis beralih ke key berikutnya.`
+          : 'Groq API Key dikosongkan. Transkripsi memakai fallback server, Deepgram, atau Gemini.',
     });
     setTimeout(() => setGroqKeyFeedback(null), 3500);
   };
@@ -3423,7 +3428,7 @@ export default function App() {
                     htmlFor="settings-groq-api-key"
                     className="font-label text-label-md text-on-surface"
                   >
-                    Groq API Key (Whisper Gratis - Opsional)
+                    Groq API Key (Whisper Gratis - Opsional, boleh banyak key)
                   </label>
                   <p className="text-body-sm text-on-surface-variant">
                     Saat diisi, Groq Whisper (<code>whisper-large-v3</code>) diprioritaskan di atas
@@ -3431,27 +3436,35 @@ export default function App() {
                     <code>localStorage</code>). Boleh dikosongkan untuk memakai fallback server,
                     Deepgram, atau Gemini.
                   </p>
-                  <div className="relative flex items-center">
-                    <input
+                  <div className="relative flex items-start">
+                    <textarea
                       id="settings-groq-api-key"
-                      type={showSettingsGroqKey ? 'text' : 'password'}
+                      rows={3}
                       value={settingsGroqInput}
                       onChange={(e) => setSettingsGroqInput(e.target.value)}
-                      placeholder="Tempel Groq API Key (gsk_...)..."
+                      placeholder={'Tempel Groq API Key (gsk_...), satu per baris (atau pisahkan dengan koma)...'}
                       autoComplete="off"
-                      className="w-full min-h-[42px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                      spellCheck={false}
+                      style={{ WebkitTextSecurity: showSettingsGroqKey ? 'none' : 'disc' } as React.CSSProperties}
+                      className="w-full min-h-[42px] pl-3 pr-11 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
                     />
                     <button
                       type="button"
                       onClick={() => setShowSettingsGroqKey(!showSettingsGroqKey)}
                       aria-label={showSettingsGroqKey ? 'Sembunyikan Groq API Key' : 'Tampilkan Groq API Key'}
-                      className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                      className="absolute right-2 top-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
                     >
                       <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                         {showSettingsGroqKey ? 'visibility_off' : 'visibility'}
                       </span>
                     </button>
                   </div>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Boleh beberapa key — satu per baris atau pisahkan dengan koma; otomatis rotasi ke key
+                    berikutnya bila key sebelumnya ditolak/kuota habis (401/403/429).
+                    {parseGeminiApiKeys(settingsGroqInput).length > 1 &&
+                      ` Terdeteksi ${parseGeminiApiKeys(settingsGroqInput).length} key — urutan dari atas dipakai lebih dulu.`}
+                  </p>
                   <div>
                     <button
                       type="submit"
@@ -3511,7 +3524,7 @@ export default function App() {
                     htmlFor="settings-deepgram-api-key"
                     className="font-label text-label-md text-on-surface"
                   >
-                    Deepgram API Key (Opsional — Akurasi Audio Ekstra)
+                    Deepgram API Key (Opsional — Akurasi Audio Ekstra, boleh banyak key)
                   </label>
                   <p className="text-body-sm text-on-surface-variant">
                     Boleh dikosongkan: transkripsi Stage 5 dan tombol &ldquo;Cek Audio&rdquo; otomatis
@@ -3527,27 +3540,35 @@ export default function App() {
                     </a>{' '}
                     — tersimpan hanya di perangkat ini (localStorage).
                   </p>
-                  <div className="relative flex items-center">
-                    <input
+                  <div className="relative flex items-start">
+                    <textarea
                       id="settings-deepgram-api-key"
-                      type={showSettingsDeepgramKey ? 'text' : 'password'}
+                      rows={3}
                       value={settingsDeepgramInput}
                       onChange={(e) => setSettingsDeepgramInput(e.target.value)}
-                      placeholder="Tempel Deepgram API Key (opsional)..."
+                      placeholder={'Tempel Deepgram API Key (opsional), satu per baris (atau pisahkan dengan koma)...'}
                       autoComplete="off"
-                      className="w-full min-h-[42px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                      spellCheck={false}
+                      style={{ WebkitTextSecurity: showSettingsDeepgramKey ? 'none' : 'disc' } as React.CSSProperties}
+                      className="w-full min-h-[42px] pl-3 pr-11 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
                     />
                     <button
                       type="button"
                       onClick={() => setShowSettingsDeepgramKey(!showSettingsDeepgramKey)}
                       aria-label={showSettingsDeepgramKey ? 'Sembunyikan Deepgram API Key' : 'Tampilkan Deepgram API Key'}
-                      className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                      className="absolute right-2 top-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
                     >
                       <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                         {showSettingsDeepgramKey ? 'visibility_off' : 'visibility'}
                       </span>
                     </button>
                   </div>
+                  <p className="text-body-sm text-on-surface-variant">
+                    Boleh beberapa key — satu per baris atau pisahkan dengan koma; otomatis rotasi ke key
+                    berikutnya bila key sebelumnya ditolak/kuota habis (401/403/429).
+                    {parseGeminiApiKeys(settingsDeepgramInput).length > 1 &&
+                      ` Terdeteksi ${parseGeminiApiKeys(settingsDeepgramInput).length} key — urutan dari atas dipakai lebih dulu.`}
+                  </p>
                   <div>
                     <button
                       type="submit"
