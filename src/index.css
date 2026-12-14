@@ -212,3 +212,107 @@ button:disabled {
 .animate-bri-orbit {
   animation: briOrbit 3s linear infinite;
 }
+
+/* Utilitas accordion: state tetap berlaku walau reduced-motion aktif. */
+.accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.accordion-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.accordion-panel > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+[aria-expanded="true"] .accordion-chevron {
+  rotate: 180deg;
+}
+
+/* Chevron berputar untuk <details> berkelas .accordion-details. */
+details.accordion-details > summary {
+  list-style: none;
+}
+
+details.accordion-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.accordion-details > summary::before {
+  content: "";
+  display: inline-block;
+  inline-size: 0.85em;
+  block-size: 0.85em;
+  vertical-align: -0.1em;
+  margin-inline-end: 0.45ch;
+  background-color: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat center / contain;
+  rotate: -90deg;
+}
+
+details.accordion-details[open] > summary::before {
+  rotate: 0deg;
+}
+
+/* Mikro-interaksi ringan (transform/rotate/opacity saja) — dimatikan saat reduced-motion. */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  summary {
+    transition:
+      transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 140ms ease,
+      background-color 150ms ease;
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active,
+  summary:active {
+    transform: scale(0.97);
+  }
+
+  /* Hover hanya di perangkat berpenunjuk agar tidak "nyangkut" di layar sentuh. */
+  @media (hover: hover) {
+    button:not(:disabled):hover,
+    [role="button"]:not([aria-disabled="true"]):hover,
+    summary:hover {
+      opacity: 0.92;
+    }
+  }
+
+  /* Accordion mulus: 0fr -> 1fr + fade; anak langsung wajib overflow hidden. */
+  .accordion-panel {
+    transition:
+      grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .accordion-chevron,
+  details.accordion-details > summary::before {
+    transition: rotate 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* <details> native: tinggi + fade konten (progressive enhancement). */
+  details::details-content {
+    interpolate-size: allow-keywords;
+    block-size: 0;
+    overflow: clip;
+    opacity: 0;
+    contain: layout;
+    transition:
+      block-size 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      content-visibility 200ms cubic-bezier(0.22, 1, 0.36, 1) allow-discrete;
+  }
+
+  details[open]::details-content {
+    block-size: auto;
+    opacity: 1;
+  }
+}

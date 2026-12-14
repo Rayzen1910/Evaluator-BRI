@@ -1607,7 +1607,7 @@ export default function App() {
                 )}
               </p>
               {row.revised && row.previousText && (
-                <details className="mt-0.5 text-on-surface-variant">
+                <details className="accordion-details mt-0.5 text-on-surface-variant">
                   <summary className="cursor-pointer font-label text-[11px] line-clamp-1 break-words">
                     Sebelumnya: {row.previousText}
                   </summary>
@@ -2325,6 +2325,7 @@ export default function App() {
                     <button
                       type="button"
                       aria-expanded={auditorNotesOpen}
+                      aria-controls="auditor-notes-panel"
                       onClick={() => setAuditorNotesOpen(!auditorNotesOpen)}
                       className="w-full min-h-[44px] px-gutter-md py-gutter-sm bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 text-left"
                     >
@@ -2334,11 +2335,17 @@ export default function App() {
                         </span>
                         <span>Catatan Khusus Auditor</span>
                       </span>
-                      <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">
-                        {auditorNotesOpen ? 'expand_less' : 'expand_more'}
+                      <span className="material-symbols-outlined accordion-chevron text-[20px] text-on-surface-variant" aria-hidden="true">
+                        expand_more
                       </span>
                     </button>
-                    {auditorNotesOpen && (
+                    <div
+                      id="auditor-notes-panel"
+                      className="accordion-panel"
+                      data-open={auditorNotesOpen}
+                      inert={!auditorNotesOpen}
+                    >
+                      <div>
                       <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-gutter-sm">
                         <label htmlFor="auditor-notes-input" className="text-body-sm text-on-surface-variant">
                           Aturan penilaian wajib tambahan untuk evaluasi berikutnya. Tersimpan otomatis di perangkat
@@ -2357,7 +2364,8 @@ export default function App() {
                           className="w-full px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
                         />
                       </div>
-                    )}
+                      </div>
+                    </div>
                   </div>
                 </motion.section>
 
@@ -2517,6 +2525,7 @@ export default function App() {
                           type="button"
                           onClick={() => setExtGuideOpen((prev) => !prev)}
                           aria-expanded={extGuideOpen}
+                          aria-controls="ext-guide-panel"
                           className="min-h-[36px] px-2.5 rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-label-md hover:bg-surface-container"
                         >
                           {extGuideOpen ? 'Tutup Cara' : 'Cara Pasang'}
@@ -2548,14 +2557,21 @@ export default function App() {
                       </div>
                     )}
 
-                    {extGuideOpen && (
+                    <div
+                      id="ext-guide-panel"
+                      className="accordion-panel"
+                      data-open={extGuideOpen}
+                      inert={!extGuideOpen}
+                    >
+                      <div>
                       <ol className="mt-1 pt-2 border-t border-primary/15 text-body-sm text-on-surface-variant list-decimal pl-5 flex flex-col gap-1">
                         <li>Unduh lalu ekstrak file <code>evaluator-bri-extension.zip</code> ke satu folder.</li>
                         <li>Buka <code>chrome://extensions</code> di Chrome dan aktifkan <strong>Developer mode</strong> (pojok kanan atas).</li>
                         <li>Klik <strong>Load unpacked</strong> lalu pilih folder hasil ekstrak tadi (pin ikon ekstensi di toolbar).</li>
                         <li>Cukup buka halaman ini sekali setelah unggah skrip — panduan &amp; API Key otomatis tersinkron ke ekstensi.</li>
                       </ol>
-                    )}
+                      </div>
+                    </div>
                   </div>
 
                   {/* Indikator Sedang Merekam Tab */}
@@ -3553,7 +3569,7 @@ export default function App() {
                               </section>
 
                               {displayedRecord.rawMarkdown && (
-                                <details className="border border-outline-variant rounded p-gutter-md bg-surface-container-low">
+                                <details className="accordion-details border border-outline-variant rounded p-gutter-md bg-surface-container-low">
                                   <summary className="cursor-pointer font-label text-label-md text-on-surface-variant">
                                     Lihat Markdown Laporan Utuh (Raw)
                                   </summary>
@@ -3880,7 +3896,7 @@ export default function App() {
                     {groqKeyFeedback.text}
                   </div>
                 )}
-                <details className="rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
+                <details className="accordion-details rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
                   <summary className="cursor-pointer font-label text-label-sm text-on-surface select-none">
                     Cara mendapatkan Groq API Key gratis (3 langkah)
                   </summary>
@@ -4125,6 +4141,7 @@ export default function App() {
                 <button
                   type="button"
                   aria-expanded={shortGuideOpen}
+                  aria-controls="short-guide-panel"
                   onClick={() => setShortGuideOpen(!shortGuideOpen)}
                   className="w-full min-h-[44px] px-gutter-md py-gutter-sm bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 text-left"
                 >
@@ -4134,12 +4151,18 @@ export default function App() {
                     </span>
                     <span>Panduan Singkat Penggunaan (4 Langkah)</span>
                   </span>
-                  <span className="material-symbols-outlined text-[20px] text-on-surface-variant" aria-hidden="true">
-                    {shortGuideOpen ? 'expand_less' : 'expand_more'}
+                  <span className="material-symbols-outlined accordion-chevron text-[20px] text-on-surface-variant" aria-hidden="true">
+                    expand_more
                   </span>
                 </button>
 
-                {shortGuideOpen && (
+                <div
+                  id="short-guide-panel"
+                  className="accordion-panel"
+                  data-open={shortGuideOpen}
+                  inert={!shortGuideOpen}
+                >
+                  <div>
                   <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-2 text-body-sm text-on-surface-variant">
                     <p>
                       <strong className="text-on-surface">1. Masukkan API Key Pribadi:</strong> Ambil API Key gratis dari{' '}
@@ -4179,7 +4202,8 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                )}
+                  </div>
+                </div>
               </div>
 
               {cacheClearedMsg && (

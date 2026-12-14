@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.0';
+export const CURRENT_APP_VERSION = '2.0.1';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.0',
-    title: 'v2.0.0 (Terbaru) — Keamanan BYOK, Telemetri MediaPipe & Koreksi Auditor',
+    version: '2.0.1',
+    title: 'v2.0.1 (Terbaru) — Animasi Mikro Tombol & Accordion Hemat GPU',
     isLatest: true,
+    summary:
+      'Menambahkan feedback tekan/hover ringan berbasis transform pada tombol, panel accordion mulus (0fr → 1fr) untuk Catatan Khusus Auditor, Panduan Singkat, dan panduan ekstensi, serta transisi buka/tutup <details> dengan chevron berputar — semuanya nonaktif otomatis saat prefers-reduced-motion.',
+    highlights: [
+      'Tombol & summary kini punya feedback tekan scale(0.97) 140ms dan hover halus khusus perangkat berpenunjuk, memakai transform/opacity agar tetap ringan di perangkat kelas bawah.',
+      'Accordion Catatan Khusus Auditor, Panduan Singkat, dan Cara Pasang Ekstensi memakai utilitas .accordion-panel (grid 0fr → 1fr + fade) dengan state, handler, dan aria tetap utuh.',
+      '<details> transkrip/raw markdown/panduan Groq kini buka-tutup mulus dengan chevron berputar, dan semua animasi dimatikan saat prefers-reduced-motion.',
+    ],
+  },
+  {
+    version: '2.0.0',
+    title: 'v2.0.0 — Keamanan BYOK, Telemetri MediaPipe & Koreksi Auditor',
+    isLatest: false,
     summary:
       'Rilis besar dua jalur: keamanan BYOK 100% (validasi ketat header API, proteksi PUSH_ADMIN_TOKEN, dan CSP ketat di Vercel), pipeline evaluasi yang lebih akurat (telemetri visual lokal MediaPipe, glosarium skrip dinamis Groq Whisper, Scenario Lock Pass 2, auto-retry upload, checkpoint Stage 5–6 dengan timeout 240 detik), serta fitur Koreksi Auditor & Auto-Learning yang menyimpan memori koreksi few-shot dan glosarium permanen di IndexedDB — dilengkapi animasi UI motion.',
     highlights: [
