@@ -1,10 +1,32 @@
 import type { ServerResponse } from "http";
+import { timingSafeEqual } from "crypto";
 import { hasOneSignalServerConfig, sendOneSignalNotification } from "../../src/lib/pushService";
 import { NodeReq, readNodeJsonBody, sendNodeJson } from "../../src/lib/vercelPushHelper";
+
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a);
+  const bb = Buffer.from(b);
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+function authorize(req: NodeReq): number {
+  const raw = (req.headers as Record<string, string | string[] | undefined>).authorization;
+  const header = Array.isArray(raw) ? raw[0] : raw;
+  const match = typeof header === "string" ? header.match(/^Bearer\s+(\S+)$/) : null;
+  if (!match) return 401;
+  const expected = process.env.PUSH_ADMIN_TOKEN;
+  if (!expected || !safeEqual(match[1], expected)) return 403;
+  return 0;
+}
 
 export default async function handler(req: NodeReq, res: ServerResponse): Promise<void> {
   if (req.method !== "POST") {
     sendNodeJson(res, 405, { error: "Method not allowed" });
+    return;
+  }
+  const authStatus = authorize(req);
+  if (authStatus !== 0) {
+    sendNodeJson(res, authStatus, { ok: false, error: authStatus === 401 ? "Unauthorized" : "Forbidden" });
     return;
   }
   if (!hasOneSignalServerConfig()) {

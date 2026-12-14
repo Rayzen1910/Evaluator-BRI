@@ -56,19 +56,12 @@ function maskServerError(raw: unknown, fallback: string, apiKey?: string): strin
   return masked || fallback;
 }
 
-function getEnvApiKey(): string | undefined {
-  const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
-  return proc?.env?.GEMINI_API_KEY?.trim() || undefined;
-}
-
 function resolveRequestApiKey(req: Request): string | undefined {
-  const custom = req.headers.get("x-gemini-api-key")?.trim();
-  if (custom) return custom;
-  return getEnvApiKey();
+  return req.headers.get("x-gemini-api-key")?.trim() || undefined;
 }
 
 function getGeminiClient(apiKeyOverride?: string): GoogleGenAI {
-  const apiKey = apiKeyOverride?.trim() || getEnvApiKey();
+  const apiKey = apiKeyOverride?.trim();
   if (!apiKey) {
     throw new Error(
       "API Key Gemini belum diisi. Masukkan API Key Anda di halaman awal atau menu Settings > Konfigurasi API Key."
@@ -354,13 +347,14 @@ export async function handleUploadInit(req: Request): Promise<Response> {
       "X-Goog-Upload-Command": "start",
       "X-Goog-Upload-Header-Content-Length": String(Math.round(totalSize)),
       "X-Goog-Upload-Header-Content-Type": mimeType,
+      "x-goog-api-key": apiKey,
     };
     if (clientOrigin) {
       initHeaders.Origin = clientOrigin;
     }
 
     const startRes = await fetch(
-      `https://generativelanguage.googleapis.com/upload/v1beta/files?key=${encodeURIComponent(apiKey)}`,
+      "https://generativelanguage.googleapis.com/upload/v1beta/files",
       {
         method: "POST",
         headers: initHeaders,
@@ -514,6 +508,9 @@ export async function handleFileStatus(req: Request): Promise<Response> {
   }
 
   const apiKey = resolveRequestApiKey(req);
+  if (!apiKey) {
+    return jsonResponse({ error: "API Key Gemini belum diisi." }, 401);
+  }
   try {
     const ai = getGeminiClient(apiKey);
     const file = await ai.files.get({ name });
@@ -546,8 +543,13 @@ export async function handleFileDelete(req: Request): Promise<Response> {
     return jsonResponse({ ok: false }, 400);
   }
 
+  const apiKey = resolveRequestApiKey(req);
+  if (!apiKey) {
+    return jsonResponse({ ok: false, error: "API Key Gemini belum diisi." }, 401);
+  }
+
   try {
-    const ai = getGeminiClient(resolveRequestApiKey(req));
+    const ai = getGeminiClient(apiKey);
     await ai.files.delete({ name });
   } catch {
     // Ignore cleanup errors
