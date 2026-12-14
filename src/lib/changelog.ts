@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.3';
+export const CURRENT_APP_VERSION = '2.0.4';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,49 +11,65 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.3',
-    title: 'v2.0.3 (Terbaru) — Panduan API Key Settings Terstandar',
+    version: '2.0.4',
+    title: 'v2.0.4 (Terbaru) — Panduan Ditulis Ulang Jadi Lebih Mudah Dimengerti',
     isLatest: true,
     summary:
-      'Menstandarkan panduan API Key di Settings: setiap key (Gemini, Groq, Deepgram) kini memiliki kotak tujuan pemasangan dan panduan collapsible 3 langkah cara mendapatkan key gratis.',
+      'Semua panduan ditulis ulang memakai bahasa sehari-hari yang hangat dan mudah, supaya Bapak/Ibu dan orang tua bisa mengikuti setiap langkah tanpa bingung — mulai dari cara memasang kunci Google, mengunggah video, merekam suara, sampai memasang alat bantu kecil di laptop.',
     highlights: [
-      'Gemini: kotak tujuan “wajib untuk analisis video, visual, & audit skrip” + <details> 3 langkah via aistudio.google.com/apikeys.',
-      'Deepgram: kotak tujuan opsional (akurasi audio ekstra & diarization) + <details> 3 langkah via console.deepgram.com; Groq mempertahankan panduan 3 langkah yang ada dengan kotak tujuan opsional Whisper.',
+      'Panduan pemakaian, tips mengunggah dan merekam video, serta cara memasang alat bantu Chrome kini memakai langkah nomor 1, 2, 3 yang jelas dan berurutan.',
+      'Nama tombol di website tetap ditulis persis seperti aslinya, misalnya Get API key dan Create API key, supaya Bapak/Ibu mudah menemukannya. Penjelasan kata-kata teknis yang membingungkan sudah diganti dengan penjelasan manfaatnya dalam bahasa biasa.',
+      'Penjelasan kunci Google, Groq, dan Deepgram kini menerangkan gunanya dengan sederhana: untuk menilai video, mengubah suara menjadi tulisan, dan membedakan suara petugas dan nasabah.',
+      'Bagian ingatan belajar juga diperjelas: aplikasi mengingat perbaikan dari auditor dan kata-kata khusus BRI, tersimpan hanya di perangkat ini, dan bisa dihapus kapan saja.',
+      'Tampilan, tombol, dan cara kerja aplikasi tidak berubah sama sekali — hanya bahasanya yang dibuat lebih ramah dan mudah diikuti.',
+    ],
+  },
+  {
+    version: '2.0.3',
+    title: 'v2.0.3 — Panduan Kunci di Pengaturan Lebih Rapi',
+    isLatest: false,
+    summary:
+      'Di menu Pengaturan, setiap kunci (Google/Gemini, Groq, dan Deepgram) kini punya kotak penjelasan singkat dan panduan 3 langkah yang bisa dibuka-tutup, jadi cara mendapatkannya secara gratis lebih mudah ditemukan.',
+    highlights: [
+      'Kunci Google diberi tanda yang jelas bahwa kunci ini wajib untuk menilai video dan memeriksa isi skrip.',
+      'Kunci Groq dan Deepgram diberi tanda opsional: boleh diisi agar suara lebih cepat dan akurat, boleh dikosongkan bila belum memilikinya.',
     ],
   },
   {
     version: '2.0.2',
-    title: 'v2.0.2 — Tinggi Kartu Input Independen',
+    title: 'v2.0.2 — Kotak Isian Tetap di Tempatnya',
     isLatest: false,
     summary:
-      'Melepas h-full dari Kartu 1 (Panduan Roleplay) dan Kartu 2 (Evaluasi Video) agar grid items-start mempertahankan tinggi natural masing-masing kartu, sehingga Mulai Evaluasi Video tidak bergeser saat Catatan Khusus Auditor dibuka.',
+      'Dua kotak utama di halaman awal kini tingginya mengikuti isinya masing-masing. Saat catatan khusus auditor dibuka, kotak video di sebelahnya tidak lagi ikut memanjang atau bergeser.',
     highlights: [
-      'Kartu 1 & Kartu 2 tidak lagi dipaksa setinggi baris grid; ekspansi accordion kiri tidak lagi meregangkan kartu kanan.',
-      'Semua kelas, mt-auto, animasi, dan logika lain tetap utuh.',
+      'Membuka catatan khusus auditor tidak lagi menggeser tombol Mulai Evaluasi Video.',
+      'Semua tombol dan cara pakai aplikasi tetap sama seperti sebelumnya.',
     ],
   },
   {
     version: '2.0.1',
-    title: 'v2.0.1 — Animasi Mikro Tombol & Accordion Hemat GPU',
+    title: 'v2.0.1 — Tombol dan Kotak Panduan Terasa Lebih Halus',
     isLatest: false,
     summary:
-      'Menambahkan feedback tekan/hover ringan berbasis transform pada tombol, panel accordion mulus (0fr → 1fr) untuk Catatan Khusus Auditor, Panduan Singkat, dan panduan ekstensi, serta transisi buka/tutup <details> dengan chevron berputar — semuanya nonaktif otomatis saat prefers-reduced-motion.',
+      'Tombol kini terasa ditekan sebentar saat diklik, dan kotak panduan membuka serta menutup dengan lembut. Gerakan ini otomatis berhenti bagi Bapak/Ibu yang menyetel perangkatnya untuk mengurangi gerakan.',
     highlights: [
-      'Tombol & summary kini punya feedback tekan scale(0.97) 140ms dan hover halus khusus perangkat berpenunjuk, memakai transform/opacity agar tetap ringan di perangkat kelas bawah.',
-      'Accordion Catatan Khusus Auditor, Panduan Singkat, dan Cara Pasang Ekstensi memakai utilitas .accordion-panel (grid 0fr → 1fr + fade) dengan state, handler, dan aria tetap utuh.',
-      '<details> transkrip/raw markdown/panduan Groq kini buka-tutup mulus dengan chevron berputar, dan semua animasi dimatikan saat prefers-reduced-motion.',
+      'Tombol memberi rasa ditekan yang ringan saat diklik, tetap nyaman dipakai di HP dan laptop lama.',
+      'Kotak catatan khusus auditor, panduan singkat, dan cara memasang alat bantu Chrome kini membuka dengan halus.',
+      'Panduan yang bisa dibuka-tutup juga bergerak lembut, dan semua gerakan berhenti bila perangkat disetel untuk mengurangi gerakan.',
     ],
   },
   {
     version: '2.0.0',
-    title: 'v2.0.0 — Keamanan BYOK, Telemetri MediaPipe & Koreksi Auditor',
+    title: 'v2.0.0 — Lebih Aman, Lebih Teliti, dan Bisa Belajar dari Koreksi Auditor',
     isLatest: false,
     summary:
-      'Rilis besar dua jalur: keamanan BYOK 100% (validasi ketat header API, proteksi PUSH_ADMIN_TOKEN, dan CSP ketat di Vercel), pipeline evaluasi yang lebih akurat (telemetri visual lokal MediaPipe, glosarium skrip dinamis Groq Whisper, Scenario Lock Pass 2, auto-retry upload, checkpoint Stage 5–6 dengan timeout 240 detik), serta fitur Koreksi Auditor & Auto-Learning yang menyimpan memori koreksi few-shot dan glosarium permanen di IndexedDB — dilengkapi animasi UI motion.',
+      'Aplikasi kini menjaga kunci pribadi Bapak/Ibu di perangkat masing-masing dengan lebih aman. Penilaiannya juga semakin teliti: aplikasi memperhatikan gerak dan gambar langsung di perangkat, membantu mengubah suara menjadi tulisan dengan kata-kata khas BRI yang tepat, memeriksa skrip dalam dua kali pemeriksaan, dan melanjutkan pemeriksaan dari bagian yang sudah selesai bila ada gangguan — tanpa perlu mengulang dari awal.',
     highlights: [
-      'Keamanan BYOK 100%: header API divalidasi ketat, PUSH_ADMIN_TOKEN terlindungi, dan CSP ketat diterapkan di Vercel.',
-      'Telemetri visual lokal MediaPipe, glosarium skrip dinamis Groq Whisper, Scenario Lock Pass 2, auto-retry upload, serta checkpoint Stage 5–6 dengan timeout 240 dtk.',
-      'Koreksi Auditor & Auto-Learning: memori koreksi few-shot dan glosarium permanen tersimpan di IndexedDB, plus animasi UI motion.',
+      'Kunci pribadi hanya dipakai di perangkat pemiliknya dan tidak dibagikan ke pengguna lain.',
+      'Pemeriksaan gambar dan suara lebih teliti, termasuk mengenali istilah BRI agar tidak salah dengar dan membedakan suara petugas dan nasabah.',
+      'Bila unggahan atau pemeriksaan terganggu karena kuota penuh, aplikasi mencoba lagi dan melanjutkan dari bagian terakhir yang sudah selesai.',
+      'Koreksi dari auditor kini diingat aplikasi untuk pemeriksaan berikutnya, lengkap dengan kata-kata khusus BRI yang tersimpan aman di perangkat ini.',
+      'Tampilan kini punya gerakan buka-tutup yang lembut dan nyaman dilihat.',
     ],
   },
   {

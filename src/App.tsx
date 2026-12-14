@@ -575,7 +575,7 @@ export default function App() {
     if (keys.length === 0) return;
     if (keys.some((k) => !isValidGeminiApiKey(k))) {
       setInlineApiKeyError(
-        'Format API Key tidak valid. Gunakan key berawalan AQ. atau AIza dari Google AI Studio.'
+        'Kuncinya belum benar. Salin ulang kunci dari Google — kunci yang benar diawali AQ. atau AIza — lalu tempelkan lagi di sini.'
       );
       return;
     }
@@ -596,8 +596,8 @@ export default function App() {
     const count = parseGeminiApiKeys(normalized).length;
     setApiKeyFeedback(
       count > 0
-        ? `Berhasil disimpan: ${count} API Key di perangkat ini. Bila Key #1 habis kuota (429) atau ditolak (401/403), evaluasi otomatis beralih ke key berikutnya.`
-        : 'API Key mandiri dikosongkan.'
+        ? `Berhasil disimpan di perangkat ini (${count} kunci). Jika kunci pertama kuotanya habis, aplikasi otomatis pindah ke kunci berikutnya.`
+        : 'Kunci pribadi dikosongkan.'
     );
     setTimeout(() => setApiKeyFeedback(''), 3500);
   };
@@ -607,7 +607,7 @@ export default function App() {
     const keys = parseGeminiApiKeys(settingsApiInput);
     if (keys.some((k) => !isValidGeminiApiKey(k))) {
       setApiKeyFeedback(
-        'Error: Format API Key tidak valid. Gunakan key berawalan AQ. atau AIza dari Google AI Studio.'
+        'Error: Kuncinya belum benar. Kunci Google yang benar diawali AQ. atau AIza. Silakan salin ulang dari website Google AI Studio.'
       );
       setTimeout(() => setApiKeyFeedback(''), 4000);
       return;
@@ -629,8 +629,8 @@ export default function App() {
     const count = parseGeminiApiKeys(normalized).length;
     setDeepgramKeyFeedback(
       count > 0
-        ? `Deepgram API Key berhasil disimpan di perangkat ini (${count} key). Stage 5 & "Cek Audio" akan memakai Deepgram Nova-3; bila key ditolak/kuota habis (401/403/429) otomatis beralih ke key berikutnya.`
-        : 'Deepgram API Key dikosongkan. Transkripsi audio memakai Gemini seperti sebelumnya.'
+        ? `Berhasil disimpan di perangkat ini (${count} kunci). Suara untuk tombol Cek Audio akan dibantu Deepgram; bila kunci ditolak atau kuotanya habis, aplikasi otomatis pindah ke kunci berikutnya.`
+        : 'Kunci Deepgram dikosongkan. Suara kini diperiksa dengan bantuan bawaan Google seperti sebelumnya.'
     );
     setTimeout(() => setDeepgramKeyFeedback(''), 3500);
   };
@@ -641,7 +641,7 @@ export default function App() {
     if (keys.some((k) => !k.startsWith('gsk_'))) {
       setGroqKeyFeedback({
         type: 'error',
-        text: 'Format Groq API Key tidak valid. Setiap kunci harus diawali dengan "gsk_".',
+        text: 'Kuncinya belum benar. Kunci Groq selalu diawali tulisan "gsk_". Silakan salin ulang dari website Groq.',
       });
       return;
     }
@@ -652,8 +652,8 @@ export default function App() {
       type: 'success',
       text:
         keys.length > 0
-          ? `Groq API Key berhasil disimpan di perangkat ini (${keys.length} key). Stage 5 & "Cek Audio" memprioritaskan Groq Whisper; bila key ditolak/kuota habis (401/403/429) otomatis beralih ke key berikutnya.`
-          : 'Groq API Key dikosongkan. Transkripsi memakai fallback server, Deepgram, atau Gemini.',
+          ? `Berhasil disimpan di perangkat ini (${keys.length} kunci). Suara untuk tombol Cek Audio akan diubah jadi tulisan dengan bantuan Groq; bila kunci ditolak atau kuotanya habis, aplikasi otomatis pindah ke kunci berikutnya.`
+          : 'Kunci Groq dikosongkan. Aplikasi tetap berjalan dengan bantuan bawaan seperti sebelumnya.',
     });
     setTimeout(() => setGroqKeyFeedback(null), 3500);
   };
@@ -664,7 +664,7 @@ export default function App() {
     setConfirmOverwriteApiKey(false);
     setUseServerDefaultKey(false);
     setUseServerDefaultKeyState(false);
-    setApiKeyFeedback('API Key mandiri dihapus. Silakan masukkan API Key baru.');
+    setApiKeyFeedback('Kunci pribadi sudah dihapus. Silakan masukkan kunci baru bila perlu.');
     setTimeout(() => setApiKeyFeedback(''), 3500);
   };
 
@@ -680,7 +680,7 @@ export default function App() {
       setActiveVideoTabIndex(0);
     }
     setConfirmCacheResetOpen(false);
-    setCacheClearedMsg('Cache panduan & riwayat lokal berhasil dibersihkan.');
+    setCacheClearedMsg('Panduan dan riwayat yang tersimpan di perangkat ini sudah dibersihkan.');
     setTimeout(() => setCacheClearedMsg(''), 3000);
   };
 
@@ -1461,7 +1461,7 @@ export default function App() {
     await addGlossaryTerms(terms);
     setNewGlossaryTerm('');
     await refreshLearningMemory();
-    setMemoryFeedback('Istilah ditambahkan ke glosarium.');
+    setMemoryFeedback('Kata khusus berhasil ditambahkan. Aplikasi akan mengingatnya untuk pemeriksaan berikutnya.');
     setTimeout(() => setMemoryFeedback(''), 3000);
   };
 
@@ -1476,7 +1476,7 @@ export default function App() {
     setConfirmResetMemory(false);
     setGlossaryTerms([]);
     setCorrectionCount(0);
-    setMemoryFeedback('Memori belajar direset.');
+    setMemoryFeedback('Ingatan belajar sudah dibersihkan.');
     setTimeout(() => setMemoryFeedback(''), 3000);
   };
 
@@ -1996,16 +1996,17 @@ export default function App() {
                   </div>
                   <div className="flex flex-col gap-0.5">
                     <h2 className="font-headline text-headline-sm text-on-surface">
-                      Masukkan Gemini API Key Anda
+                      Masukkan Kunci Google Anda (Gratis)
                     </h2>
                     <p className="text-body-sm text-on-surface-variant">
-                      Setiap pengguna memakai API Key pribadi (gratis di Google AI Studio) agar kuota evaluasi tidak berebut satu sama lain.
+                      Kunci ini adalah kata sandi khusus milik Bapak/Ibu sendiri, gratis dari Google. Memakai kunci
+                      pribadi membuat pemeriksaan tidak berebut kuota dengan pengguna lain.
                     </p>
                   </div>
                 </header>
 
                 <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1.5 text-body-sm text-on-surface-variant">
-                  <p className="font-label text-label-md text-on-surface">Cara Mendapatkan API Key Gratis (3 Langkah):</p>
+                  <p className="font-label text-label-md text-on-surface">Cara mendapatkannya (3 langkah mudah):</p>
                   <p>
                     1. Buka{' '}
                     <a
@@ -2016,10 +2017,10 @@ export default function App() {
                     >
                       aistudio.google.com/apikeys
                     </a>{' '}
-                    lalu login dengan akun Google pribadi (<code>@gmail.com</code>).
+                    lalu masuk dengan akun Google pribadi Bapak/Ibu.
                   </p>
                   <p>
-                    2. Jika halaman tidak langsung terbuka, buka{' '}
+                    2. Bila halaman kunci tidak langsung terbuka, buka{' '}
                     <a
                       href="https://aistudio.google.com/"
                       target="_blank"
@@ -2028,14 +2029,14 @@ export default function App() {
                     >
                       aistudio.google.com
                     </a>{' '}
-                    lalu ketuk menu <strong>Get API key</strong> di sisi kiri bawah, lalu pilih <strong>Create API key</strong>.
+                    lalu klik <strong>Get API key</strong> di kiri bawah, kemudian klik <strong>Create API key</strong>.
                   </p>
-                  <p>3. Salin (Copy) kode kunci tersebut dan tempelkan di kolom bawah ini.</p>
+                  <p>3. Klik salin (copy) untuk menyalin kodenya, lalu tempelkan di kolom bawah ini.</p>
                 </div>
 
                 <form onSubmit={handleSaveInlineApiKey} className="flex flex-col gap-gutter-sm">
                   <label htmlFor="inline-api-key" className="font-label text-label-md text-on-surface">
-                    Gemini API Key Pribadi
+                    Kunci Google Pribadi Anda
                   </label>
                   <div className="relative flex items-center">
                     <input
@@ -2046,7 +2047,7 @@ export default function App() {
                         setInlineApiKey(e.target.value);
                         if (inlineApiKeyError) setInlineApiKeyError('');
                       }}
-                      placeholder="Tempel API Key (AQ. atau AIza) dari Google AI Studio..."
+                      placeholder="Tempel kunci dari Google di sini..."
                       autoComplete="off"
                       className="w-full min-h-[44px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
                     />
@@ -2067,7 +2068,8 @@ export default function App() {
                     </p>
                   )}
                   <p className="text-[12px] text-on-surface-variant">
-                    Tersimpan aman hanya di perangkat Anda sendiri (<code>custom_gemini_api_key</code>) dan bisa diubah kapan saja di menu <strong>Settings</strong>.
+                    Tersimpan aman hanya di perangkat Bapak/Ibu sendiri, dan bisa diubah kapan saja di menu{' '}
+                    <strong>Pengaturan</strong>.
                   </p>
                   <div className="flex flex-col sm:flex-row gap-gutter-sm pt-1">
                     <button
@@ -2085,7 +2087,7 @@ export default function App() {
                       onClick={handleUseServerDefaultKey}
                       className="min-h-[44px] px-gutter-md rounded border border-outline-variant bg-surface-container-low text-on-surface-variant font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all"
                     >
-                      Lewati (Pakai Default Server)
+                      Lewati dulu (pakai kunci bersama)
                     </button>
                   </div>
                 </form>
@@ -2262,7 +2264,7 @@ export default function App() {
                         ))}
                       </ul>
                       <p className="text-body-sm text-on-surface-variant text-center">
-                        Tarik &amp; lepas file skrip tambahan ke kotak ini (.xlsx, .pdf, .docx, foto .jpg/.png/.webp)
+                        Seret file skrip tambahan ke kotak ini (.xlsx, .pdf, .docx, atau foto .jpg/.png/.webp)
                       </p>
                     </>
                   ) : (
@@ -2282,10 +2284,11 @@ export default function App() {
                         upload_file
                       </span>
                       <p className="font-label text-label-md text-on-surface">
-                        Tarik &amp; Lepas File Skrip ke Sini
+                        Klik di Sini atau Seret File Skrip ke Sini
                       </p>
                       <p className="text-body-sm text-on-surface-variant">
-                        Atau klik di sini untuk memilih (.xlsx, .xls, .pdf, .docx, .jpg, .jpeg, .png, .webp)
+                        Pilih panduan minggu ini (.xlsx, .xls, .pdf, .docx, atau foto checklist .jpg, .jpeg, .png,
+                        .webp)
                       </p>
                     </div>
                   )}
@@ -2350,8 +2353,8 @@ export default function App() {
                       <div>
                       <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-gutter-sm">
                         <label htmlFor="auditor-notes-input" className="text-body-sm text-on-surface-variant">
-                          Aturan penilaian wajib tambahan untuk evaluasi berikutnya. Tersimpan otomatis di perangkat
-                          ini.
+                          Tuliskan hal penting yang wajib diperiksa aplikasi pada penilaian berikutnya. Tersimpan
+                          otomatis di perangkat ini.
                         </label>
                         <textarea
                           id="auditor-notes-input"
@@ -2362,7 +2365,7 @@ export default function App() {
                             safeSetItem('bri_auditor_notes', e.target.value);
                           }}
                           rows={4}
-                          placeholder="mis. Wajib flag nominal salah apa pun; fokus pada readback angka…"
+                          placeholder="misalnya: periksa baik-baik angka yang diulang petugas…"
                           className="w-full px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
                         />
                       </div>
@@ -2376,18 +2379,18 @@ export default function App() {
                       <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
                         psychology
                       </span>
-                      <span>Memori AI &amp; Kesiapan Audit</span>
+                      <span>Ingatan Aplikasi &amp; Kesiapan Pemeriksaan</span>
                     </h3>
                     <ul className="flex flex-col gap-gutter-xs text-body-sm">
                       <li className="flex items-center justify-between gap-gutter-sm">
                         <span className="text-on-surface-variant min-w-0">
-                          <span className="font-label text-label-md text-on-surface">Auto-Learning:</span>{' '}
-                          {correctionCount} koreksi · {glossaryTerms.length} istilah glosarium
+                          <span className="font-label text-label-md text-on-surface">Belajar dari koreksi:</span>{' '}
+                          {correctionCount} perbaikan auditor · {glossaryTerms.length} kata khusus tersimpan
                         </span>
                         <button
                           type="button"
                           onClick={() => setActiveBottomTab('settings')}
-                          aria-label="Buka Pengaturan untuk mengelola memori AI"
+                          aria-label="Buka Pengaturan untuk mengelola ingatan aplikasi"
                           className="inline-flex items-center gap-0.5 shrink-0 text-primary font-label text-label-md hover:underline"
                         >
                           <span>Kelola</span>
@@ -2397,14 +2400,14 @@ export default function App() {
                         </button>
                       </li>
                       <li className="flex flex-wrap items-center gap-gutter-xs">
-                        <span className="font-label text-label-md text-on-surface">Koneksi BYOK:</span>
+                        <span className="font-label text-label-md text-on-surface">Kunci Google Anda:</span>
                         {customApiKeyCount > 0 ? (
                           <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
-                            Gemini Key siap{customApiKeyCount > 1 ? ` (${customApiKeyCount})` : ''}
+                            Siap dipakai{customApiKeyCount > 1 ? ` (${customApiKeyCount})` : ''}
                           </span>
                         ) : (
                           <span className="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm">
-                            Gemini Key belum diatur
+                            Belum diisi
                           </span>
                         )}
                         {(groqApiKeyCount > 0 || deepgramApiKeyCount > 0) && (
@@ -2518,7 +2521,7 @@ export default function App() {
                         {queueFull ? 'Antrean Penuh (5/5)' : 'Upload Video (Bisa Banyak)'}
                       </span>
                       <span className="text-body-sm text-on-surface-variant">
-                        Pilih 1–5 file (.mp4, .mov, .webm) atau tarik ke sini
+                        Klik untuk memilih, atau seret 1–5 video (.mp4, .mov, .webm) ke sini
                       </span>
                     </motion.div>
 
@@ -2538,7 +2541,7 @@ export default function App() {
                         <span className="text-body-sm text-on-surface-variant">
                           {queueFull
                             ? 'Antrean penuh (maks. 5 video)'
-                            : 'Untuk pengguna laptop: rekam langsung dari tab dashboard'}
+                            : 'Di laptop: rekam langsung dari tab Dashboard BRI, tanpa perlu mengunduh video dulu'}
                         </span>
                       </button>
                     )}
@@ -2550,9 +2553,9 @@ export default function App() {
                         info
                       </span>
                       <span>
-                        Tips rekam tab: pilih tab Dashboard BRI pada pop-up browser dan centang{' '}
+                        Tips merekam dengan suara: 1) Pada kotak pilihan browser, pilih tab Dashboard BRI. 2) Centang{' '}
                         <strong className="font-semibold text-on-surface">&ldquo;Bagikan audio tab&rdquo; (Share tab audio)</strong>{' '}
-                        agar suara percakapan ikut terekam.
+                        supaya suara percakapan ikut terekam.
                       </span>
                     </p>
                   )}
@@ -2566,10 +2569,11 @@ export default function App() {
                         </span>
                         <div className="min-w-0">
                           <p className="font-label text-label-md text-on-surface">
-                            Baru! Ekstensi Chrome (One-Click Recorder &amp; Floating AI)
+                            Baru! Alat Bantu Chrome untuk Merekam Sekali Klik
                           </p>
                           <p className="text-body-sm text-on-surface-variant">
-                            Rekam tab video dari mana saja tanpa bolak-balik website — hasil AI langsung muncul di layar!
+                            Rekam video dari tab mana saja tanpa bolak-balik ke website — hasil penilaian AI langsung
+                            tampil di layar!
                           </p>
                         </div>
                       </div>
@@ -2605,7 +2609,9 @@ export default function App() {
                           warning
                         </span>
                         <span>
-                          Versi ekstensi lama (<code>v{briExtVersion}</code> &rarr; <code>v{EXT_LATEST_VERSION}</code>). Unduh ulang zip, timpa folder lama, lalu klik <strong>Reload (&#8635;)</strong> di <code>chrome://extensions</code>.
+                          Ada versi baru (<code>v{briExtVersion}</code> &rarr; <code>v{EXT_LATEST_VERSION}</code>).
+                          Klik <strong>Download Ekstensi (.zip)</strong> lagi, timpa folder lama, lalu klik{' '}
+                          <strong>Reload (&#8635;)</strong> di halaman <code>chrome://extensions</code>.
                         </span>
                       </div>
                     )}
@@ -2618,10 +2624,10 @@ export default function App() {
                     >
                       <div>
                       <ol className="mt-1 pt-2 border-t border-primary/15 text-body-sm text-on-surface-variant list-decimal pl-5 flex flex-col gap-1">
-                        <li>Unduh lalu ekstrak file <code>evaluator-bri-extension.zip</code> ke satu folder.</li>
-                        <li>Buka <code>chrome://extensions</code> di Chrome dan aktifkan <strong>Developer mode</strong> (pojok kanan atas).</li>
-                        <li>Klik <strong>Load unpacked</strong> lalu pilih folder hasil ekstrak tadi (pin ikon ekstensi di toolbar).</li>
-                        <li>Cukup buka halaman ini sekali setelah unggah skrip — panduan &amp; API Key otomatis tersinkron ke ekstensi.</li>
+                        <li>Klik <strong>Download Ekstensi (.zip)</strong>, lalu buka (ekstrak) file <code>evaluator-bri-extension.zip</code> menjadi satu folder.</li>
+                        <li>Di Chrome, ketik <code>chrome://extensions</code> pada bar alamat, lalu nyalakan <strong>Developer mode</strong> di pojok kanan atas.</li>
+                        <li>Klik <strong>Load unpacked</strong>, pilih folder hasil ekstrak tadi, lalu pin (sematkan) ikonnya di bar alat Chrome.</li>
+                        <li>Buka halaman aplikasi ini satu kali setelah mengunggah skrip — panduan dan kunci Bapak/Ibu akan berpindah sendiri ke alat bantu tersebut.</li>
                       </ol>
                       </div>
                     </div>
@@ -2647,7 +2653,8 @@ export default function App() {
 
                       {recordingAudioWarning && (
                         <p className="text-body-sm text-on-warning-container bg-warning-container rounded p-gutter-xs">
-                          Audio tab tidak terdeteksi. Jika butuh suara percakapan, batalkan lalu centang &ldquo;Bagikan audio tab&rdquo;.
+                          Suara tab tidak ikut terekam. Klik <strong>Batal</strong> di bawah, lalu mulai lagi dan centang
+                          &ldquo;Bagikan audio tab&rdquo;.
                         </p>
                       )}
 
@@ -3380,7 +3387,7 @@ export default function App() {
                                                   className="w-full min-h-[40px] px-3 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary"
                                                 />
                                                 <p id={`${baseId}-terms-help`} className="text-body-sm text-on-surface-variant">
-                                                  Pisahkan dengan koma — langsung ditambah ke glosarium.
+                                                  Pisahkan dengan koma — langsung ditambah ke daftar kata khusus.
                                                 </p>
                                               </div>
                                               <div className="flex flex-wrap gap-gutter-sm">
@@ -3624,7 +3631,7 @@ export default function App() {
                               {displayedRecord.rawMarkdown && (
                                 <details className="accordion-details border border-outline-variant rounded p-gutter-md bg-surface-container-low">
                                   <summary className="cursor-pointer font-label text-label-md text-on-surface-variant">
-                                    Lihat Markdown Laporan Utuh (Raw)
+                                    Lihat Laporan Lengkap Apa Adanya
                                   </summary>
                                   <pre className="mt-gutter-sm text-body-sm text-on-surface whitespace-pre-wrap break-words font-mono max-h-[45vh] overflow-y-auto pr-1">
                                     {displayedRecord.rawMarkdown}
@@ -3661,7 +3668,7 @@ export default function App() {
               <div>
                 <h2 className="font-headline text-headline-md text-on-surface">Pengaturan &amp; Bantuan</h2>
                 <p className="text-body-sm text-on-surface-variant">
-                  Kelola API Key Gemini, penyimpanan lokal, riwayat update, dan bantuan QA
+                  Atur kunci Google Anda, simpanan di perangkat, catatan pembaruan, dan bantuan
                 </p>
               </div>
               <span className="px-gutter-sm py-1 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
@@ -3680,12 +3687,12 @@ export default function App() {
                   </div>
                   <div>
                     <h3 className="font-headline text-headline-sm text-on-surface">
-                      Konfigurasi API Key Gemini
+                      Kunci Google (Gemini) untuk Pemeriksaan
                     </h3>
                     <p className="text-body-sm text-on-surface-variant">
-                      Setiap pengguna disarankan memakai API Key pribadi agar kuota tidak bentrok.
-                      Boleh isi lebih dari satu key — bila Key #1 habis kuota (429) atau ditolak (401/403), evaluasi
-                      otomatis beralih ke key berikutnya.
+                      Sebaiknya setiap orang memakai kunci pribadi sendiri agar kuotanya tidak berebut. Boleh mengisi
+                      lebih dari satu kunci — bila kunci pertama kuotanya habis, aplikasi otomatis pindah ke kunci
+                      berikutnya.
                     </p>
                   </div>
                 </div>
@@ -3698,7 +3705,7 @@ export default function App() {
                 ) : useServerDefaultKey ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
                     <span className="w-2 h-2 rounded-full bg-primary" aria-hidden="true" />
-                    Pakai Default Server
+                    Pakai kunci bersama
                   </span>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
@@ -3710,9 +3717,9 @@ export default function App() {
 
               <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 text-body-sm text-on-surface-variant">
                 <p>
-                  <strong className="text-on-surface">Tujuan pemasangan:</strong> Gemini{' '}
-                  <strong className="text-on-surface">wajib</strong> untuk analisis video, visual, &amp; audit
-                  skrip.
+                  <strong className="text-on-surface">Untuk apa kunci ini?</strong> Kunci Google{' '}
+                  <strong className="text-on-surface">wajib</strong> diisi agar aplikasi bisa menilai video, gambar,
+                  dan skrip Bapak/Ibu.
                 </p>
               </div>
 
@@ -3731,7 +3738,7 @@ export default function App() {
 
               <form onSubmit={handleSaveSettingsApiKey} className="flex flex-col gap-gutter-sm">
                 <label htmlFor="settings-gemini-api-key" className="font-label text-label-md text-on-surface">
-                  Gemini API Key (boleh banyak key)
+                  Kunci Google (Gemini) — boleh lebih dari satu
                 </label>
                 <div className="relative flex items-start">
                   {/* textarea tidak mengenal type=password; masking via -webkit-text-security saat disembunyikan */}
@@ -3740,7 +3747,7 @@ export default function App() {
                     rows={3}
                     value={settingsApiInput}
                     onChange={(e) => setSettingsApiInput(e.target.value)}
-                    placeholder={'Tempel satu API Key per baris (atau pisahkan dengan koma)...\nContoh:\nAQ....\nAIza...'}
+                    placeholder={'Tempel kunci di sini, satu kunci per baris (atau pisahkan dengan koma)...'}
                     autoComplete="off"
                     spellCheck={false}
                     style={{ WebkitTextSecurity: showSettingsApiKey ? 'none' : 'disc' } as React.CSSProperties}
@@ -3758,9 +3765,9 @@ export default function App() {
                   </button>
                 </div>
                 <p className="text-body-sm text-on-surface-variant">
-                  Satu key per baris atau pisahkan dengan koma.
+                  Satu kunci per baris, atau pisahkan dengan koma.
                   {parseGeminiApiKeys(settingsApiInput).length > 1 &&
-                    ` Terdeteksi ${parseGeminiApiKeys(settingsApiInput).length} key — urutan dari atas dipakai lebih dulu.`}
+                    ` (${parseGeminiApiKeys(settingsApiInput).length} kunci terdeteksi — kunci paling atas dipakai lebih dulu).`}
                 </p>
                 {keyStatuses.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-outline-variant bg-surface-container-low px-3 py-2">
@@ -3774,10 +3781,10 @@ export default function App() {
                               : 'bg-success-container text-on-success-container';
                         const statusText =
                           ks.status === 'invalid'
-                            ? 'Invalid 401/403'
+                            ? 'Tidak berlaku'
                             : ks.status === 'rate_limited'
-                              ? 'Limit 429'
-                              : `Aktif • ${ks.todayCount}x hari ini`;
+                              ? 'Kuota habis hari ini'
+                              : `Aktif • dipakai ${ks.todayCount}x hari ini`;
                         return (
                           <span
                             key={`${idx}-${ks.maskedKey}`}
@@ -3798,7 +3805,7 @@ export default function App() {
                       }}
                       className="text-[11px] font-label text-primary hover:underline shrink-0"
                     >
-                      Reset Status
+                      Atur ulang hitungan
                     </button>
                   </div>
                 )}
@@ -3821,20 +3828,21 @@ export default function App() {
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                       delete_outline
                     </span>
-                    <span>Hapus Kunci Mandiri</span>
+                    <span>Hapus Kunci Saya</span>
                   </button>
                 </div>
                 {confirmOverwriteApiKey && (
                   <div role="alert" className="bg-warning-container text-on-warning-container rounded p-gutter-sm text-body-sm flex flex-wrap items-center gap-gutter-sm">
                     <span>
-                      Timpa {customApiKeyCount} key tersimpan dengan {parseGeminiApiKeys(settingsApiInput).length} key baru?
+                      Ganti {customApiKeyCount} kunci lama dengan {parseGeminiApiKeys(settingsApiInput).length} kunci
+                      baru?
                     </span>
                     <button
                       type="button"
                       onClick={() => doSaveSettingsApiKey(parseGeminiApiKeys(settingsApiInput).join('\n'))}
                       className="min-h-[32px] px-3 rounded bg-primary text-on-primary font-label text-label-md hover:opacity-95"
                     >
-                      Ya, timpa
+                      Ya, ganti
                     </button>
                     <button
                       type="button"
@@ -3847,7 +3855,7 @@ export default function App() {
                 )}
                 {confirmDeleteApiKey && (
                   <div role="alert" className="bg-warning-container text-on-warning-container rounded p-gutter-sm text-body-sm flex flex-wrap items-center gap-gutter-sm">
-                    <span>Hapus semua {customApiKeyCount} API Key mandiri dari perangkat ini?</span>
+                    <span>Hapus semua {customApiKeyCount} kunci pribadi dari perangkat ini?</span>
                     <button
                       type="button"
                       onClick={handleResetSettingsApiKey}
@@ -3867,7 +3875,7 @@ export default function App() {
               </form>
               <details className="accordion-details rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
                 <summary className="cursor-pointer font-label text-label-sm text-on-surface select-none">
-                  Cara mendapatkan Gemini API Key gratis (3 langkah)
+                  Cara mendapatkan kunci Google gratis (3 langkah mudah)
                 </summary>
                 <ol className="mt-2 list-decimal pl-5 flex flex-col gap-1">
                   <li>
@@ -3880,13 +3888,14 @@ export default function App() {
                     >
                       aistudio.google.com/apikeys
                     </a>{' '}
-                    (login Google, gratis).
+                    lalu masuk dengan akun Google Bapak/Ibu (gratis).
                   </li>
                   <li>
-                    Klik <strong>Get API key</strong> di menu kiri.
+                    Klik <strong>Get API key</strong> di menu sebelah kiri.
                   </li>
                   <li>
-                    Klik <strong>Create API key</strong>, salin kodenya, lalu tempel di kolom atas.
+                    Klik <strong>Create API key</strong>, tekan tombol salin (copy), lalu tempelkan kodenya di kolom
+                    atas dan klik <strong>Simpan API Key</strong>.
                   </li>
                 </ol>
               </details>
@@ -3897,14 +3906,14 @@ export default function App() {
                     htmlFor="settings-groq-api-key"
                     className="font-label text-label-md text-on-surface"
                   >
-                    Groq API Key (Whisper Gratis - Opsional, boleh banyak key)
+                    Kunci Groq (Opsional — boleh lebih dari satu)
                   </label>
                   <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 text-body-sm text-on-surface-variant">
                     <p>
-                      <strong className="text-on-surface">Tujuan pemasangan:</strong> Groq{' '}
-                      <strong className="text-on-surface">opsional</strong> untuk transkripsi dialog cepat
-                      gratis via Whisper (<code>whisper-large-v3</code>). Boleh dikosongkan untuk memakai
-                      fallback server, Deepgram, atau Gemini (tersimpan hanya di perangkat ini).
+                      <strong className="text-on-surface">Untuk apa kunci ini?</strong> Kunci Groq{' '}
+                      <strong className="text-on-surface">opsional</strong>, gunanya membantu mengubah suara
+                      percakapan menjadi tulisan dengan cepat dan gratis. Boleh dikosongkan — aplikasi tetap berjalan
+                      dengan bantuan bawaan. Kunci ini hanya tersimpan di perangkat Bapak/Ibu.
                     </p>
                   </div>
                   <div className="relative flex items-start">
@@ -3913,7 +3922,7 @@ export default function App() {
                       rows={3}
                       value={settingsGroqInput}
                       onChange={(e) => setSettingsGroqInput(e.target.value)}
-                      placeholder={'Tempel Groq API Key (gsk_...), satu per baris (atau pisahkan dengan koma)...'}
+                      placeholder={'Tempel kunci Groq di sini (dimulai dengan gsk_), satu per baris...'}
                       autoComplete="off"
                       spellCheck={false}
                       style={{ WebkitTextSecurity: showSettingsGroqKey ? 'none' : 'disc' } as React.CSSProperties}
@@ -3931,10 +3940,10 @@ export default function App() {
                     </button>
                   </div>
                   <p className="text-body-sm text-on-surface-variant">
-                    Boleh beberapa key — satu per baris atau pisahkan dengan koma; otomatis rotasi ke key
-                    berikutnya bila key sebelumnya ditolak/kuota habis (401/403/429).
+                    Boleh mengisi lebih dari satu kunci, satu per baris atau dipisahkan koma. Jika satu kunci ditolak
+                    atau kuotanya habis, aplikasi otomatis pindah ke kunci berikutnya.
                     {parseGeminiApiKeys(settingsGroqInput).length > 1 &&
-                      ` Terdeteksi ${parseGeminiApiKeys(settingsGroqInput).length} key — urutan dari atas dipakai lebih dulu.`}
+                      ` (${parseGeminiApiKeys(settingsGroqInput).length} kunci terdeteksi — kunci paling atas dipakai lebih dulu).`}
                   </p>
                   <div>
                     <button
@@ -3962,7 +3971,7 @@ export default function App() {
                 )}
                 <details className="accordion-details rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
                   <summary className="cursor-pointer font-label text-label-sm text-on-surface select-none">
-                    Cara mendapatkan Groq API Key gratis (3 langkah)
+                    Cara mendapatkan kunci Groq gratis (3 langkah mudah)
                   </summary>
                   <ol className="mt-2 list-decimal pl-5 flex flex-col gap-1">
                     <li>
@@ -3975,15 +3984,15 @@ export default function App() {
                       >
                         console.groq.com/keys
                       </a>{' '}
-                      (login Google, gratis tanpa kartu kredit).
+                      lalu masuk dengan akun Google (gratis, tanpa kartu kredit).
                     </li>
                     <li>
-                      Klik <strong>Create API Key</strong> &amp; salin kode berawalan{' '}
+                      Klik <strong>Create API Key</strong>, lalu salin kode yang diawali{' '}
                       <code>gsk_</code>.
                     </li>
                     <li>
-                      Tempel di kolom atas agar transkrip otomatis memakai{' '}
-                      <strong>Whisper Large v3</strong>.
+                      Tempelkan kode itu di kolom atas, lalu klik <strong>Simpan Groq API Key</strong>. Setelah itu,
+                      suara percakapan akan langsung diubah menjadi tulisan.
                     </li>
                   </ol>
                 </details>
@@ -3995,14 +4004,15 @@ export default function App() {
                     htmlFor="settings-deepgram-api-key"
                     className="font-label text-label-md text-on-surface"
                   >
-                    Deepgram API Key (Opsional — Akurasi Audio Ekstra, boleh banyak key)
+                    Kunci Deepgram (Opsional — suara lebih akurat, boleh lebih dari satu)
                   </label>
                   <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-1 text-body-sm text-on-surface-variant">
                     <p>
-                      <strong className="text-on-surface">Tujuan pemasangan:</strong> Deepgram{' '}
-                      <strong className="text-on-surface">opsional</strong> untuk akurasi audio ekstra &amp;
-                      pemisahan pembicara (diarization). Boleh dikosongkan: transkripsi otomatis memakai
-                      Gemini bila kunci kosong atau Deepgram gagal (tersimpan hanya di perangkat ini).
+                      <strong className="text-on-surface">Untuk apa kunci ini?</strong> Kunci Deepgram{' '}
+                      <strong className="text-on-surface">opsional</strong>, gunanya membuat tulisan dari suara lebih
+                      akurat dan membedakan mana suara petugas, mana suara nasabah. Boleh dikosongkan — bila tidak
+                      diisi atau ada masalah, aplikasi otomatis memakai bantuan bawaan Google. Kunci ini hanya
+                      tersimpan di perangkat Bapak/Ibu.
                     </p>
                   </div>
                   <div className="relative flex items-start">
@@ -4011,7 +4021,7 @@ export default function App() {
                       rows={3}
                       value={settingsDeepgramInput}
                       onChange={(e) => setSettingsDeepgramInput(e.target.value)}
-                      placeholder={'Tempel Deepgram API Key (opsional), satu per baris (atau pisahkan dengan koma)...'}
+                      placeholder={'Tempel kunci Deepgram di sini, satu per baris (atau pisahkan dengan koma)...'}
                       autoComplete="off"
                       spellCheck={false}
                       style={{ WebkitTextSecurity: showSettingsDeepgramKey ? 'none' : 'disc' } as React.CSSProperties}
@@ -4029,10 +4039,10 @@ export default function App() {
                     </button>
                   </div>
                   <p className="text-body-sm text-on-surface-variant">
-                    Boleh beberapa key — satu per baris atau pisahkan dengan koma; otomatis rotasi ke key
-                    berikutnya bila key sebelumnya ditolak/kuota habis (401/403/429).
+                    Boleh mengisi lebih dari satu kunci, satu per baris atau dipisahkan koma. Jika satu kunci ditolak
+                    atau kuotanya habis, aplikasi otomatis pindah ke kunci berikutnya.
                     {parseGeminiApiKeys(settingsDeepgramInput).length > 1 &&
-                      ` Terdeteksi ${parseGeminiApiKeys(settingsDeepgramInput).length} key — urutan dari atas dipakai lebih dulu.`}
+                      ` (${parseGeminiApiKeys(settingsDeepgramInput).length} kunci terdeteksi — kunci paling atas dipakai lebih dulu).`}
                   </p>
                   <div>
                     <button
@@ -4053,7 +4063,7 @@ export default function App() {
                 )}
                 <details className="accordion-details rounded border border-outline-variant bg-surface-container-low px-3 py-2 text-body-sm text-on-surface-variant">
                   <summary className="cursor-pointer font-label text-label-sm text-on-surface select-none">
-                    Cara mendapatkan Deepgram API Key gratis (3 langkah)
+                    Cara mendapatkan kunci Deepgram gratis (3 langkah mudah)
                   </summary>
                   <ol className="mt-2 list-decimal pl-5 flex flex-col gap-1">
                     <li>
@@ -4066,13 +4076,14 @@ export default function App() {
                       >
                         console.deepgram.com
                       </a>{' '}
-                      — daftar/login dengan Google (kredit starter $200).
+                      lalu daftar atau masuk dengan akun Google (ada kredit awal gratis untuk mencoba).
                     </li>
                     <li>
                       Buka menu <strong>API Keys</strong>.
                     </li>
                     <li>
-                      Klik <strong>Create a New API Key</strong>, salin kodenya, lalu tempel di kolom atas.
+                      Klik <strong>Create a New API Key</strong>, salin kodenya, lalu tempelkan di kolom atas dan
+                      klik <strong>Simpan Deepgram API Key</strong>.
                     </li>
                   </ol>
                 </details>
@@ -4093,17 +4104,17 @@ export default function App() {
                 </div>
                 <div>
                   <h3 id="learning-memory-title" className="font-headline text-headline-sm text-on-surface">
-                    Memori Belajar &amp; Glosarium
+                    Ingatan Belajar &amp; Kata Khusus
                   </h3>
                   <p className="text-body-sm text-on-surface-variant">
-                    Koreksi auditor &amp; istilah salah dengar dipakai evaluasi berikutnya (tersimpan lokal).
+                    Perbaikan dari auditor dan kata-kata khusus BRI yang sering salah dengar akan diingat aplikasi
+                    untuk pemeriksaan berikutnya. Tersimpan hanya di perangkat ini.
                   </p>
                 </div>
               </header>
               <p role="status" className="text-body-sm text-on-surface-variant">
-                <strong className="text-on-surface">{correctionCount} koreksi</strong> tersimpan •{' '}
-                <strong className="text-on-surface">{glossaryTerms.length} istilah glosarium</strong> (
-                <code>custom_glossary</code>)
+                <strong className="text-on-surface">{correctionCount} perbaikan auditor</strong> tersimpan •{' '}
+                <strong className="text-on-surface">{glossaryTerms.length} kata khusus</strong> tersimpan
               </p>
               {memoryFeedback && (
                 <div role="status" className="bg-success-container text-on-success-container rounded p-gutter-sm text-body-sm">
@@ -4111,7 +4122,7 @@ export default function App() {
                 </div>
               )}
               {glossaryTerms.length > 0 ? (
-                <ul aria-label="Istilah glosarium" className="flex flex-wrap gap-1.5">
+                <ul aria-label="Daftar kata khusus" className="flex flex-wrap gap-1.5">
                   {glossaryTerms.map((term) => (
                     <li
                       key={term}
@@ -4121,7 +4132,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => void handleRemoveGlossaryTerm(term)}
-                        aria-label={`Hapus istilah ${term} dari glosarium`}
+                        aria-label={`Hapus kata ${term} dari daftar kata khusus`}
                         className="w-6 h-6 rounded-full inline-flex items-center justify-center hover:bg-surface-container-lowest/60"
                       >
                         <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
@@ -4133,13 +4144,14 @@ export default function App() {
                 </ul>
               ) : (
                 <p className="text-body-sm text-on-surface-variant">
-                  Belum ada istilah. Tambah misalnya <strong className="text-on-surface">IKD</strong> atau{' '}
-                  <strong className="text-on-surface">Qlola</strong>.
+                  Belum ada kata khusus. Silakan tambah, misalnya <strong className="text-on-surface">IKD</strong>{' '}
+                  atau <strong className="text-on-surface">Qlola</strong> — kata yang sering salah dengar saat suara
+                  diubah menjadi tulisan.
                 </p>
               )}
-              <form onSubmit={handleAddGlossaryTerm} aria-label="Tambah istilah glosarium" className="flex flex-col gap-1">
+              <form onSubmit={handleAddGlossaryTerm} aria-label="Tambah kata khusus" className="flex flex-col gap-1">
                 <label htmlFor="glossary-new-term" className="font-label text-label-md text-on-surface">
-                  Istilah baru
+                  Tulis kata baru di sini
                 </label>
                 <div className="flex gap-gutter-sm">
                   <input
@@ -4164,18 +4176,18 @@ export default function App() {
                   </button>
                 </div>
                 <p id="glossary-new-term-help" className="text-body-sm text-on-surface-variant">
-                  Pisahkan dengan koma untuk beberapa istilah sekaligus.
+                  Untuk menambah beberapa kata sekaligus, pisahkan dengan koma.
                 </p>
               </form>
               {confirmResetMemory ? (
                 <div role="alert" className="bg-warning-container text-on-warning-container rounded p-gutter-sm text-body-sm flex flex-wrap items-center gap-gutter-sm">
-                  <span>Hapus semua koreksi auditor &amp; glosarium dari perangkat ini?</span>
+                  <span>Hapus semua perbaikan auditor dan kata khusus dari perangkat ini?</span>
                   <button
                     type="button"
                     onClick={() => void handleResetLearningMemory()}
                     className="min-h-[32px] px-3 rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
                   >
-                    Ya, reset memori
+                    Ya, hapus semua
                   </button>
                   <button
                     type="button"
@@ -4195,7 +4207,7 @@ export default function App() {
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                       delete_outline
                     </span>
-                    <span>Reset Memori</span>
+                    <span>Hapus Semua Ingatan</span>
                   </button>
                 </div>
               )}
@@ -4211,10 +4223,10 @@ export default function App() {
                 </div>
                 <div>
                   <h3 className="font-headline text-headline-sm text-on-surface">
-                    Panduan Singkat &amp; Penyimpanan Lokal
+                    Panduan Singkat &amp; Simpanan di Perangkat
                   </h3>
                   <p className="text-body-sm text-on-surface-variant">
-                    Cara pakai cepat dan pembersihan cache aplikasi di browser
+                    Cara pakai singkat dan cara membersihkan aplikasi di perangkat ini
                   </p>
                 </div>
               </header>
@@ -4232,7 +4244,7 @@ export default function App() {
                     <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
                       menu_book
                     </span>
-                    <span>Panduan Singkat Penggunaan (4 Langkah)</span>
+                    <span>Panduan Singkat (4 Langkah Mudah)</span>
                   </span>
                   <span className="material-symbols-outlined accordion-chevron text-[20px] text-on-surface-variant" aria-hidden="true">
                     expand_more
@@ -4248,7 +4260,8 @@ export default function App() {
                   <div>
                   <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-2 text-body-sm text-on-surface-variant">
                     <p>
-                      <strong className="text-on-surface">1. Masukkan API Key Pribadi:</strong> Ambil API Key gratis dari{' '}
+                      <strong className="text-on-surface">1. Siapkan kunci Google pribadi:</strong> Ambil kunci gratis
+                      dari{' '}
                       <a
                         href="https://aistudio.google.com/apikeys"
                         target="_blank"
@@ -4257,20 +4270,23 @@ export default function App() {
                       >
                         aistudio.google.com/apikeys
                       </a>{' '}
-                      (atau menu <strong>Get API key</strong> di sidebar Google AI Studio) lalu simpan di halaman awal atau di menu <strong>Settings</strong>.
+                      (atau klik <strong>Get API key</strong> lalu <strong>Create API key</strong> di Google AI
+                      Studio), lalu simpan di halaman awal atau di menu <strong>Pengaturan</strong>.
                     </p>
                     <p>
-                      <strong className="text-on-surface">2. Unggah File Skrip:</strong> Masukkan file panduan Excel
-                      (<code>.xlsx</code>/<code>.xls</code>), PDF, atau Word (<code>.docx</code>) di tab Evaluasi.
+                      <strong className="text-on-surface">2. Unggah file skrip:</strong> Masukkan file panduan minggu
+                      ini — Excel (<code>.xlsx</code>/<code>.xls</code>), PDF, Word (<code>.docx</code>), atau foto
+                      checklist — di tab Evaluasi.
                     </p>
                     <p>
-                      <strong className="text-on-surface">3. Unggah / Rekam Video Roleplay:</strong> Pilih hingga 5
-                      video peserta (atau rekam langsung tab Dashboard BRI di laptop), lalu klik Mulai Evaluasi.
+                      <strong className="text-on-surface">3. Unggah atau rekam video:</strong> Pilih sampai 5 video
+                      peserta (atau rekam langsung tab Dashboard BRI di laptop), lalu klik{' '}
+                      <strong>Mulai Evaluasi Video</strong>.
                     </p>
                     <p>
-                      <strong className="text-on-surface">4. Cek Hasil &amp; Salin Ringkasan WhatsApp:</strong> Buka
-                      tab hasil tiap video (<code>Video 1</code>–<code>Video 5</code>) dan klik tombol Copy Ringkasan
-                      WhatsApp.
+                      <strong className="text-on-surface">4. Periksa hasil dan salin ke WhatsApp:</strong> Buka tab
+                      hasil tiap video (<code>Video 1</code>–<code>Video 5</code>), lalu klik{' '}
+                      <strong>Salin WhatsApp</strong>.
                     </p>
                     <div className="pt-1">
                       <button
@@ -4297,7 +4313,7 @@ export default function App() {
 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm pt-1">
                 <div className="text-body-sm text-on-surface-variant">
-                  Tersimpan lokal: <strong className="text-on-surface">{guides.length} panduan</strong> •{' '}
+                  Tersimpan di perangkat ini: <strong className="text-on-surface">{guides.length} panduan</strong> •{' '}
                   <strong className="text-on-surface">{history.length} riwayat</strong>
                 </div>
                 <button
@@ -4309,7 +4325,7 @@ export default function App() {
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     cleaning_services
                   </span>
-                  <span>Hapus Cache / Reset State Lokal</span>
+                  <span>Bersihkan Aplikasi (Hapus Simpanan)</span>
                 </button>
               </div>
             </section>
@@ -4324,10 +4340,10 @@ export default function App() {
                 </div>
                 <div>
                   <h3 className="font-headline text-headline-sm text-on-surface">
-                    Riwayat Update Aplikasi (Changelog)
+                    Catatan Pembaruan Aplikasi
                   </h3>
                   <p className="text-body-sm text-on-surface-variant">
-                    Catatan pembaruan dan peningkatan fitur Evaluator Roleplay BRI
+                    Catatan perubahan dan peningkatan aplikasi Evaluator Roleplay BRI
                   </p>
                 </div>
               </header>
@@ -4374,7 +4390,7 @@ export default function App() {
                     <span>
                       {showAllChangelog
                         ? 'Sembunyikan versi sebelumnya'
-                        : `Read more (${CHANGELOG_DATA.length - 1} versi sebelumnya)`}
+                        : `Lihat ${CHANGELOG_DATA.length - 1} versi sebelumnya`}
                     </span>
                   </button>
                 )}
@@ -4539,10 +4555,11 @@ export default function App() {
               </div>
               <div>
                 <h3 id="confirm-cache-title" className="font-headline text-headline-sm text-on-surface">
-                  Hapus Cache &amp; Reset Lokal?
+                  Bersihkan Aplikasi?
                 </h3>
                 <p className="text-body-sm text-on-surface-variant mt-1">
-                  Semua file panduan tersimpan, antrean video, dan riwayat evaluasi di perangkat ini akan dihapus. Status versi aplikasi dan pengaturan pengingat tetap aman.
+                  Semua panduan yang tersimpan, antrean video, dan riwayat pemeriksaan di perangkat ini akan dihapus.
+                  Pengaturan pengingat tetap aman.
                 </p>
               </div>
             </header>
@@ -4559,7 +4576,7 @@ export default function App() {
                 onClick={handleConfirmClearLocalCache}
                 className="min-h-[40px] px-gutter-md rounded bg-error text-on-error font-label text-label-md hover:opacity-95"
               >
-                Ya, Hapus Cache
+                Ya, bersihkan
               </button>
             </footer>
           </div>
@@ -4775,7 +4792,7 @@ export default function App() {
                     Panduan Fitur Aplikasi
                   </h2>
                   <p className="text-body-sm text-on-surface-variant">
-                    Penjelasan singkat fungsi tiap menu &amp; tombol agar mudah digunakan
+                    Penjelasan singkat dan hangat untuk tiap menu dan tombol — ikuti saja langkahnya satu per satu
                   </p>
                 </div>
               </div>
@@ -4795,48 +4812,48 @@ export default function App() {
               {[
                 {
                   icon: 'key',
-                  title: '1. Siapkan API Key Gemini Pribadi (1 Orang 1 Kunci)',
-                  desc: 'Buka aistudio.google.com/apikeys (atau aistudio.google.com → menu Get API key di kiri bawah → Create API key) menggunakan akun @gmail.com pribadi, lalu masukkan di halaman awal atau di Settings → Konfigurasi API Key agar kuota tidak bentrok dengan pengguna lain.',
+                  title: '1. Siapkan kunci Google pribadi (satu orang, satu kunci)',
+                  desc: 'Langkahnya: 1) Buka aistudio.google.com/apikeys. 2) Masuk dengan akun Gmail pribadi Bapak/Ibu. 3) Klik “Get API key”, lalu klik “Create API key” dan salin kodenya. 4) Tempelkan di halaman awal, atau di menu Pengaturan pada bagian Kunci Google. Dengan begitu, kuota pemeriksaan tidak berebut dengan orang lain.',
                 },
                 {
                   icon: 'upload_file',
-                  title: '2. Panduan Roleplay Minggu Ini (.xlsx / .pdf / .docx)',
-                  desc: 'Tempat memasukkan file skrip/aturan resmi sebagai acuan penilaian AI. Bisa klik tombol "+ Tambah File" atau langsung tarik file dari folder Download. File kembar otomatis ditolak, dan daftar panduan otomatis di-reset tiap hari Senin.',
+                  title: '2. Masukkan panduan roleplay minggu ini',
+                  desc: 'Di sinilah Bapak/Ibu memasukkan file skrip atau aturan resmi sebagai pegangan penilaian. Klik tombol “+ Tambah File”, atau seret file dari folder ke kotak ini. File yang sama tidak bisa dimasukkan dua kali, dan daftar panduan otomatis dibersihkan setiap hari Senin untuk minggu yang baru.',
                 },
                 {
                   icon: 'smart_toy',
-                  title: '3. Pilih Model AI Penilai (Default: Auto)',
-                  desc: 'Mode Auto memilihkan AI terbaik otomatis sesuai durasi video (<2 mnt: 3.6 Flash, 2–7 mnt: Gemini 4 Hydrogen, ≥7 mnt: 3.8 Flash) dan otomatis pindah ke cadangan (atau tunggu 60 detik) jika kuota penuh. Pilihan manual juga tersedia.',
+                  title: '3. Biarkan pilihan penilai pada Auto',
+                  desc: 'Cukup biarkan pada pilihan Auto — aplikasi akan memilih penilai yang paling cocok dengan panjang video (video pendek, sedang, atau panjang). Bila kuota sedang penuh, aplikasi menunggu sebentar atau pindah ke penilai cadangan dengan sendirinya. Bapak/Ibu juga boleh memilih sendiri bila ingin.',
                 },
                 {
                   icon: 'video_file',
-                  title: '4. Antrean Multi-Video (Maks. 5) & Rekam Tab',
-                  desc: 'Bisa pilih/tarik hingga 5 video sekaligus. Khusus di laptop, tombol "Rekam Layar / Tab Browser" memungkinkan rekam langsung tab Dashboard BRI tanpa download (ingat centang "Bagikan audio tab"). Video diproses satu per satu dengan jeda 8 detik agar stabil.',
+                  title: '4. Masukkan video (boleh sampai 5) atau rekam dari laptop',
+                  desc: 'Klik kotak unggah untuk memilih, atau seret sampai 5 video sekaligus ke kotak itu. Di laptop, tombol “Rekam Layar / Tab Browser” bisa merekam langsung tab Dashboard BRI tanpa mengunduh dulu — jangan lupa centang “Bagikan audio tab” supaya suaranya ikut terekam. Video diperiksa satu per satu dengan jeda sebentar agar stabil.',
                 },
                 {
                   icon: 'graphic_eq',
-                  title: '5. Fokus Suara Peserta (Saring Adzan & Kebisingan)',
-                  desc: 'Aktif otomatis untuk menjernihkan suara percakapan petugas & nasabah, mengabaikan suara adzan/speaker masjid/kebisingan luar, serta mengonfirmasi ucapan lewat gerak bibir peserta.',
+                  title: '5. Suara peserta difokuskan secara otomatis',
+                  desc: 'Aplikasi otomatis menjernihkan suara percakapan petugas dan nasabah, mengabaikan suara adzan, pengeras suara masjid, dan keramaian dari luar. Ucapan juga dicocokkan dengan gerak bibir peserta, jadi pemeriksaannya lebih tepat.',
                 },
                 {
                   icon: 'stop_circle',
-                  title: '6. Hentikan Analisis & Cek Video Tidak Sesuai',
-                  desc: 'Jika salah memasukkan video saat proses upload/analisis berjalan, klik "Hentikan" untuk membatalkan. Jika isi video tidak nyambung atau tidak ada dalam skrip yang diunggah, aplikasi otomatis memberi peringatan.',
+                  title: '6. Bila salah video, hentikan saja',
+                  desc: 'Bila video yang masuk ternyata keliru saat pemeriksaan berjalan, klik tombol “Hentikan” untuk membatalkan. Bila isi video tidak nyambung dengan skrip yang diunggah, aplikasi akan memberi peringatan dengan sendirinya.',
                 },
                 {
                   icon: 'chat',
-                  title: '7. Wadah Hasil per Video & Salin Semua WA',
-                  desc: 'Tiap video punya tab hasilnya sendiri (Video 1–Video 5) agar tidak tertukar. Jika minimal 2 video selesai, muncul tombol "Salin Semua Ringkasan WA" untuk menyalin semua ringkasan sekaligus ke grup.',
+                  title: '7. Hasil tiap video tersimpan rapi, tinggal salin ke WhatsApp',
+                  desc: 'Setiap video punya tab hasilnya sendiri (Video 1 sampai Video 5) supaya tidak tertukar. Bila sudah ada 2 video atau lebih yang selesai, ada tombol “Salin Semua Ringkasan WA” untuk menyalin semuanya sekaligus ke grup.',
                 },
                 {
                   icon: 'install_mobile',
-                  title: '8. Menu Settings, Pengingat Minggu 21.00 & PWA',
-                  desc: 'Buka menu Settings di bar bawah untuk mengatur API Key, Notifikasi Pengingat Mingguan (tiap Minggu pukul 21.00 WIB sebelum panduan reset), melihat Changelog, atau menghapus cache lokal. Di HP, pasang aplikasi ke layar utama lewat "Add to Home Screen".',
+                  title: '8. Menu Pengaturan dan pengingat hari Minggu',
+                  desc: 'Ketuk menu Pengaturan di bilah bawah untuk mengatur kunci Google, menghidupkan pengingat mingguan (setiap Minggu pukul 21.00 WIB, sebelum panduan minggu lama dibersihkan), melihat catatan pembaruan, atau membersihkan simpanan di perangkat. Di HP, aplikasi bisa dipasang di layar utama lewat pilihan “Tambahkan ke Layar Utama” (Add to Home Screen).',
                 },
                 {
                   icon: 'support_agent',
-                  title: '9. Riwayat & Q&A Bantuan Teknis',
-                  desc: 'Riwayat menyimpan 10 evaluasi terakhir di perangkat. Jika ada kendala atau pertanyaan, hubungi 0895329689737 (Fatar Dhani Muhasibi) via WhatsApp (Sen–Jum 16.00–21.00, Sab–Min 06.00–22.00) atau lewat tombol di halaman Settings.',
+                  title: '9. Riwayat dan bantuan bila menemui kendala',
+                  desc: 'Riwayat menyimpan 10 pemeriksaan terakhir di perangkat ini. Bila ada kendala atau pertanyaan, silakan hubungi nomor 0895329689737 (Fatar Dhani Muhasibi) lewat WhatsApp (Senin–Jumat pukul 16.00–21.00, Sabtu–Minggu pukul 06.00–22.00), atau lewat tombol bantuan di menu Pengaturan.',
                 },
               ].map((item) => (
                 <div
