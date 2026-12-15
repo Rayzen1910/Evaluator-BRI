@@ -1065,6 +1065,7 @@ export default function App() {
       const recorder = new MediaRecorder(filtered.stream, {
         mimeType: chosenMimeType,
         videoBitsPerSecond: 1_000_000,
+        audioBitsPerSecond: 128_000,
       });
 
       recordedChunksRef.current = [];

@@ -256,7 +256,7 @@ export async function preprocessVideoVocalFilter(
   return Promise.race([processPromise, timeoutPromise]);
 }
 
-const AUDIO_EXTRACT_SAMPLE_RATE = 24000; // 24 kHz mono WAV: lebih jernih untuk konsonan/angka dibanding 16 kHz, tetap kecil untuk speech-to-text.
+const AUDIO_EXTRACT_SAMPLE_RATE = 16000; // 16 kHz mono WAV: optimal untuk Deepgram Nova-3 & Whisper, chunk 33% lebih kecil.
 
 function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -309,16 +309,18 @@ export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
 }
 
 /**
- * Ekstrak audio murni dari file video (atau AudioBuffer terdekode) sebagai WAV mono 24000 Hz
+ * Ekstrak audio murni dari file video (atau AudioBuffer terdekode) sebagai WAV mono 16000 Hz
  * (OfflineAudioContext melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
  * `{ start, end }` (detik, timeline video asli) hanya irisan itu untuk targeted
- * re-check. Selalu menjalankan rantai kejernihan bicara offline: High-Pass 100 Hz
- * -> Presence +3 dB @ 2800 Hz -> Low-Pass 7800 Hz -> DynamicsCompressor
- * -> normalisasi puncak (maks 4x).
+ * re-check. Secara default audio diteruskan langsung tanpa rantai filter vokal (menghindari
+ * double-filtering / Noise Reduction Paradox ASR); pass `{ applyVocalFilter: true }` bila
+ * filter offline memang diinginkan. Normalisasi puncak dibatasi maks 1.8x agar hum latar
+ * di bagian senyap tidak ikut menguat.
  */
 export async function extractAudioBlobFromVideo(
   source: File | AudioBuffer,
-  rangeSec?: { start: number; end: number }
+  rangeSec?: { start: number; end: number },
+  options?: { applyVocalFilter?: boolean }
 ): Promise<Blob> {
   if (typeof OfflineAudioContext === 'undefined') {
     throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekstraksi audio.');
@@ -345,8 +347,12 @@ export async function extractAudioBlobFromVideo(
   const audioSource = offlineCtx.createBufferSource();
   audioSource.buffer = decoded;
 
-  // Rantai kejernihan bicara otomatis (OfflineAudioContext, khusus ekstraksi WAV)
-  connectVocalFilterChain(offlineCtx, audioSource, offlineCtx.destination, false);
+  if (options?.applyVocalFilter) {
+    connectVocalFilterChain(offlineCtx, audioSource, offlineCtx.destination, false);
+  } else {
+    // Default: tanpa filter vokal ganda; ASR (Deepgram/Whisper) melakukan Denoise/AGC sendiri.
+    audioSource.connect(offlineCtx.destination);
+  }
   audioSource.start(0, startSec, endSec - startSec);
 
   const rendered = await offlineCtx.startRendering();
@@ -356,9 +362,9 @@ export async function extractAudioBlobFromVideo(
     const abs = Math.abs(samples[i] || 0);
     if (abs > peak) peak = abs;
   }
-  // Peak normalization dibatasi maks 4x agar gema latar di bagian senyap tidak ikut membesar.
+  // Peak normalization dibatasi maks 1.8x agar gema/hum latar di bagian senyap tidak ikut membesar.
   if (peak > 0) {
-    const peakGain = Math.min(4, 0.99 / peak);
+    const peakGain = Math.min(1.8, 0.95 / peak);
     for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] || 0) * peakGain;
   }
   return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
