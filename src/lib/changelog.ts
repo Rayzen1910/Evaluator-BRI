@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.10';
+export const CURRENT_APP_VERSION = '2.0.11';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.10',
-    title: 'v2.0.10 (Terbaru) — Bagian Video yang Sepi Kini Dilewati Otomatis',
+    version: '2.0.11',
+    title: 'v2.0.11 (Terbaru) — Peredam Suara Latar Menyala Sendiri Saat Dibutuhkan',
     isLatest: true,
+    summary:
+      'Sekarang aplikasi bisa mendeteksi sendiri apakah video direkam di ruangan yang ramai atau sudah cukup tenang. Kalau suara latarnya ramai, peredam bising langsung menyala otomatis; kalau suaranya sudah jelas, audio dipakai apa adanya. Bapak/Ibu tidak perlu lagi menyalakan atau mematikan kotak centang "Mode Ruangan Bising" secara manual.',
+    highlights: [
+      'Kotak centang "Mode Ruangan Bising" di halaman awal sudah dihapus karena aplikasi kini memeriksa tingkat kebisingan setiap video secara otomatis.',
+      'Bila video terdeteksi direkam di ruangan ramai, suara latar diredam lebih dulu sebelum diubah menjadi tulisan, termasuk saat tombol Cek Audio dipakai.',
+      'Bila suara video sudah cukup jelas, aplikasi memakai audio aslinya tanpa peredam tambahan, sehingga proses tetap cepat dan hasilnya tetap akurat.',
+      'Saat suara latar ramai terdeteksi, aplikasi menampilkan pemberitahuan singkat bahwa peredam bising otomatis sedang diaktifkan. Semua tombol dan cara pakai lainnya tetap sama.',
+    ],
+  },
+  {
+    version: '2.0.10',
+    title: 'v2.0.10 — Bagian Video yang Sepi Kini Dilewati Otomatis',
+    isLatest: false,
     summary:
       'Sekarang, sebelum suara diubah menjadi tulisan, aplikasi memeriksa dulu bagian mana yang ada suara bicara dan bagian mana yang sepi. Bagian yang sepi langsung dilewati, jadi tulisan hasil akhirnya lebih bersih dan prosesnya lebih cepat.',
     highlights: [

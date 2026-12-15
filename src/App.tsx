@@ -230,10 +230,6 @@ export default function App() {
     () => ALL_MODEL_OPTIONS.find((m) => m.id === selectedModel) || ALL_MODEL_OPTIONS[0],
     [selectedModel]
   );
-  const [noisyRoomMode, setNoisyRoomMode] = useState<boolean>(() => {
-    const saved = safeGetItem('bri_noisy_room_mode');
-    return saved === 'true' || saved === '1';
-  });
   const supportsTabRecording = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
     const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
@@ -920,7 +916,6 @@ export default function App() {
             initialModel,
             userPrompt,
             isolateVoice,
-            noisyRoomMode,
             durationSeconds: dur,
             guides,
             auditorNotes: auditorNotes.trim() || undefined,
@@ -1292,8 +1287,7 @@ export default function App() {
         buildBoundedGuidesText(guides),
         customApiKey,
         resolveInitialModel(selectedModel, activeQueueItem?.durationSeconds ?? end),
-        recheckHint.trim(),
-        { noisyRoomMode }
+        recheckHint.trim()
       );
       setRecheckResult({ key, text });
     } catch (err) {
@@ -2482,30 +2476,6 @@ export default function App() {
                       </p>
                       <p className="text-on-warning-container">
                         <strong className="font-semibold">Kekurangan:</strong> {activeModelInfo.cons}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-start gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm">
-                    <input
-                      id="noisy-room-mode-toggle"
-                      type="checkbox"
-                      checked={noisyRoomMode}
-                      disabled={isEvaluating}
-                      aria-describedby="noisy-room-mode-helper"
-                      onChange={(e) => {
-                        const next = e.target.checked;
-                        setNoisyRoomMode(next);
-                        safeSetItem('bri_noisy_room_mode', next ? 'true' : 'false');
-                      }}
-                      className="mt-0.5 h-5 w-5 shrink-0 accent-primary disabled:opacity-60"
-                    />
-                    <div className="min-w-0">
-                      <label htmlFor="noisy-room-mode-toggle" className="font-label text-label-md text-on-surface cursor-pointer">
-                        Mode Ruangan Bising (Redam Suara Latar)
-                      </label>
-                      <p id="noisy-room-mode-helper" className="text-body-sm text-on-surface-variant">
-                        Nyalakan hanya jika video direkam di ruangan ramai (kipas, AC, atau suara orang lain). Biarkan mati jika suara sudah cukup jelas.
                       </p>
                     </div>
                   </div>

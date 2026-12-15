@@ -497,18 +497,76 @@ export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
 }
 
 /**
+ * Deteksi otomatis kebutuhan peredam bising ruangan (RNNoise) dari statistik SNR audio.
+ * Menghitung RMS per frame 20 ms (dBFS) pada mono mix hingga 60 detik pertama, mengabaikan
+ * hening digital (< -75 dBFS). Noise floor = persentil 15, speech = persentil 90.
+ * Dianggap ruangan bising bila noise floor >= -48 dBFS dan jarak speech-noise < 16 dB.
+ */
+export function detectIsNoisyAudio(decoded: AudioBuffer): boolean {
+  try {
+    const sampleRate = decoded.sampleRate;
+    if (!sampleRate || decoded.length === 0) return false;
+    const frameLen = Math.max(1, Math.round(sampleRate * 0.02));
+    const maxSamples = Math.min(decoded.length, Math.floor(sampleRate * 60));
+    const frameCount = Math.floor(maxSamples / frameLen);
+    if (frameCount === 0) return false;
+
+    const channels: Float32Array[] = [];
+    for (let c = 0; c < decoded.numberOfChannels; c++) {
+      channels.push(decoded.getChannelData(c));
+    }
+    if (channels.length === 0) return false;
+
+    const levelsDb: number[] = [];
+    for (let f = 0; f < frameCount; f++) {
+      const start = f * frameLen;
+      let sumSquares = 0;
+      for (let i = 0; i < frameLen; i++) {
+        const idx = start + i;
+        let mono = 0;
+        for (let c = 0; c < channels.length; c++) {
+          mono += channels[c][idx] || 0;
+        }
+        mono /= channels.length;
+        sumSquares += mono * mono;
+      }
+      const rms = Math.sqrt(sumSquares / frameLen);
+      const db = rms > 0 ? 20 * Math.log10(rms) : -Infinity;
+      if (db >= -75) levelsDb.push(db);
+    }
+    if (levelsDb.length === 0) return false;
+
+    levelsDb.sort((a, b) => a - b);
+    const percentile = (p: number): number => {
+      const pos = (p / 100) * (levelsDb.length - 1);
+      const lo = Math.floor(pos);
+      const hi = Math.ceil(pos);
+      if (lo === hi) return levelsDb[lo];
+      const frac = pos - lo;
+      return levelsDb[lo] * (1 - frac) + levelsDb[hi] * frac;
+    };
+    const noiseFloorDb = percentile(15);
+    const speechDb = percentile(90);
+    return noiseFloorDb >= -48 && speechDb - noiseFloorDb < 16;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Ekstrak audio murni dari file video (atau AudioBuffer terdekode) sebagai WAV mono 16000 Hz
  * (OfflineAudioContext melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
  * `{ start, end }` (detik, timeline video asli) hanya irisan itu untuk targeted
  * re-check. Secara default audio diteruskan langsung tanpa rantai filter vokal (menghindari
  * double-filtering / Noise Reduction Paradox ASR); pass `{ applyVocalFilter: true }` bila
- * filter offline memang diinginkan. Normalisasi puncak dibatasi maks 1.8x agar hum latar
- * di bagian senyap tidak ikut menguat.
+ * filter offline memang diinginkan. Peredam bising RNNoise otomatis aktif bila
+ * `noisyRoomMode` `'auto'`/`undefined` dan audio terdeteksi bising; `true`/`false` memaksa.
+ * Normalisasi puncak dibatasi maks 1.8x agar hum latar di bagian senyap tidak ikut menguat.
  */
 export async function extractAudioBlobFromVideo(
   source: File | AudioBuffer,
   rangeSec?: { start: number; end: number },
-  options?: { applyVocalFilter?: boolean; noisyRoomMode?: boolean }
+  options?: { applyVocalFilter?: boolean; noisyRoomMode?: boolean | 'auto' }
 ): Promise<Blob> {
   if (typeof OfflineAudioContext === 'undefined') {
     throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekstraksi audio.');
@@ -530,8 +588,13 @@ export async function extractAudioBlobFromVideo(
     );
   }
 
+  const noisyRoomMode =
+    options?.noisyRoomMode === undefined || options.noisyRoomMode === 'auto'
+      ? detectIsNoisyAudio(decoded)
+      : options.noisyRoomMode;
+
   let samples: Float32Array;
-  if (options?.noisyRoomMode) {
+  if (noisyRoomMode) {
     // Mode ruangan bising: denoise lokal RNNoise WASM (48k -> proses frame 480 -> 16k) tanpa filter vokal ganda.
     samples = await denoiseMonoWithRnnoise(decoded, startSec, endSec);
   } else {
