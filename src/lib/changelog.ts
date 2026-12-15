@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.9';
+export const CURRENT_APP_VERSION = '2.0.10';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.9',
-    title: 'v2.0.9 (Terbaru) — Opsi Baru untuk Video yang Direkam di Ruangan Ramai',
+    version: '2.0.10',
+    title: 'v2.0.10 (Terbaru) — Bagian Video yang Sepi Kini Dilewati Otomatis',
     isLatest: true,
+    summary:
+      'Sekarang, sebelum suara diubah menjadi tulisan, aplikasi memeriksa dulu bagian mana yang ada suara bicara dan bagian mana yang sepi. Bagian yang sepi langsung dilewati, jadi tulisan hasil akhirnya lebih bersih dan prosesnya lebih cepat.',
+    highlights: [
+      'Bagian video yang hanya berisi diam atau sepi kini dilewati otomatis sebelum diubah menjadi tulisan, sehingga tidak ada tulisan kosong atau suara latar yang ikut tercatat.',
+      'Hanya bagian yang benar-benar ada suara orang berbicara yang diproses, jadi pemeriksaan suara berjalan lebih cepat.',
+      'Waktu bicara pada setiap tulisan tetap sama seperti waktu aslinya di video, jadi tetap mudah ditemukan saat diperiksa ulang.',
+      'Bila pemeriksa bagian sepi ini tidak bisa berjalan, aplikasi tetap memakai cara lama. Semua tombol dan cara pakai lainnya tidak berubah.',
+    ],
+  },
+  {
+    version: '2.0.9',
+    title: 'v2.0.9 — Opsi Baru untuk Video yang Direkam di Ruangan Ramai',
+    isLatest: false,
     summary:
       'Sekarang ada pilihan baru "Mode Ruangan Bising" di halaman awal, tepat di bawah pilihan model AI penilai. Pilihan ini membantu meredam suara latar seperti kipas, AC, atau suara orang lain, supaya suara petugas dan nasabah lebih mudah didengar dengan jelas. Pilihan ini cukup dinyalakan hanya bila videonya memang direkam di ruangan yang ramai.',
     highlights: [

@@ -33,7 +33,7 @@ import {
   type GuideImageMimeType,
   type ReverifyRange,
 } from './evaluatorCore';
-import { decodeVideoAudioBuffer, extractAudioBlobFromVideo } from './audioFilter';
+import { decodeVideoAudioBuffer, detectSpeechSegments, extractAudioBlobFromVideo } from './audioFilter';
 import { extractVideoVisionTelemetry } from './visionTelemetry';
 import { getLearningContextForPrompt, getPersistentGlossary } from './learningStore';
 
@@ -1620,6 +1620,7 @@ const MAX_GROQ_WAV_BYTES = 20 * 1024 * 1024;
  * Transkripsi Groq Whisper (`whisper-large-v3`) via /api/groq/transcribe untuk rentang [startSec, endSec]:
  * WAV diiris dalam chunk < 20 MB agar aman di bawah batas 25 MB Groq,
  * memakai kunci `custom_groq_key` atau fallback env server. Endpoint gagal -> throw agar fallback ke Deepgram/Gemini.
+ * VAD lokal (Silero) melewati chunk diam total; VAD gagal (`null`) -> chunk penuh seperti semula.
  */
 async function transcribeWithGroqWhisper(params: {
   sourceFile: File;
@@ -1650,19 +1651,8 @@ async function transcribeWithGroqWhisper(params: {
   const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
   let processed = 0;
 
-  while (queue.length > 0) {
-    const range = queue.shift()!;
-    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec }, { noisyRoomMode });
-    if (slice.size > MAX_GROQ_WAV_BYTES && range.endSec - range.startSec > 10) {
-      const mid = Math.floor((range.startSec + range.endSec) / 2);
-      queue.unshift(
-        { startSec: range.startSec, endSec: mid },
-        { startSec: Math.max(range.startSec, mid - 3), endSec: range.endSec }
-      );
-      continue;
-    }
-    processed += 1;
-    params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
+  // Satu irisan -> /api/groq/transcribe; timestamp utterance digeser dari offsetSec irisan itu.
+  const transcribeSlice = async (slice: Blob, offsetSec: number): Promise<void> => {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     let res: Response;
     for (;;) {
@@ -1695,17 +1685,56 @@ async function transcribeWithGroqWhisper(params: {
         seen.add(fallbackText);
         lines.push(fallbackText);
       }
-      continue;
+      return;
     }
     for (const u of utterances) {
       const text = (u.text || '').trim();
       if (!text) continue;
-      const line = `[${formatDeepgramTimestamp(range.startSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
+      const line = `[${formatDeepgramTimestamp(offsetSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
       const key = line.replace(/\s+/g, ' ');
       if (seen.has(key)) continue;
       seen.add(key);
       lines.push(line);
     }
+  };
+
+  while (queue.length > 0) {
+    const range = queue.shift()!;
+    const speechSegments = await detectSpeechSegments(decodedAudio, {
+      start: range.startSec,
+      end: range.endSec,
+    });
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (speechSegments !== null && speechSegments.length === 0) {
+      processed += 1;
+      params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
+      continue;
+    }
+    if (speechSegments !== null) {
+      processed += 1;
+      params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
+      for (const seg of speechSegments) {
+        const segSlice = await extractAudioBlobFromVideo(
+          decodedAudio,
+          { start: seg.startSec, end: seg.endSec },
+          { noisyRoomMode }
+        );
+        await transcribeSlice(segSlice, seg.startSec);
+      }
+      continue;
+    }
+    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec }, { noisyRoomMode });
+    if (slice.size > MAX_GROQ_WAV_BYTES && range.endSec - range.startSec > 10) {
+      const mid = Math.floor((range.startSec + range.endSec) / 2);
+      queue.unshift(
+        { startSec: range.startSec, endSec: mid },
+        { startSec: Math.max(range.startSec, mid - 3), endSec: range.endSec }
+      );
+      continue;
+    }
+    processed += 1;
+    params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
+    await transcribeSlice(slice, range.startSec);
   }
   return lines.join('\n').trim();
 }
