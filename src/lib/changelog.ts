@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.11';
+export const CURRENT_APP_VERSION = '2.0.12';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.11',
-    title: 'v2.0.11 (Terbaru) — Peredam Suara Latar Menyala Sendiri Saat Dibutuhkan',
+    version: '2.0.12',
+    title: 'v2.0.12 (Terbaru) — Perlindungan Keamanan Lebih Ketat',
     isLatest: true,
+    summary:
+      'Pembaruan kecil ini memperketat perlindungan keamanan aplikasi. Kunci Google milik Bapak/Ibu sekarang selalu diminta langsung dari perangkat sendiri setiap kali aplikasi meminta bantuan penilaian video, jadi tidak ada lagi kunci cadangan dari server yang dipakai bersama.',
+    highlights: [
+      'Setiap permintaan penilaian video kini wajib memakai Kunci Google milik Bapak/Ibu sendiri yang tersimpan di perangkat ini.',
+      'Bila Kunci Google belum diisi, aplikasi langsung menolak permintaan dengan pesan yang jelas agar kunci tidak terpakai oleh orang lain.',
+      'Cara pakai, tombol, dan tampilan aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.11',
+    title: 'v2.0.11 — Peredam Suara Latar Menyala Sendiri Saat Dibutuhkan',
+    isLatest: false,
     summary:
       'Sekarang aplikasi bisa mendeteksi sendiri apakah video direkam di ruangan yang ramai atau sudah cukup tenang. Kalau suara latarnya ramai, peredam bising langsung menyala otomatis; kalau suaranya sudah jelas, audio dipakai apa adanya. Bapak/Ibu tidak perlu lagi menyalakan atau mematikan kotak centang "Mode Ruangan Bising" secara manual.',
     highlights: [

@@ -309,12 +309,17 @@ function inferVideoMimeType(filename: string, providedMime?: string): string {
   return "video/mp4";
 }
 
-function getGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+function resolveRequestApiKey(req: Request): string | undefined {
+  const raw = req.headers["x-gemini-api-key"];
+  if (Array.isArray(raw)) {
+    return raw[0]?.trim() || undefined;
+  }
+  return typeof raw === "string" ? raw.trim() || undefined : undefined;
+}
+
+function getGeminiClient(apiKey: string): GoogleGenAI {
   if (!apiKey) {
-    throw new Error(
-      "GEMINI_API_KEY belum terpasang di server. Silakan periksa konfigurasi pada panel Settings > Secrets."
-    );
+    throw new Error("API Key Gemini belum diisi.");
   }
   return new GoogleGenAI({
     apiKey,
@@ -407,9 +412,19 @@ async function processEvaluationJob(params: {
   userPrompt: string;
   isolateVoice: boolean;
   durationSeconds?: number;
+  apiKey: string;
 }): Promise<void> {
-  const { jobId, tempFilePath, originalFilename, mimeType, initialModel, userPrompt, isolateVoice, durationSeconds } =
-    params;
+  const {
+    jobId,
+    tempFilePath,
+    originalFilename,
+    mimeType,
+    initialModel,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    apiKey
+  } = params;
 
   const updateJob = (patch: Partial<JobRecord>) => {
     const existing = jobs.get(jobId);
@@ -422,7 +437,7 @@ async function processEvaluationJob(params: {
   let ai: GoogleGenAI | undefined;
 
   try {
-    ai = getGeminiClient();
+    ai = getGeminiClient(apiKey);
 
     updateJob({
       status: "uploading",
@@ -590,7 +605,7 @@ async function processEvaluationJob(params: {
         const status = getHttpStatusFromError(err);
         if (status === 400 || status === 401 || status === 403) {
           throw new Error(
-            `Akses API ditolak atau konfigurasi tidak valid (Error ${status}). Periksa GEMINI_API_KEY di panel Settings > Secrets.`
+            `Akses API ditolak atau konfigurasi tidak valid (Error ${status}). Periksa API Key Gemini di Pengaturan.`
           );
         }
 
@@ -711,10 +726,8 @@ app.post("/api/evaluate/chunk-init", (req: Request, res: Response) => {
     return;
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    res.status(500).json({
-      error: "GEMINI_API_KEY belum terpasang di server. Silakan periksa konfigurasi pada panel Settings > Secrets."
-    });
+  if (!resolveRequestApiKey(req)) {
+    res.status(401).json({ error: "API Key Gemini belum diisi." });
     return;
   }
 
@@ -790,6 +803,12 @@ app.post("/api/evaluate/chunk-complete/:uploadId", (req: Request, res: Response)
     return;
   }
 
+  const apiKey = resolveRequestApiKey(req);
+  if (!apiKey) {
+    res.status(401).json({ error: "API Key Gemini belum diisi." });
+    return;
+  }
+
   if (session.receivedChunks.size !== session.totalChunks) {
     res.status(400).json({
       error: `Bagian video belum lengkap (${session.receivedChunks.size}/${session.totalChunks}).`
@@ -857,7 +876,8 @@ app.post("/api/evaluate/chunk-complete/:uploadId", (req: Request, res: Response)
     initialModel,
     userPrompt,
     isolateVoice,
-    durationSeconds
+    durationSeconds,
+    apiKey
   });
 
   res.json({ jobId });
@@ -865,14 +885,12 @@ app.post("/api/evaluate/chunk-complete/:uploadId", (req: Request, res: Response)
 
 app.post("/api/evaluate/start", upload.single("video"), (req: Request, res: Response) => {
   try {
-    if (!process.env.GEMINI_API_KEY) {
+    const apiKey = resolveRequestApiKey(req);
+    if (!apiKey) {
       if (req.file && fs.existsSync(req.file.path)) {
         fs.unlinkSync(req.file.path);
       }
-      res.status(500).json({
-        error:
-          "GEMINI_API_KEY belum terpasang di server. Silakan periksa konfigurasi pada panel Settings > Secrets."
-      });
+      res.status(401).json({ error: "API Key Gemini belum diisi." });
       return;
     }
 
@@ -916,7 +934,8 @@ app.post("/api/evaluate/start", upload.single("video"), (req: Request, res: Resp
       initialModel,
       userPrompt,
       isolateVoice,
-      durationSeconds
+      durationSeconds,
+      apiKey
     });
 
     res.json({ jobId });
