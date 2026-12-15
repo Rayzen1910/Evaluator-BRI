@@ -10,11 +10,13 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "postinstall": "node scripts/copy-vad-assets.mjs",
     "pack:ext": "tar -a -cf public/evaluator-bri-extension.zip -C ../evaluator-bri-extension --exclude=.git --exclude=*.tmp --exclude=*.bak --exclude=.DS_Store ."
   },
   "dependencies": {
     "@google/genai": "^3.7.0",
     "@mediapipe/tasks-vision": "^1.4.0",
+    "@ricky0123/vad-web": "^0.0.31",
     "@shiguredo/rnnoise-wasm": "^2025.1.5",
     "@tailwindcss/vite": "^4.3.3",
     "@types/multer": "^2.3.0",
@@ -26,6 +28,7 @@
     "mammoth": "^1.13.1",
     "motion": "^12.23.24",
     "multer": "^2.5.0",
+    "onnxruntime-web": "^1.31.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",

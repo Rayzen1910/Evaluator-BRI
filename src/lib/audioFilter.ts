@@ -356,6 +356,96 @@ async function denoiseMonoWithRnnoise(
   }
 }
 
+const VAD_SAMPLE_RATE = 16000;
+const VAD_ASSET_BASE_PATH = '/vad/';
+const VAD_MERGE_GAP_SEC = 1.5;
+const VAD_PAD_SEC = 0.3;
+
+type NonRealTimeVad = import('@ricky0123/vad-web').NonRealTimeVAD;
+
+let nonRealTimeVadPromise: Promise<NonRealTimeVad> | null = null;
+
+/**
+ * Lazy-load singleton NonRealTimeVAD (Silero VAD + ONNX Runtime WASM).
+ * Aset model & runtime dilayani same-origin dari `/vad/` agar lolos CSP
+ * `script-src 'self' 'wasm-unsafe-eval'`.
+ */
+export function getNonRealTimeVad(): Promise<NonRealTimeVad> {
+  if (!nonRealTimeVadPromise) {
+    nonRealTimeVadPromise = import('@ricky0123/vad-web')
+      .then((mod) =>
+        mod.NonRealTimeVAD.new({
+          modelURL: `${VAD_ASSET_BASE_PATH}silero_vad_legacy.onnx`,
+          ortConfig: (ort) => {
+            ort.env.wasm.wasmPaths = VAD_ASSET_BASE_PATH;
+          },
+        })
+      )
+      .catch((err) => {
+        // Izinkan percobaan berikutnya memuat ulang jika WASM/model gagal.
+        nonRealTimeVadPromise = null;
+        throw err;
+      });
+  }
+  return nonRealTimeVadPromise;
+}
+
+/**
+ * Deteksi segmen bicara lokal dengan Silero VAD pada rentang `rangeSec`.
+ * Segmen berdekatan (< 1.5 dtk) digabung lalu di-pad 0.3 dtk (clamp ke rentang).
+ * Mengembalikan `null` bila VAD gagal dimuat/dijalankan agar pemanggil fallback
+ * ke transkripsi penuh.
+ */
+export async function detectSpeechSegments(
+  source: File | AudioBuffer,
+  rangeSec: { start: number; end: number }
+): Promise<Array<{ startSec: number; endSec: number }> | null> {
+  try {
+    if (!Number.isFinite(rangeSec.start) || !Number.isFinite(rangeSec.end)) {
+      throw new Error('rangeSec tidak valid: start dan end harus angka berhingga (detik).');
+    }
+    const decoded = source instanceof File ? await decodeVideoAudioBuffer(source) : source;
+    const rangeStart = Math.max(0, rangeSec.start);
+    const rangeEnd = Math.min(decoded.duration, rangeSec.end);
+    if (!(rangeEnd > rangeStart)) {
+      throw new Error(
+        `Rentang audio tidak valid: [${rangeSec.start}, ${rangeSec.end}] di luar durasi audio ${decoded.duration} detik.`
+      );
+    }
+
+    const samples16k = await renderMonoSlice(decoded, rangeStart, rangeEnd, VAD_SAMPLE_RATE);
+    const vad = await getNonRealTimeVad();
+
+    const detected: Array<{ startSec: number; endSec: number }> = [];
+    // `seg.start`/`seg.end` dari NonRealTimeVAD.run() dalam milidetik
+    // (rumus internal: frameIndex * 1536 / 16 = ms untuk frame 96 ms @16 kHz).
+    for await (const seg of vad.run(samples16k, VAD_SAMPLE_RATE)) {
+      detected.push({
+        startSec: rangeStart + seg.start / 1000,
+        endSec: rangeStart + seg.end / 1000,
+      });
+    }
+
+    const merged: Array<{ startSec: number; endSec: number }> = [];
+    for (const seg of detected) {
+      const prev = merged[merged.length - 1];
+      if (prev && seg.startSec - prev.endSec < VAD_MERGE_GAP_SEC) {
+        prev.endSec = Math.max(prev.endSec, seg.endSec);
+      } else {
+        merged.push({ startSec: seg.startSec, endSec: seg.endSec });
+      }
+    }
+
+    return merged.map(({ startSec, endSec }) => ({
+      startSec: Math.max(rangeStart, startSec - VAD_PAD_SEC),
+      endSec: Math.min(rangeEnd, endSec + VAD_PAD_SEC),
+    }));
+  } catch (err) {
+    console.warn('Silero VAD gagal; fallback ke transkripsi penuh.', err);
+    return null;
+  }
+}
+
 function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
