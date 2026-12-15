@@ -146,7 +146,12 @@ sw.addEventListener('push', (event: SwPushEvent) => {
 sw.addEventListener('notificationclick', (event: SwNotificationEvent) => {
   event.notification.close();
   const notifData = (event.notification.data || {}) as { url?: string };
-  const targetUrl = typeof notifData.url === 'string' && notifData.url.startsWith('/') ? notifData.url : '/';
+  const targetUrl =
+    typeof notifData.url === 'string' &&
+    notifData.url.startsWith('/') &&
+    !notifData.url.startsWith('//')
+      ? notifData.url
+      : '/';
 
   event.waitUntil(
     (async () => {

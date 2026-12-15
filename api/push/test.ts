@@ -17,7 +17,7 @@ export default async function handler(req: NodeReq, res: ServerResponse): Promis
 
   const rawDelay = Number(body.delaySeconds ?? 0);
   const delaySeconds = Number.isFinite(rawDelay)
-    ? Math.max(0, Math.min(15, Math.round(rawDelay)))
+    ? Math.max(0, Math.min(5, Math.round(rawDelay)))
     : 0;
 
   upsertPushSubscription(subscription, true);

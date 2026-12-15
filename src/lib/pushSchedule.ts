@@ -27,6 +27,24 @@ export function isWibSundayReminderWindow(date = new Date()): boolean {
   return wib.dayOfWeek === 0 && wib.hour >= 21;
 }
 
+const ALLOWED_PUSH_HOSTS = [
+  'fcm.googleapis.com',
+  'android.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'push.apple.com',
+  'notify.windows.com',
+  'push.opera.com',
+  'push.samsungosp.com',
+  'wns.windows.com',
+  'push.services.mozilla.com',
+] as const;
+
+function isAllowedPushHost(host: string): boolean {
+  return ALLOWED_PUSH_HOSTS.some(
+    (allowed) => host === allowed || host.endsWith(`.${allowed}`)
+  );
+}
+
 export function isValidPushEndpointUrl(rawEndpoint: unknown): rawEndpoint is string {
   if (typeof rawEndpoint !== 'string') return false;
   const trimmed = rawEndpoint.trim();
@@ -43,33 +61,30 @@ export function isValidPushEndpointUrl(rawEndpoint: unknown): rawEndpoint is str
   if (parsed.port && parsed.port !== '443') return false;
 
   const host = parsed.hostname.toLowerCase();
+  if (!host) return false;
+
+  // Reject all raw IPv4/IPv6 literals, including bracketed IPv6 and numeric forms.
   if (
-    !host ||
+    host.startsWith('[') ||
+    host.endsWith(']') ||
+    host.includes(':') ||
+    host.includes('%')
+  ) {
+    return false;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
+  if (/^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+)){0,3}$/i.test(host)) return false;
+
+  if (
     host === 'localhost' ||
+    host.endsWith('.localhost') ||
     host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host === '::1' ||
-    host.startsWith('[::1]')
+    host.endsWith('.internal')
   ) {
     return false;
   }
 
-  const ipv4Match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4Match) {
-    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
-    if (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    ) {
-      return false;
-    }
-  }
-
-  return true;
+  return isAllowedPushHost(host);
 }
 
 export interface ValidatedPushSubscription {

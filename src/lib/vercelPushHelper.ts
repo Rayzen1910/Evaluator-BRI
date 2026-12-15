@@ -4,6 +4,8 @@ export interface NodeReq extends IncomingMessage {
   body?: unknown;
 }
 
+const MAX_JSON_BODY_BYTES = 64 * 1024;
+
 export async function readNodeJsonBody(req: NodeReq): Promise<Record<string, unknown>> {
   if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) {
     return req.body as Record<string, unknown>;
@@ -17,8 +19,14 @@ export async function readNodeJsonBody(req: NodeReq): Promise<Record<string, unk
     }
   }
   const chunks: Buffer[] = [];
+  let totalBytes = 0;
   for await (const chunk of req) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    totalBytes += buf.length;
+    if (totalBytes > MAX_JSON_BODY_BYTES) {
+      return {};
+    }
+    chunks.push(buf);
   }
   if (chunks.length === 0) return {};
   try {
