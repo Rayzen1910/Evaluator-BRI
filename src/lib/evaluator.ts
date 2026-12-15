@@ -1949,40 +1949,85 @@ async function generateDirectContent(params: {
   } else {
     stage(5, 'Transkripsi audio-only', 'Mendengarkan audio murni & mentranskripsikan verbatim...');
     onProgress?.(72);
-    // Prioritas transkripsi audio-only: Groq Whisper -> Deepgram Nova-3 -> Gemini 24 kHz.
+    // Prioritas transkripsi audio-only: Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi,
+    // satu STT bila hanya satu kunci terisi, lalu Gemini 24 kHz bila semua STT gagal/tidak ada kunci.
     if (sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0) {
       let sttProviderLabel = '';
-      try {
-        audioText = await transcribeWithGroqWhisper({
+      const hasGroq = getCustomGroqKeys().length > 0;
+      const hasDeepgram = getCustomDeepgramKeys().length > 0;
+      const fullEndSec = Math.floor(durationSeconds);
+      const runGroq = () =>
+        transcribeWithGroqWhisper({
           sourceFile,
           startSec: 0,
-          endSec: Math.floor(durationSeconds),
+          endSec: fullEndSec,
           guidesText,
           signal,
           onChunk: (i, n, s, e) =>
             stage(5, 'Transkripsi audio-only', `Groq Whisper audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
         });
-        if (audioText) sttProviderLabel = 'Groq Whisper';
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+      const runDeepgram = () =>
+        transcribeWithDeepgram({
+          sourceFile,
+          startSec: 0,
+          endSec: fullEndSec,
+          guidesText,
+          signal,
+          onChunk: (i, n, s, e) =>
+            stage(5, 'Transkripsi audio-only', `Deepgram Nova-3 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
+        });
+      if (hasGroq && hasDeepgram) {
         stage(
           5,
           'Transkripsi audio-only',
-          'Transkripsi Groq Whisper gagal; beralih ke Deepgram/Gemini...'
+          'Dual-STT: Deepgram Nova-3 dan Groq Whisper berjalan bersamaan untuk saling memeriksa...'
         );
-        audioText = '';
-      }
-      if (!audioText) {
+        const [groqResult, deepgramResult] = await Promise.allSettled([runGroq(), runDeepgram()]);
+        if (
+          groqResult.status === 'rejected' &&
+          groqResult.reason instanceof DOMException &&
+          groqResult.reason.name === 'AbortError'
+        ) {
+          throw groqResult.reason;
+        }
+        if (
+          deepgramResult.status === 'rejected' &&
+          deepgramResult.reason instanceof DOMException &&
+          deepgramResult.reason.name === 'AbortError'
+        ) {
+          throw deepgramResult.reason;
+        }
+        const groqText = groqResult.status === 'fulfilled' ? groqResult.value.trim() : '';
+        const dgText = deepgramResult.status === 'fulfilled' ? deepgramResult.value.trim() : '';
+        if (groqText && dgText) {
+          audioText = `[TRANSKRIP A — DEEPGRAM NOVA-3 (Pembicara & Timestamp)]\n${dgText}\n\n[TRANSKRIP B — GROQ WHISPER LARGE-V3 (Pembanding Kata)]\n${groqText}`;
+          sttProviderLabel = 'Dual-STT (Deepgram + Groq)';
+        } else if (dgText) {
+          audioText = dgText;
+          sttProviderLabel = 'Deepgram';
+        } else if (groqText) {
+          audioText = groqText;
+          sttProviderLabel = 'Groq Whisper';
+        } else {
+          stage(5, 'Transkripsi audio-only', 'Dual-STT gagal; beralih ke transkripsi Gemini...');
+          audioText = '';
+        }
+      } else if (hasGroq) {
         try {
-          audioText = await transcribeWithDeepgram({
-            sourceFile,
-            startSec: 0,
-            endSec: Math.floor(durationSeconds),
-            guidesText,
-            signal,
-            onChunk: (i, n, s, e) =>
-              stage(5, 'Transkripsi audio-only', `Deepgram Nova-3 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
-          });
+          audioText = await runGroq();
+          if (audioText) sttProviderLabel = 'Groq Whisper';
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          stage(
+            5,
+            'Transkripsi audio-only',
+            'Transkripsi Groq Whisper gagal; beralih ke transkripsi Gemini...'
+          );
+          audioText = '';
+        }
+      } else if (hasDeepgram) {
+        try {
+          audioText = await runDeepgram();
           if (audioText) sttProviderLabel = 'Deepgram';
         } catch (err) {
           if (err instanceof DOMException && err.name === 'AbortError') throw err;
@@ -2331,29 +2376,53 @@ export async function recheckAudioSegment(
   const paddedStartSec = Math.max(0, startSec - 4);
   const paddedEndSec = dur && Number.isFinite(dur) && dur > 0 ? Math.min(dur, endSec + 4) : endSec + 4;
 
-  // Prioritas "Cek Audio": Groq Whisper -> Deepgram Nova-3 -> Gemini audio-only;
+  // Prioritas "Cek Audio": Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi,
+  // satu STT bila hanya satu kunci terisi, lalu Gemini audio-only bila semua gagal/tidak ada kunci;
   // klip audio diberi padding +-4 dtk agar STT mendapat konteks sekitar tanpa halusinasi klip pendek.
   let sttText = '';
-  let engineTag: 'Groq Whisper' | 'Deepgram' | 'Gemini Audio' = 'Gemini Audio';
-  try {
-    sttText = await transcribeWithGroqWhisper({
+  let engineTag: 'Dual-STT' | 'Groq Whisper' | 'Deepgram' | 'Gemini Audio' = 'Gemini Audio';
+  const hasGroq = getCustomGroqKeys().length > 0;
+  const hasDeepgram = getCustomDeepgramKeys().length > 0;
+  const runGroq = () =>
+    transcribeWithGroqWhisper({
       sourceFile: file,
       startSec: paddedStartSec,
       endSec: paddedEndSec,
       guidesText,
     });
-    if (sttText) engineTag = 'Groq Whisper';
-  } catch {
-    sttText = '';
-  }
-  if (!sttText) {
+  const runDeepgram = () =>
+    transcribeWithDeepgram({
+      sourceFile: file,
+      startSec: paddedStartSec,
+      endSec: paddedEndSec,
+      guidesText,
+    });
+  if (hasGroq && hasDeepgram) {
+    const [groqResult, deepgramResult] = await Promise.allSettled([runGroq(), runDeepgram()]);
+    const groqText = groqResult.status === 'fulfilled' ? groqResult.value.trim() : '';
+    const dgText = deepgramResult.status === 'fulfilled' ? deepgramResult.value.trim() : '';
+    if (groqText && dgText) {
+      sttText = `[TRANSKRIP A — DEEPGRAM NOVA-3 (Pembicara & Timestamp)]\n${dgText}\n\n[TRANSKRIP B — GROQ WHISPER LARGE-V3 (Pembanding Kata)]\n${groqText}`;
+      engineTag = 'Dual-STT';
+    } else if (dgText) {
+      sttText = dgText;
+      engineTag = 'Deepgram';
+    } else if (groqText) {
+      sttText = groqText;
+      engineTag = 'Groq Whisper';
+    } else {
+      sttText = '';
+    }
+  } else if (hasGroq) {
     try {
-      sttText = await transcribeWithDeepgram({
-        sourceFile: file,
-        startSec: paddedStartSec,
-        endSec: paddedEndSec,
-        guidesText,
-      });
+      sttText = await runGroq();
+      if (sttText) engineTag = 'Groq Whisper';
+    } catch {
+      sttText = '';
+    }
+  } else if (hasDeepgram) {
+    try {
+      sttText = await runDeepgram();
       if (sttText) engineTag = 'Deepgram';
     } catch {
       sttText = '';

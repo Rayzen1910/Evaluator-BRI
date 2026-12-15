@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.7';
+export const CURRENT_APP_VERSION = '2.0.8';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.7',
-    title: 'v2.0.7 (Terbaru) — Suara Lebih Jelas & Istilah BRI Lebih Tepat',
+    version: '2.0.8',
+    title: 'v2.0.8 (Terbaru) — Suara Diperiksa Dua Alat Sekaligus, Hasilnya Lebih Jelas',
     isLatest: true,
+    summary:
+      'Sekarang bila Bapak/Ibu sudah mengisi kunci Groq dan kunci Deepgram sekaligus, suara pada video didengarkan oleh kedua alat pendengar itu pada saat yang sama. Hasil keduanya lalu saling diperiksa, dan Google memeriksa lagi bunyi aslinya, supaya kata, angka, dan istilah BRI lebih jelas dan tidak mudah salah dengar.',
+    highlights: [
+      'Dua alat pendengar suara (Groq dan Deepgram) kini bekerja bersamaan, bukan bergantian, sehingga hasil tulisan lebih cepat diperiksa dua kali.',
+      'Deepgram dipakai sebagai pegangan utama untuk urutan bicara dan waktu setiap ucapan, sedangkan Groq dipakai untuk memeriksa kata Bahasa Indonesia, angka, dan istilah BRI-nya.',
+      'Google tetap memeriksa bunyi asli suaranya sebelum tulisan dipakai untuk menilai, dan tidak boleh menambah kata yang sebenarnya tidak diucapkan.',
+      'Bila hanya satu kunci yang diisi, aplikasi tetap berjalan dengan satu alat pendengar itu saja. Bila keduanya kosong atau gagal, aplikasi tetap memakai Google seperti sebelumnya, dan semua tombol serta cara pakai tetap sama.',
+    ],
+  },
+  {
+    version: '2.0.7',
+    title: 'v2.0.7 — Suara Lebih Jelas & Istilah BRI Lebih Tepat',
+    isLatest: false,
     summary:
       'Pembaruan kecil ini membuat suara pada video lebih jelas saat diubah menjadi tulisan. Istilah khas BRI seperti BRImo, BritAma, QLola, QRIS, IKO, dan Tabungan Emas kini lebih mudah dikenali, dan bagian audio yang hanya berisi hening atau suara latar tidak lagi dianggap sebagai ucapan.',
     highlights: [
