@@ -1533,13 +1533,14 @@ async function transcribeWithDeepgram(params: {
   startSec: number;
   endSec: number;
   guidesText: string;
+  noisyRoomMode?: boolean;
   signal?: AbortSignal;
   onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
 }): Promise<string> {
   const apiKeys = getCustomDeepgramKeys();
   if (apiKeys.length === 0) return '';
   let keyIdx = 0;
-  const { sourceFile, startSec, endSec, signal } = params;
+  const { sourceFile, startSec, endSec, noisyRoomMode, signal } = params;
   if (!(endSec > startSec)) return '';
   const ranges: { startSec: number; endSec: number }[] = [];
   for (let s = startSec; s < endSec; s += 67) {
@@ -1570,7 +1571,7 @@ async function transcribeWithDeepgram(params: {
   for (let i = 0; i < ranges.length; i++) {
     const range = ranges[i];
     params.onChunk?.(i + 1, ranges.length, range.startSec, range.endSec);
-    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec });
+    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec }, { noisyRoomMode });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     let res: Response;
     for (;;) {
@@ -1625,10 +1626,11 @@ async function transcribeWithGroqWhisper(params: {
   startSec: number;
   endSec: number;
   guidesText?: string;
+  noisyRoomMode?: boolean;
   signal?: AbortSignal;
   onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
 }): Promise<string> {
-  const { sourceFile, startSec, endSec, signal } = params;
+  const { sourceFile, startSec, endSec, noisyRoomMode, signal } = params;
   if (!(endSec > startSec)) return '';
   const apiKeys = getCustomGroqKeys();
   let keyIdx = 0;
@@ -1650,7 +1652,7 @@ async function transcribeWithGroqWhisper(params: {
 
   while (queue.length > 0) {
     const range = queue.shift()!;
-    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec });
+    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec }, { noisyRoomMode });
     if (slice.size > MAX_GROQ_WAV_BYTES && range.endSec - range.startSec > 10) {
       const mid = Math.floor((range.startSec + range.endSec) / 2);
       queue.unshift(
@@ -1831,6 +1833,7 @@ async function generateDirectContent(params: {
   auditMode?: AuditMode;
   auditorNotes?: string;
   isolateVoice: boolean;
+  noisyRoomMode?: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
   stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string };
@@ -1849,6 +1852,7 @@ async function generateDirectContent(params: {
     modelPresetId,
     userPrompt,
     isolateVoice,
+    noisyRoomMode,
     durationSeconds,
     compactRetry,
     onStatus,
@@ -1962,6 +1966,7 @@ async function generateDirectContent(params: {
           startSec: 0,
           endSec: fullEndSec,
           guidesText,
+          noisyRoomMode,
           signal,
           onChunk: (i, n, s, e) =>
             stage(5, 'Transkripsi audio-only', `Groq Whisper audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
@@ -1972,6 +1977,7 @@ async function generateDirectContent(params: {
           startSec: 0,
           endSec: fullEndSec,
           guidesText,
+          noisyRoomMode,
           signal,
           onChunk: (i, n, s, e) =>
             stage(5, 'Transkripsi audio-only', `Deepgram Nova-3 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
@@ -2155,7 +2161,7 @@ async function generateDirectContent(params: {
             'Transkripsi audio-only',
             `Audio ${i + 1}/${ranges.length}: mentranskripsikan ${startSec}-${endSec} dtk...`
           );
-          const slice = await extractAudioBlobFromVideo(decodedAudio, { start: startSec, end: endSec });
+          const slice = await extractAudioBlobFromVideo(decodedAudio, { start: startSec, end: endSec }, { noisyRoomMode });
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
           const uploaded = await uploadDirectWithApiKey({
             file: toWavFile(slice, sourceFile.name, `_audio${i + 1}`),
@@ -2290,7 +2296,7 @@ async function generateDirectContent(params: {
     const slice = await extractAudioBlobFromVideo(sourceFile, {
       start: range.startSec,
       end: range.endSec,
-    });
+    }, { noisyRoomMode });
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const sliceFile = toWavFile(slice, sourceFile.name, '_reverify');
     const uploadedSlice = await uploadDirectWithApiKey({
@@ -2360,8 +2366,10 @@ export async function recheckAudioSegment(
   guidesText: string,
   customKey: string,
   model: string,
-  hint?: string
+  hint?: string,
+  options?: { noisyRoomMode?: boolean }
 ): Promise<string> {
+  const { noisyRoomMode } = options ?? {};
   const apiKey = parseGeminiApiKeys(customKey)[0] || getCustomStoredApiKeys()[0] || '';
   if (!apiKey) {
     throw new Error('Gemini API Key belum diatur. Isi di Settings > Konfigurasi API Key.');
@@ -2389,6 +2397,7 @@ export async function recheckAudioSegment(
       startSec: paddedStartSec,
       endSec: paddedEndSec,
       guidesText,
+      noisyRoomMode,
     });
   const runDeepgram = () =>
     transcribeWithDeepgram({
@@ -2396,6 +2405,7 @@ export async function recheckAudioSegment(
       startSec: paddedStartSec,
       endSec: paddedEndSec,
       guidesText,
+      noisyRoomMode,
     });
   if (hasGroq && hasDeepgram) {
     const [groqResult, deepgramResult] = await Promise.allSettled([runGroq(), runDeepgram()]);
@@ -2431,7 +2441,7 @@ export async function recheckAudioSegment(
 
   let sliceFileName: string | undefined;
   try {
-    const slice = await extractAudioBlobFromVideo(file, { start: paddedStartSec, end: paddedEndSec });
+    const slice = await extractAudioBlobFromVideo(file, { start: paddedStartSec, end: paddedEndSec }, { noisyRoomMode });
     const sliceFile = toWavFile(slice, file.name, '_recheck');
     const uploaded = await uploadDirectWithApiKey({
       file: sliceFile,
@@ -2518,6 +2528,7 @@ type EvaluateVideoDirectParams = {
   initialModel: string;
   userPrompt: string;
   isolateVoice: boolean;
+  noisyRoomMode?: boolean;
   durationSeconds?: number | null;
   guides?: GuideItem[];
   guidesText?: string;
@@ -2542,6 +2553,7 @@ async function evaluateVideoDirectWithKey(
     initialModel,
     userPrompt,
     isolateVoice,
+    noisyRoomMode,
     durationSeconds,
     guides,
     onProgress,
@@ -2616,7 +2628,7 @@ async function evaluateVideoDirectWithKey(
     } else {
       try {
         stage(2, 'Mengunggah video & audio', 'Mengekstrak audio WAV 16 kHz dari video...');
-        const wavBlob = await extractAudioBlobFromVideo(file);
+        const wavBlob = await extractAudioBlobFromVideo(file, undefined, { noisyRoomMode });
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         stage(2, 'Mengunggah video & audio', 'Mengunggah Audio...');
         const initialAudio = await uploadDirectWithApiKey({
@@ -2674,6 +2686,7 @@ async function evaluateVideoDirectWithKey(
               auditMode,
               auditorNotes: params.auditorNotes,
               isolateVoice,
+              noisyRoomMode,
               durationSeconds,
               compactRetry: false,
               stageCheckpoint: params.stageCheckpoint,
@@ -2734,6 +2747,7 @@ async function evaluateVideoDirectWithKey(
               auditMode,
               auditorNotes: params.auditorNotes,
               isolateVoice,
+              noisyRoomMode,
               durationSeconds,
               compactRetry: true,
               stageCheckpoint: params.stageCheckpoint,
@@ -2790,6 +2804,7 @@ async function evaluateVideoDirectWithKey(
       auditMode,
       auditorNotes: params.auditorNotes,
       isolateVoice,
+      noisyRoomMode,
       durationSeconds,
       compactRetry: true,
       stageCheckpoint: params.stageCheckpoint,
@@ -2856,6 +2871,7 @@ export async function evaluateVideoViaServer(params: {
   initialModel: string;
   userPrompt: string;
   isolateVoice?: boolean;
+  noisyRoomMode?: boolean;
   durationSeconds?: number | null;
   guides?: GuideItem[];
   guidesText?: string;
@@ -2871,6 +2887,7 @@ export async function evaluateVideoViaServer(params: {
     file,
     userPrompt,
     isolateVoice = true,
+    noisyRoomMode,
     durationSeconds,
     guides,
     onProgress,
@@ -2890,6 +2907,7 @@ export async function evaluateVideoViaServer(params: {
       initialModel,
       userPrompt,
       isolateVoice,
+      noisyRoomMode,
       durationSeconds,
       guides,
       guidesText: params.guidesText,

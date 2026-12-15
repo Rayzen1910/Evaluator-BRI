@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.8';
+export const CURRENT_APP_VERSION = '2.0.9';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.8',
-    title: 'v2.0.8 (Terbaru) — Suara Diperiksa Dua Alat Sekaligus, Hasilnya Lebih Jelas',
+    version: '2.0.9',
+    title: 'v2.0.9 (Terbaru) — Opsi Baru untuk Video yang Direkam di Ruangan Ramai',
     isLatest: true,
+    summary:
+      'Sekarang ada pilihan baru "Mode Ruangan Bising" di halaman awal, tepat di bawah pilihan model AI penilai. Pilihan ini membantu meredam suara latar seperti kipas, AC, atau suara orang lain, supaya suara petugas dan nasabah lebih mudah didengar dengan jelas. Pilihan ini cukup dinyalakan hanya bila videonya memang direkam di ruangan yang ramai.',
+    highlights: [
+      'Pilihan "Mode Ruangan Bising (Redam Suara Latar)" bisa dinyalakan atau dimatikan di halaman awal, dan pilihan Bapak/Ibu tetap tersimpan di perangkat ini untuk dipakai berikutnya.',
+      'Bila dinyalakan, suara latar diredam lebih dulu sebelum diubah menjadi tulisan, termasuk saat tombol Cek Audio dipakai untuk memeriksa ulang suara.',
+      'Bila dimatikan atau suara pada video sudah cukup jelas, cara kerja aplikasi tetap sama seperti sebelumnya. Semua tombol dan cara pakai lainnya tidak berubah.',
+    ],
+  },
+  {
+    version: '2.0.8',
+    title: 'v2.0.8 — Suara Diperiksa Dua Alat Sekaligus, Hasilnya Lebih Jelas',
+    isLatest: false,
     summary:
       'Sekarang bila Bapak/Ibu sudah mengisi kunci Groq dan kunci Deepgram sekaligus, suara pada video didengarkan oleh kedua alat pendengar itu pada saat yang sama. Hasil keduanya lalu saling diperiksa, dan Google memeriksa lagi bunyi aslinya, supaya kata, angka, dan istilah BRI lebih jelas dan tidak mudah salah dengar.',
     highlights: [
