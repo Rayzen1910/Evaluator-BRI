@@ -15,6 +15,7 @@
   "dependencies": {
     "@google/genai": "^3.7.0",
     "@mediapipe/tasks-vision": "^1.4.0",
+    "@shiguredo/rnnoise-wasm": "^2025.1.5",
     "@tailwindcss/vite": "^4.3.3",
     "@types/multer": "^2.3.0",
     "@types/web-push": "^3.6.4",

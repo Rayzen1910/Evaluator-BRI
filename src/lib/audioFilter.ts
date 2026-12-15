@@ -257,6 +257,104 @@ export async function preprocessVideoVocalFilter(
 }
 
 const AUDIO_EXTRACT_SAMPLE_RATE = 16000; // 16 kHz mono WAV: optimal untuk Deepgram Nova-3 & Whisper, chunk 33% lebih kecil.
+const RNNOISE_SAMPLE_RATE = 48000;
+const RNNOISE_FRAME_SIZE = 480; // 10 ms @ 48 kHz; DenoiseState.processFrame mewajibkan panjang frame = frameSize.
+const RNNOISE_PCM_SCALE = 32767; // API rnnoise-wasm memproses Float32 berisi PCM 16-bit (-32768..32767), bukan rentang [-1, 1].
+
+type RnnoiseModule = typeof import('@shiguredo/rnnoise-wasm');
+type RnnoiseInstance = Awaited<ReturnType<RnnoiseModule['Rnnoise']['load']>>;
+type RnnoiseDenoiseState = ReturnType<RnnoiseInstance['createDenoiseState']>;
+
+let rnnoiseInstancePromise: Promise<RnnoiseInstance> | null = null;
+
+/** Lazy-load WASM RNNoise sekali saja dan cache promise instance-nya. */
+function getRnnoiseInstance(): Promise<RnnoiseInstance> {
+  if (!rnnoiseInstancePromise) {
+    rnnoiseInstancePromise = import('@shiguredo/rnnoise-wasm')
+      .then((mod) => mod.Rnnoise.load())
+      .catch((err) => {
+        // Izinkan percobaan berikutnya untuk memuat ulang jika WASM gagal di-load.
+        rnnoiseInstancePromise = null;
+        throw err;
+      });
+  }
+  return rnnoiseInstancePromise;
+}
+
+/** Render irisan audio decoded menjadi mono Float32 pada sampleRate tertentu via OfflineAudioContext. */
+async function renderMonoSlice(
+  decoded: AudioBuffer,
+  startSec: number,
+  endSec: number,
+  sampleRate: number
+): Promise<Float32Array> {
+  const duration = Math.max(0, endSec - startSec);
+  const frameCount = Math.max(1, Math.ceil(duration * sampleRate));
+  const offlineCtx = new OfflineAudioContext(1, frameCount, sampleRate);
+  const source = offlineCtx.createBufferSource();
+  source.buffer = decoded;
+  source.connect(offlineCtx.destination);
+  source.start(0, startSec, duration);
+  const rendered = await offlineCtx.startRendering();
+  return rendered.getChannelData(0);
+}
+
+/**
+ * Denoise lokal dengan RNNoise WASM: resample irisan ke 48 kHz mono, proses per frame 480 sampel,
+ * lalu resample kembali ke 16 kHz mono. Jika WASM/runtime gagal, fallback ke audio 16 kHz tanpa denoise.
+ */
+async function denoiseMonoWithRnnoise(
+  decoded: AudioBuffer,
+  startSec: number,
+  endSec: number
+): Promise<Float32Array> {
+  let denoiseState: RnnoiseDenoiseState | null = null;
+  try {
+    const rnnoise = await getRnnoiseInstance();
+    const frameSize = rnnoise.frameSize || RNNOISE_FRAME_SIZE;
+    const input48k = await renderMonoSlice(decoded, startSec, endSec, RNNOISE_SAMPLE_RATE);
+    const denoised48k = new Float32Array(input48k.length);
+
+    denoiseState = rnnoise.createDenoiseState();
+    for (let offset = 0; offset < input48k.length; offset += frameSize) {
+      const frame = new Float32Array(frameSize);
+      const count = Math.min(frameSize, input48k.length - offset);
+      for (let i = 0; i < count; i++) {
+        const s = Math.max(-1, Math.min(1, input48k[offset + i] || 0));
+        frame[i] = s * RNNOISE_PCM_SCALE;
+      }
+      // processFrame memutasi `frame` in-place (output berada di array yang sama); return value = VAD.
+      denoiseState.processFrame(frame);
+      for (let i = 0; i < count; i++) {
+        const s = Math.max(-1, Math.min(1, frame[i] / RNNOISE_PCM_SCALE));
+        denoised48k[offset + i] = s;
+      }
+    }
+
+    const backTo16kFrames = Math.max(
+      1,
+      Math.ceil((denoised48k.length / RNNOISE_SAMPLE_RATE) * AUDIO_EXTRACT_SAMPLE_RATE)
+    );
+    const resampleCtx = new OfflineAudioContext(1, backTo16kFrames, AUDIO_EXTRACT_SAMPLE_RATE);
+    const buffer48k = resampleCtx.createBuffer(1, denoised48k.length, RNNOISE_SAMPLE_RATE);
+    buffer48k.copyToChannel(denoised48k, 0);
+    const resampleSource = resampleCtx.createBufferSource();
+    resampleSource.buffer = buffer48k;
+    resampleSource.connect(resampleCtx.destination);
+    resampleSource.start(0);
+    const resampled = await resampleCtx.startRendering();
+    return resampled.getChannelData(0);
+  } catch (err) {
+    console.warn('RNNoise denoise gagal; fallback ke audio 16 kHz tanpa denoise.', err);
+    return renderMonoSlice(decoded, startSec, endSec, AUDIO_EXTRACT_SAMPLE_RATE);
+  } finally {
+    try {
+      denoiseState?.destroy();
+    } catch {
+      // abaikan error cleanup WASM
+    }
+  }
+}
 
 function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -320,7 +418,7 @@ export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
 export async function extractAudioBlobFromVideo(
   source: File | AudioBuffer,
   rangeSec?: { start: number; end: number },
-  options?: { applyVocalFilter?: boolean }
+  options?: { applyVocalFilter?: boolean; noisyRoomMode?: boolean }
 ): Promise<Blob> {
   if (typeof OfflineAudioContext === 'undefined') {
     throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekstraksi audio.');
@@ -342,21 +440,27 @@ export async function extractAudioBlobFromVideo(
     );
   }
 
-  const frameCount = Math.max(1, Math.ceil((endSec - startSec) * AUDIO_EXTRACT_SAMPLE_RATE));
-  const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
-  const audioSource = offlineCtx.createBufferSource();
-  audioSource.buffer = decoded;
-
-  if (options?.applyVocalFilter) {
-    connectVocalFilterChain(offlineCtx, audioSource, offlineCtx.destination, false);
+  let samples: Float32Array;
+  if (options?.noisyRoomMode) {
+    // Mode ruangan bising: denoise lokal RNNoise WASM (48k -> proses frame 480 -> 16k) tanpa filter vokal ganda.
+    samples = await denoiseMonoWithRnnoise(decoded, startSec, endSec);
   } else {
-    // Default: tanpa filter vokal ganda; ASR (Deepgram/Whisper) melakukan Denoise/AGC sendiri.
-    audioSource.connect(offlineCtx.destination);
-  }
-  audioSource.start(0, startSec, endSec - startSec);
+    const frameCount = Math.max(1, Math.ceil((endSec - startSec) * AUDIO_EXTRACT_SAMPLE_RATE));
+    const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
+    const audioSource = offlineCtx.createBufferSource();
+    audioSource.buffer = decoded;
 
-  const rendered = await offlineCtx.startRendering();
-  const samples = rendered.getChannelData(0);
+    if (options?.applyVocalFilter) {
+      connectVocalFilterChain(offlineCtx, audioSource, offlineCtx.destination, false);
+    } else {
+      // Default: tanpa filter vokal ganda; ASR (Deepgram/Whisper) melakukan Denoise/AGC sendiri.
+      audioSource.connect(offlineCtx.destination);
+    }
+    audioSource.start(0, startSec, endSec - startSec);
+
+    const rendered = await offlineCtx.startRendering();
+    samples = rendered.getChannelData(0);
+  }
   let peak = 0;
   for (let i = 0; i < samples.length; i++) {
     const abs = Math.abs(samples[i] || 0);
