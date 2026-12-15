@@ -25,7 +25,7 @@ type TranscribeResult = {
   body: { utterances: NormalizedUtterance[]; fullText: string } | { error: string };
 };
 
-const MAX_KEYTERMS = 30;
+const MAX_KEYTERMS = 100;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 120_000;
 const ALLOWED_AUDIO_TYPES = new Set(["audio/wav", "audio/x-wav", "audio/wave", "audio/webm"]);

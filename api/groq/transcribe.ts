@@ -21,7 +21,8 @@ type TranscribeResult = {
 const MAX_AUDIO_BYTES = 25 * 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 120_000;
 const GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
-const BRI_GLOSSARY_PROMPT = "BRImo, BritAma, Reksadana, Tabungan Emas, KSEI, 1500017";
+const BRI_GLOSSARY_PROMPT =
+  "Percakapan layanan nasabah Bank BRI membahas BRImo, BritAma, QLola, QRIS, IKO, Reksadana, Tabungan Emas, KSEI, nomor 1500017, serta nominal Rupiah.";
 const MAX_PROMPT_HINT_CHARS = 200;
 
 /** Satu baris, <= 200 karakter: kata kunci skrip dari klien untuk prompt Whisper. */
@@ -79,6 +80,7 @@ function normalizeGroqResponse(data: unknown): {
     segments?: Array<Record<string, unknown>>;
   };
   const utterances: NormalizedUtterance[] = (root.segments ?? [])
+    .filter((s) => !(Number(s.no_speech_prob) > 0.6) && !(Number(s.compression_ratio) > 2.4))
     .map((s) => ({
       startSec: Number.isFinite(Number(s.start)) ? Number(s.start) : 0,
       endSec: Number.isFinite(Number(s.end)) ? Number(s.end) : 0,
@@ -134,6 +136,7 @@ async function transcribeWithGroqUpstream(params: {
   form.append("model", "whisper-large-v3");
   form.append("language", "id");
   form.append("response_format", "verbose_json");
+  form.append("temperature", "0");
   const promptHint = sanitizePromptHint(params.promptHint);
   form.append("prompt", promptHint ? `${BRI_GLOSSARY_PROMPT}, ${promptHint}` : BRI_GLOSSARY_PROMPT);
 

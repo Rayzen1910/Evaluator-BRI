@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.6';
+export const CURRENT_APP_VERSION = '2.0.7';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.6',
-    title: 'v2.0.6 (Terbaru) — Tombol Kelola Langsung Lompat ke Bagian yang Dimaksud',
+    version: '2.0.7',
+    title: 'v2.0.7 (Terbaru) — Suara Lebih Jelas & Istilah BRI Lebih Tepat',
     isLatest: true,
+    summary:
+      'Pembaruan kecil ini membuat suara pada video lebih jelas saat diubah menjadi tulisan. Istilah khas BRI seperti BRImo, BritAma, QLola, QRIS, IKO, dan Tabungan Emas kini lebih mudah dikenali, dan bagian audio yang hanya berisi hening atau suara latar tidak lagi dianggap sebagai ucapan.',
+    highlights: [
+      'Suara yang kurang jelas kini ditangani lebih rapi, sehingga teks yang dihasilkan lebih sesuai dengan yang benar-benar diucapkan.',
+      'Istilah BRI seperti BRImo, BritAma, QLola, QRIS, IKO, Reksadana, dan Tabungan Emas lebih mudah dikenali walau diucapkan cepat.',
+      'Saat audio hanya berisi hening atau suara latar, aplikasi tidak lagi menambah kalimat yang sebenarnya tidak diucapkan.',
+      'Semua tombol, isian, dan cara pakai aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.6',
+    title: 'v2.0.6 — Tombol Kelola Langsung Lompat ke Bagian yang Dimaksud',
+    isLatest: false,
     summary:
       'Di halaman awal, tombol Kelola pada bagian Ingatan Aplikasi sekarang langsung membuka Pengaturan dan melompat tepat ke bagian Ingatan Belajar & Kata Khusus. Tidak perlu lagi menggulir layar mencari-cari sendiri.',
     highlights: [

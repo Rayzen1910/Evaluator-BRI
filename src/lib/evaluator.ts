@@ -1525,7 +1525,7 @@ function formatDeepgramTimestamp(sec: number): string {
 /**
  * Transkripsi Deepgram Nova-3 via /api/deepgram/transcribe untuk rentang [startSec, endSec]:
  * WAV 24 kHz diiris 70 dtk (overlap 3 dtk, ~3,4 MB per chunk untuk batas Vercel),
- * keyterm BRI dari skrip (endpoint membatasi 30), format `[MM:SS] Speaker N: teks`.
+ * keyterm BRI dari skrip (endpoint membatasi 100), format `[MM:SS] Speaker N: teks`.
  * Kunci kosong -> ''. Endpoint gagal -> throw (pemanggil fallback ke Gemini).
  */
 async function transcribeWithDeepgram(params: {
@@ -1547,21 +1547,21 @@ async function transcribeWithDeepgram(params: {
   }
   const genericKeyterms = new Set(['FILE', 'PANDUAN', 'ROLEPLAY', 'SCRIPT', 'CHECKLIST']);
   const keytermParams = new URLSearchParams();
-  // Istilah inti BRI selalu di-seed pertama; kata kunci skrip mengisi sisa kuota endpoint (maks 30).
-  const coreKeyterms = ['Bank BRI', 'bertransaksi', 'BRImo', 'Reksadana', 'Tabungan Emas'];
+  // Istilah inti BRI selalu di-seed pertama; kata kunci skrip mengisi sisa kuota endpoint (maks 100).
+  const coreKeyterms = ['Bank BRI', 'bertransaksi', 'BRImo', 'QLola', 'QRIS', 'IKO', 'BritAma', 'Reksadana', 'Tabungan Emas'];
   const seenKeyterms = new Set<string>();
   const persistentGlossary = await getPersistentGlossary().catch(() => [] as string[]);
   for (const term of [
     ...coreKeyterms,
     ...persistentGlossary,
-    ...extractScriptKeywords(params.guidesText || '', 30),
+    ...extractScriptKeywords(params.guidesText || '', 100),
   ]) {
     const t = term.trim();
     const key = t.toLowerCase();
     if (!t || genericKeyterms.has(t.toUpperCase()) || seenKeyterms.has(key)) continue;
     seenKeyterms.add(key);
     keytermParams.append('keyterm', t);
-    if (seenKeyterms.size >= 30) break;
+    if (seenKeyterms.size >= 100) break;
   }
   const qs = keytermParams.toString();
   const seen = new Set<string>();
