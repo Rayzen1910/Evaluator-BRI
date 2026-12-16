@@ -80,6 +80,7 @@ const SYNC_UPDATED_AT_STORAGE_KEY = 'bri_sync_updated_at';
 const SYNC_DEBOUNCE_MS = 1500;
 const SYNC_PAYLOAD_VERSION = 1;
 const SYNC_PAIRING_TTL_MS = 300_000; // QR/link pairing berlaku 5 menit.
+const SYNC_PENDING_SESSION_KEY = 'bri_sync_pending_code';
 
 interface SyncPayload {
   version: number;
@@ -452,6 +453,11 @@ export default function App() {
   const [syncQrDataUrl, setSyncQrDataUrl] = useState('');
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [syncMessage, setSyncMessage] = useState('');
+  const [syncBanner, setSyncBanner] = useState<{
+    status: 'syncing' | 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const syncBannerTimerRef = useRef<number | null>(null);
   const [syncCopiedMsg, setSyncCopiedMsg] = useState('');
   const [syncPairingModalOpen, setSyncPairingModalOpen] = useState(false);
   const [syncPairingOpenedAt, setSyncPairingOpenedAt] = useState(0);
@@ -463,6 +469,61 @@ export default function App() {
   const syncSuppressPushRef = useRef(false);
   const syncDebounceRef = useRef<number | null>(null);
   const syncFirstRenderRef = useRef(true);
+
+  const clearSyncBannerTimer = () => {
+    if (syncBannerTimerRef.current !== null) {
+      window.clearTimeout(syncBannerTimerRef.current);
+      syncBannerTimerRef.current = null;
+    }
+  };
+
+  const showSyncBanner = (
+    status: 'syncing' | 'success' | 'error',
+    message: string,
+    autoDismissMs?: number
+  ) => {
+    clearSyncBannerTimer();
+    setSyncBanner({ status, message });
+    if (autoDismissMs && autoDismissMs > 0) {
+      syncBannerTimerRef.current = window.setTimeout(() => {
+        syncBannerTimerRef.current = null;
+        setSyncBanner((current) => (current && current.status === status ? null : current));
+      }, autoDismissMs);
+    }
+  };
+
+  const dismissSyncBanner = () => {
+    clearSyncBannerTimer();
+    setSyncBanner(null);
+  };
+
+  const stashPendingSyncCode = (code: string) => {
+    try {
+      if (code) sessionStorage.setItem(SYNC_PENDING_SESSION_KEY, code);
+    } catch {
+      // sessionStorage tidak tersedia: abaikan.
+    }
+  };
+
+  const readPendingSyncCode = (): string => {
+    try {
+      return formatSyncCodeForDisplay(sessionStorage.getItem(SYNC_PENDING_SESSION_KEY) || '');
+    } catch {
+      return '';
+    }
+  };
+
+  const clearPendingSyncCode = () => {
+    try {
+      sessionStorage.removeItem(SYNC_PENDING_SESSION_KEY);
+    } catch {
+      // sessionStorage tidak tersedia: abaikan.
+    }
+  };
+
+  useEffect(() => {
+    return () => clearSyncBannerTimer();
+  }, []);
   const syncPairingSecondsLeft =
     syncPairingModalOpen && syncPairingExpiresAt > 0
       ? Math.max(0, Math.ceil((syncPairingExpiresAt - syncPairingNow) / 1000))
@@ -1523,7 +1584,10 @@ export default function App() {
     syncSuppressPushRef.current = true;
     try {
       if (typeof data.geminiApiKey === 'string') {
-        persistCustomApiKey(parseGeminiApiKeys(data.geminiApiKey).join('\n'));
+        const gemini = parseGeminiApiKeys(data.geminiApiKey).join('\n');
+        persistCustomApiKey(gemini);
+        setSettingsApiInput(gemini);
+        if (gemini) setShowInlineApiKey(false);
       }
       if (typeof data.deepgramApiKey === 'string') {
         const deepgram = parseGeminiApiKeys(data.deepgramApiKey).join('\n');
@@ -1586,7 +1650,10 @@ export default function App() {
     };
   };
 
-  const pullSyncFromCloud = async (code: string, options?: { force?: boolean; silent?: boolean }) => {
+  const pullSyncFromCloud = async (
+    code: string,
+    options?: { force?: boolean; silent?: boolean; banner?: boolean }
+  ) => {
     if (!code) return false;
     try {
       setSyncStatus('syncing');
@@ -1603,6 +1670,9 @@ export default function App() {
       if (!options?.force && remote.updatedAt <= localAt) {
         setSyncStatus('synced');
         if (!options?.silent) setSyncMessage('Data di perangkat ini sudah paling baru.');
+        if (options?.banner) {
+          showSyncBanner('success', 'Sinkron berhasil. Data di perangkat ini sudah paling baru.', 5000);
+        }
         return false;
       }
       let payload: SyncPayload;
@@ -1616,15 +1686,24 @@ export default function App() {
       setLocalSyncUpdatedAt(remote.updatedAt);
       setSyncStatus('synced');
       setSyncMessage('Data terbaru dari perangkat lain sudah masuk ke HP/laptop ini.');
+      if (options?.banner) {
+        showSyncBanner(
+          'success',
+          'Sinkron berhasil. Kunci, catatan, riwayat, dan ingatan dari perangkat lain sudah masuk.',
+          5000
+        );
+      }
       return true;
     } catch (err) {
+      const message = syncErrorMessage(err);
       setSyncStatus('error');
-      setSyncMessage(syncErrorMessage(err));
+      setSyncMessage(message);
+      if (options?.banner) showSyncBanner('error', message);
       return false;
     }
   };
 
-  const pushSyncToCloud = async (code: string, options?: { silent?: boolean }) => {
+  const pushSyncToCloud = async (code: string, options?: { silent?: boolean; banner?: boolean }) => {
     if (!code) return false;
     try {
       setSyncStatus('syncing');
@@ -1644,10 +1723,15 @@ export default function App() {
       setLocalSyncUpdatedAt(updatedAt);
       setSyncStatus('synced');
       if (!options?.silent) setSyncMessage('Data terbaru sudah dikirim. Perangkat lain menerimanya otomatis.');
+      if (options?.banner) {
+        showSyncBanner('success', 'Sinkron berhasil. Perangkat ini sudah terhubung dan siap dipakai.', 5000);
+      }
       return true;
     } catch (err) {
+      const message = syncErrorMessage(err);
       setSyncStatus('error');
-      setSyncMessage(syncErrorMessage(err));
+      setSyncMessage(message);
+      if (options?.banner) showSyncBanner('error', message);
       return false;
     }
   };
@@ -1832,20 +1916,41 @@ export default function App() {
     const bootstrap = async () => {
       let code = syncCode;
       let fromHash = false;
-      let expiredHash = false;
+      let blockedHash = false;
       try {
         const rawHash = window.location.hash || '';
+        let handledHash = false;
         if (rawHash) {
           const params = new URLSearchParams(rawHash.replace(/^#/, ''));
+          const hasSyncParam = params.has('sync');
           const incoming = formatSyncCodeForDisplay(params.get('sync') || '');
           const expRaw = params.get('exp');
           const exp = expRaw ? Number(expRaw) : NaN;
-          if (incoming && Number.isFinite(exp) && exp > 0 && Date.now() > exp) {
-            expiredHash = true;
+          if (hasSyncParam && !incoming) {
+            blockedHash = true;
+            handledHash = true;
+            clearPendingSyncCode();
+            const msg = 'Kode sinkron pada QR/link tidak valid. Minta QR atau link baru dari perangkat lain, lalu coba lagi.';
             setSyncStatus('error');
-            setSyncMessage(
-              'QR sudah kedaluwarsa setelah 5 menit. Minta buat QR baru di perangkat lain, lalu pindai lagi.'
+            setSyncMessage(msg);
+            showSyncBanner('error', msg);
+            params.delete('sync');
+            params.delete('exp');
+            const rest = params.toString();
+            window.history.replaceState(
+              null,
+              '',
+              `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`
             );
+          } else if (incoming && Number.isFinite(exp) && exp > 0 && Date.now() > exp) {
+            blockedHash = true;
+            handledHash = true;
+            clearPendingSyncCode();
+            const msg =
+              'QR sudah kedaluwarsa setelah 5 menit. Minta buat QR baru di perangkat lain, lalu pindai lagi.';
+            setSyncStatus('error');
+            setSyncMessage(msg);
+            showSyncBanner('error', msg);
             params.delete('sync');
             params.delete('exp');
             const rest = params.toString();
@@ -1857,11 +1962,14 @@ export default function App() {
           } else if (incoming) {
             code = incoming;
             fromHash = true;
+            handledHash = true;
+            stashPendingSyncCode(incoming);
             safeSetItem(SYNC_CODE_STORAGE_KEY, incoming);
             setSyncCode(incoming);
             setShowSyncCode(true);
             setSyncStatus('syncing');
             setSyncMessage('Kode sinkron dari perangkat lain diterima. Mengambil data...');
+            showSyncBanner('syncing', 'Menghubungkan perangkat... mengambil data sinkron.');
             params.delete('sync');
             params.delete('exp');
             const rest = params.toString();
@@ -1872,10 +1980,23 @@ export default function App() {
             );
           }
         }
+        if (!handledHash) {
+          const stashed = readPendingSyncCode();
+          if (stashed) {
+            code = stashed;
+            fromHash = true;
+            safeSetItem(SYNC_CODE_STORAGE_KEY, stashed);
+            setSyncCode(stashed);
+            setShowSyncCode(true);
+            setSyncStatus('syncing');
+            setSyncMessage('Melanjutkan koneksi sinkron setelah pembaruan halaman...');
+            showSyncBanner('syncing', 'Melanjutkan koneksi sinkron...');
+          }
+        }
       } catch {
         // Hash tidak terbaca: lanjut memakai kode yang sudah tersimpan.
       }
-      if (expiredHash) {
+      if (blockedHash) {
         syncReadyRef.current = true;
         return;
       }
@@ -1889,8 +2010,9 @@ export default function App() {
       }
       if (fromHash) {
         await signalSyncClaim(code);
-        const pulled = await pullSyncFromCloud(code, { force: true });
-        if (!pulled && !cancelled) await pushSyncToCloud(code, { silent: true });
+        const pulled = await pullSyncFromCloud(code, { force: true, banner: true });
+        if (!pulled && !cancelled) await pushSyncToCloud(code, { silent: true, banner: true });
+        if (!cancelled) clearPendingSyncCode();
       } else {
         await pullSyncFromCloud(code, { silent: true });
       }
@@ -2232,6 +2354,16 @@ export default function App() {
   const pwaUpdateBlocked = isEvaluating || videoQueue.length > 0;
   const handleApplyPwaUpdate = () => {
     if (isEvaluating || videoQueue.length > 0) return;
+    try {
+      const rawHash = window.location.hash || '';
+      if (rawHash) {
+        const params = new URLSearchParams(rawHash.replace(/^#/, ''));
+        const incoming = formatSyncCodeForDisplay(params.get('sync') || '');
+        if (incoming) stashPendingSyncCode(incoming);
+      }
+    } catch {
+      // Hash tidak terbaca: lanjutkan pembaruan seperti biasa.
+    }
     void updateServiceWorkerRef.current?.(true);
   };
 
@@ -2475,6 +2607,56 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {/* Banner status sinkron dari link/QR #sync= — tampil di semua tab */}
+      {syncBanner && (
+        <div className="w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl pt-3">
+          <div
+            role={syncBanner.status === 'error' ? 'alert' : 'status'}
+            aria-live="polite"
+            className={`rounded-md border px-3.5 py-2.5 flex items-start sm:items-center gap-2.5 shadow-sm ${
+              syncBanner.status === 'error'
+                ? 'bg-error-container border-error/40 text-on-error-container'
+                : syncBanner.status === 'success'
+                  ? 'bg-success-container border-success/40 text-on-success-container'
+                  : 'bg-primary-container border-primary/30 text-on-primary-container'
+            }`}
+          >
+            <span
+              className={`material-symbols-outlined text-[20px] shrink-0 ${
+                syncBanner.status === 'syncing' ? 'animate-spin' : ''
+              }`}
+              aria-hidden="true"
+            >
+              {syncBanner.status === 'error'
+                ? 'error'
+                : syncBanner.status === 'success'
+                  ? 'check_circle'
+                  : 'sync'}
+            </span>
+            <div className="flex-1 min-w-0">
+              <p className="font-label text-label-md">
+                {syncBanner.status === 'error'
+                  ? 'Sinkron gagal'
+                  : syncBanner.status === 'success'
+                    ? 'Sinkron berhasil'
+                    : 'Sedang menghubungkan perangkat...'}
+              </p>
+              <p className="text-body-sm break-words">{syncBanner.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={dismissSyncBanner}
+              aria-label="Tutup pemberitahuan sinkron"
+              className="w-7 h-7 rounded flex items-center justify-center hover:bg-black/10 shrink-0"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content (pb-24 agar tidak tertutup Bottom Navigation Bar) */}
       <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl pt-3 sm:pt-gutter-xl pb-24">

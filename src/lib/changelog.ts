@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.16';
+export const CURRENT_APP_VERSION = '2.0.17';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.16',
-    title: 'v2.0.16 (Terbaru) — Kode QR Sinkron Berlaku 5 Menit',
+    version: '2.0.17',
+    title: 'v2.0.17 (Terbaru) — Pemberitahuan Sinkron di Layar Utama',
     isLatest: true,
+    summary:
+      'Saat menghubungkan HP dan laptop lewat kode QR atau link sinkron, kini muncul pemberitahuan di bagian atas layar utama. Jadi Bapak/Ibu langsung tahu prosesnya sedang berjalan, berhasil, atau gagal tanpa perlu membuka Pengaturan. Koneksi sinkron juga tetap dilanjutkan setelah aplikasi diperbarui.',
+    highlights: [
+      'Pemberitahuan sinkron tampil di bagian atas layar utama dan bisa ditutup kapan saja.',
+      'Saat berhasil, pemberitahuan hilang sendiri setelah 5 detik; bila QR kedaluwarsa atau tidak valid, muncul pesan yang jelas.',
+      'Kunci Google, Groq, dan Deepgram langsung diperbarui di layar begitu data sinkron masuk.',
+    ],
+  },
+  {
+    version: '2.0.16',
+    title: 'v2.0.16 — Kode QR Sinkron Berlaku 5 Menit',
+    isLatest: false,
     summary:
       'Kode QR untuk menghubungkan HP dan laptop sekarang muncul sebagai pop-up khusus dan hanya berlaku 5 menit, supaya tidak disalahgunakan orang lain. Kartu sinkron di Pengaturan jadi lebih ringkas, dan pop-up tertutup sendiri begitu perangkat lain berhasil terhubung.',
     highlights: [
