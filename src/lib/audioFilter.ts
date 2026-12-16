@@ -557,14 +557,14 @@ const SPEECH_ACTIVE_SAMPLE_THRESHOLD = 0.005; // Sampel <= 0.005 dianggap hening
 const SPEECH_RMS_TARGET = 0.1; // ~ -20 dBFS: level bicara yang konsisten untuk ASR.
 const SPEECH_RMS_MAX_GAIN = 3; // Batas penguatan agar hum ruangan tidak ikut naik.
 const SPEECH_LIMIT_KNEE = 0.85; // Ambang soft-limiter: hanya puncak keras (batuk/ketukan) yang disentuh.
-const SPEECH_LIMIT_CEILING = 0.92; // Plafon tanh: puncak maksimum tetap di bawah full-scale (anti-clipping).
 
 /**
  * Normalisasi loudness berbasis RMS hanya pada sampel aktif (`|s| > 0.005`).
  * Target RMS 0.10 (~ -20 dBFS) dengan gain dibatasi 1.0x..3.0x: pembicara pelan terangkat
  * jelas tanpa mengangkat hum bagian hening, dan pembicara yang sudah keras tidak dikecilkan.
- * Puncak `|x| > 0.85` dilewatkan soft-limiter `tanh(x / 0.92) * 0.92` agar batuk/benturan
- * tidak clipping. Memutasi `samples` in-place.
+ * Puncak `|x| > 0.85` dilewatkan soft-limiter tanh yang menyambung mulus di knee 0.85 dan
+ * terbatas di bawah 0.96, sehingga tidak ada lompatan nilai maupun clipping. Memutasi
+ * `samples` in-place.
  */
 export function normalizeSpeechRms(samples: Float32Array): void {
   let sumSquares = 0;
@@ -584,10 +584,14 @@ export function normalizeSpeechRms(samples: Float32Array): void {
   const gain = Math.min(SPEECH_RMS_MAX_GAIN, Math.max(1, SPEECH_RMS_TARGET / rms));
   for (let i = 0; i < samples.length; i++) {
     const boosted = (samples[i] || 0) * gain;
-    samples[i] =
-      Math.abs(boosted) > SPEECH_LIMIT_KNEE
-        ? Math.tanh(boosted / SPEECH_LIMIT_CEILING) * SPEECH_LIMIT_CEILING
-        : boosted;
+    if (Math.abs(boosted) > SPEECH_LIMIT_KNEE) {
+      // Soft-limiter kontinu & monoton: tanh mulai dari 0 tepat di knee (0.85) dan menjenuh di 0.96.
+      const headroom = 0.96 - SPEECH_LIMIT_KNEE;
+      const sign = boosted < 0 ? -1 : 1;
+      samples[i] = sign * (SPEECH_LIMIT_KNEE + headroom * Math.tanh((Math.abs(boosted) - SPEECH_LIMIT_KNEE) / headroom));
+    } else {
+      samples[i] = boosted;
+    }
   }
 }
 

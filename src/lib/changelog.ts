@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.13';
+export const CURRENT_APP_VERSION = '2.0.14';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.13',
-    title: 'v2.0.13 (Terbaru) — Suara Lebih Jelas & Pemeriksaan Jauh Lebih Cepat',
+    version: '2.0.14',
+    title: 'v2.0.14 (Terbaru) — Suara Keras Tidak Lagi Pecah',
     isLatest: true,
+    summary:
+      'Pembaruan kecil ini membuat suara yang tiba-tiba keras, seperti batuk, ketukan meja, atau nada bicara yang meninggi, kini diredam dengan halus. Suara keras tidak lagi pecah atau berdenging, tetapi tetap terdengar jelas dan wajar, sehingga pemeriksaan suara jadi lebih nyaman didengar dan hasilnya tetap akurat.',
+    highlights: [
+      'Suara yang tiba-tiba keras sekarang diredam dengan lembut, bukan dipotong mendadak, jadi tidak ada bunyi pecah atau berdenging.',
+      'Perubahan peredamnya bertahap dan halus, sehingga suara biasa tetap terdengar sama seperti sebelumnya dan tidak ada suara yang tiba-tiba melonjak atau menghilang.',
+      'Puncak suara paling keras tetap aman di bawah batas maksimal, jadi tidak ada bagian suara yang rusak saat diubah menjadi tulisan.',
+      'Semua tombol, isian, dan cara pakai aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.13',
+    title: 'v2.0.13 — Suara Lebih Jelas & Pemeriksaan Jauh Lebih Cepat',
+    isLatest: false,
     summary:
       'Pembaruan ini membuat suara pada video diperiksa lebih cepat, sekitar 2 sampai 4 kali lebih cepat dari sebelumnya. Suara yang pelan atau jauh, serta kata-kata bahasa Inggris dan istilah khusus, kini dibuat lebih jelas dulu sebelum diubah menjadi tulisan, sehingga lebih mudah dikenali dengan benar dan tidak mudah tertukar.',
     highlights: [
