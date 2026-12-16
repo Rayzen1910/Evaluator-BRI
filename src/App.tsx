@@ -79,6 +79,7 @@ const SYNC_CODE_STORAGE_KEY = 'bri_sync_code';
 const SYNC_UPDATED_AT_STORAGE_KEY = 'bri_sync_updated_at';
 const SYNC_DEBOUNCE_MS = 1500;
 const SYNC_PAYLOAD_VERSION = 1;
+const SYNC_PAIRING_TTL_MS = 300_000; // QR/link pairing berlaku 5 menit.
 
 interface SyncPayload {
   version: number;
@@ -105,8 +106,10 @@ const maskSyncCode = (code: string): string => {
   return `BRI-••••-••••-${compact.slice(-4)}`;
 };
 
-const buildSyncLink = (code: string): string =>
-  typeof window === 'undefined' ? `/#sync=${code}` : `${window.location.origin}/#sync=${code}`;
+const buildSyncLink = (code: string, expiresAt?: number): string => {
+  const hash = expiresAt ? `#sync=${code}&exp=${expiresAt}` : `#sync=${code}`;
+  return typeof window === 'undefined' ? `/${hash}` : `${window.location.origin}/${hash}`;
+};
 
 // Pesan error sinkron dibuat sederhana (tanpa istilah teknis) untuk pengguna.
 const syncErrorMessage = (err: unknown): string => {
@@ -450,10 +453,24 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [syncMessage, setSyncMessage] = useState('');
   const [syncCopiedMsg, setSyncCopiedMsg] = useState('');
+  const [syncPairingModalOpen, setSyncPairingModalOpen] = useState(false);
+  const [syncPairingOpenedAt, setSyncPairingOpenedAt] = useState(0);
+  const [syncPairingExpiresAt, setSyncPairingExpiresAt] = useState(0);
+  const [syncPairingNow, setSyncPairingNow] = useState(() => Date.now());
+  const [syncPairingClaimDetected, setSyncPairingClaimDetected] = useState(false);
+  const syncPairingClaimDetectedRef = useRef(false);
   const syncReadyRef = useRef(false);
   const syncSuppressPushRef = useRef(false);
   const syncDebounceRef = useRef<number | null>(null);
   const syncFirstRenderRef = useRef(true);
+  const syncPairingSecondsLeft =
+    syncPairingModalOpen && syncPairingExpiresAt > 0
+      ? Math.max(0, Math.ceil((syncPairingExpiresAt - syncPairingNow) / 1000))
+      : 0;
+  const syncPairingExpired = syncPairingModalOpen && syncPairingExpiresAt > 0 && syncPairingSecondsLeft <= 0;
+  const syncPairingCountdown = `${String(Math.floor(syncPairingSecondsLeft / 60)).padStart(2, '0')}:${String(
+    syncPairingSecondsLeft % 60
+  ).padStart(2, '0')}`;
   const [reselectedVideoFile, setReselectedVideoFile] = useState<File | null>(null);
   const recheckVideoInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
@@ -586,11 +603,17 @@ export default function App() {
         if (confirmResetMemory) setConfirmResetMemory(false);
         if (whatsNewModalOpen) handleDismissWhatsNew();
         if (mismatchReason) setMismatchReason(null);
+        if (syncPairingModalOpen) {
+          setSyncPairingModalOpen(false);
+          setSyncPairingClaimDetected(false);
+          syncPairingClaimDetectedRef.current = false;
+          setSyncQrDataUrl('');
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, confirmResetMemory, whatsNewModalOpen, mismatchReason]);
+  }, [historyDrawerOpen, guideModalOpen, confirmCacheResetOpen, confirmResetMemory, whatsNewModalOpen, mismatchReason, syncPairingModalOpen]);
 
   // Lock background page scroll while What's New modal is open
   useEffect(() => {
@@ -1629,16 +1652,46 @@ export default function App() {
     }
   };
 
+  // Beri tahu server bahwa perangkat ini baru saja memasangkan kode (best-effort).
+  const signalSyncClaim = async (code: string) => {
+    try {
+      const { syncId } = await deriveSyncCredentials(code);
+      await fetch(`/api/sync?id=${syncId}&claim=1`, { cache: 'no-store' });
+    } catch {
+      // Klaim bersifat best-effort: pairing tetap dilanjutkan.
+    }
+  };
+
+  const openSyncPairingModal = () => {
+    const now = Date.now();
+    syncPairingClaimDetectedRef.current = false;
+    setSyncPairingClaimDetected(false);
+    setSyncPairingOpenedAt(now);
+    setSyncPairingExpiresAt(now + SYNC_PAIRING_TTL_MS);
+    setSyncPairingNow(now);
+    setSyncQrDataUrl('');
+    setShowSyncCode(false);
+    setSyncCopiedMsg('');
+    setSyncPairingModalOpen(true);
+  };
+
+  const closeSyncPairingModal = () => {
+    syncPairingClaimDetectedRef.current = false;
+    setSyncPairingClaimDetected(false);
+    setSyncPairingModalOpen(false);
+    setSyncQrDataUrl('');
+  };
+
   const handleCreateSyncCode = async () => {
     const nextCode = generateSyncCode();
     safeSetItem(SYNC_CODE_STORAGE_KEY, nextCode);
     safeRemoveItem(SYNC_UPDATED_AT_STORAGE_KEY);
     setLocalSyncUpdatedAt(0);
     setSyncCode(nextCode);
-    setShowSyncCode(true);
     setSyncInput('');
     setSyncCopiedMsg('');
     syncReadyRef.current = true;
+    openSyncPairingModal();
     await pushSyncToCloud(nextCode);
   };
 
@@ -1658,6 +1711,7 @@ export default function App() {
     setShowSyncCode(true);
     setSyncCopiedMsg('');
     syncReadyRef.current = true;
+    await signalSyncClaim(normalized);
     const pulled = await pullSyncFromCloud(normalized, { force: true });
     if (!pulled) {
       await pushSyncToCloud(normalized, { silent: true });
@@ -1669,7 +1723,7 @@ export default function App() {
     safeRemoveItem(SYNC_UPDATED_AT_STORAGE_KEY);
     setSyncCode('');
     setLocalSyncUpdatedAt(0);
-    setSyncQrDataUrl('');
+    closeSyncPairingModal();
     setShowSyncCode(false);
     setSyncInput('');
     setSyncCopiedMsg('');
@@ -1695,19 +1749,19 @@ export default function App() {
 
   const handleCopySyncLink = async () => {
     if (!syncCode) return;
-    await copyTextToClipboard(buildSyncLink(syncCode));
+    await copyTextToClipboard(buildSyncLink(syncCode, syncPairingExpiresAt || undefined));
     setSyncCopiedMsg('Link sinkron disalin. Kirim ke HP, lalu buka linknya.');
     setTimeout(() => setSyncCopiedMsg(''), 2400);
   };
 
-  // QR Code untuk dipindai dari laptop ke HP.
+  // QR Code pairing (hanya saat pop-up terbuka dan belum kedaluwarsa).
   useEffect(() => {
     let cancelled = false;
-    if (!syncCode) {
+    if (!syncPairingModalOpen || !syncCode || !syncPairingExpiresAt || Date.now() >= syncPairingExpiresAt) {
       setSyncQrDataUrl('');
       return;
     }
-    void qrToDataURL(buildSyncLink(syncCode), { width: 240, margin: 1 })
+    void qrToDataURL(buildSyncLink(syncCode, syncPairingExpiresAt), { width: 240, margin: 1 })
       .then((url) => {
         if (!cancelled) setSyncQrDataUrl(url);
       })
@@ -1717,7 +1771,60 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [syncCode]);
+  }, [syncCode, syncPairingModalOpen, syncPairingExpiresAt]);
+
+  // Hitung mundur pop-up pairing selagi terbuka.
+  useEffect(() => {
+    if (!syncPairingModalOpen) return;
+    setSyncPairingNow(Date.now());
+    const timer = window.setInterval(() => setSyncPairingNow(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [syncPairingModalOpen]);
+
+  // Saat waktu habis, QR & link langsung disembunyikan/dikosongkan.
+  useEffect(() => {
+    if (syncPairingExpired) setSyncQrDataUrl('');
+  }, [syncPairingExpired]);
+
+  // Deteksi perangkat lain yang baru memasangkan kode ini, lalu tutup pop-up otomatis.
+  useEffect(() => {
+    if (!syncPairingModalOpen || !syncCode || !syncPairingOpenedAt) return;
+    let cancelled = false;
+    let closeTimer: number | null = null;
+    const pollClaim = async () => {
+      if (cancelled || syncPairingClaimDetectedRef.current) return;
+      if (syncPairingExpiresAt && Date.now() >= syncPairingExpiresAt) return;
+      try {
+        const { syncId } = await deriveSyncCredentials(syncCode);
+        const res = await fetch(`/api/sync?id=${syncId}&checkClaim=1`, { cache: 'no-store' });
+        if (!res.ok || cancelled) return;
+        const body = (await res.json().catch(() => null)) as { claimedAt?: number | null } | null;
+        const claimedAt = typeof body?.claimedAt === 'number' ? body.claimedAt : null;
+        if (claimedAt !== null && claimedAt >= syncPairingOpenedAt && !cancelled) {
+          syncPairingClaimDetectedRef.current = true;
+          setSyncPairingClaimDetected(true);
+          closeTimer = window.setTimeout(() => {
+            if (cancelled) return;
+            syncPairingClaimDetectedRef.current = false;
+            setSyncPairingClaimDetected(false);
+            setSyncPairingModalOpen(false);
+            setSyncQrDataUrl('');
+          }, 1200);
+        }
+      } catch {
+        // Polling best-effort: coba lagi pada interval berikutnya.
+      }
+    };
+    void pollClaim();
+    const interval = window.setInterval(() => {
+      void pollClaim();
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+      if (closeTimer !== null) window.clearTimeout(closeTimer);
+    };
+  }, [syncPairingModalOpen, syncCode, syncPairingOpenedAt, syncPairingExpiresAt]);
 
   // Saat aplikasi dibuka: pairing lewat link (#sync=...) atau tarik data terbaru.
   useEffect(() => {
@@ -1725,12 +1832,29 @@ export default function App() {
     const bootstrap = async () => {
       let code = syncCode;
       let fromHash = false;
+      let expiredHash = false;
       try {
         const rawHash = window.location.hash || '';
         if (rawHash) {
           const params = new URLSearchParams(rawHash.replace(/^#/, ''));
           const incoming = formatSyncCodeForDisplay(params.get('sync') || '');
-          if (incoming) {
+          const expRaw = params.get('exp');
+          const exp = expRaw ? Number(expRaw) : NaN;
+          if (incoming && Number.isFinite(exp) && exp > 0 && Date.now() > exp) {
+            expiredHash = true;
+            setSyncStatus('error');
+            setSyncMessage(
+              'QR sudah kedaluwarsa setelah 5 menit. Minta buat QR baru di perangkat lain, lalu pindai lagi.'
+            );
+            params.delete('sync');
+            params.delete('exp');
+            const rest = params.toString();
+            window.history.replaceState(
+              null,
+              '',
+              `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`
+            );
+          } else if (incoming) {
             code = incoming;
             fromHash = true;
             safeSetItem(SYNC_CODE_STORAGE_KEY, incoming);
@@ -1739,6 +1863,7 @@ export default function App() {
             setSyncStatus('syncing');
             setSyncMessage('Kode sinkron dari perangkat lain diterima. Mengambil data...');
             params.delete('sync');
+            params.delete('exp');
             const rest = params.toString();
             window.history.replaceState(
               null,
@@ -1750,6 +1875,10 @@ export default function App() {
       } catch {
         // Hash tidak terbaca: lanjut memakai kode yang sudah tersimpan.
       }
+      if (expiredHash) {
+        syncReadyRef.current = true;
+        return;
+      }
       if (cancelled) {
         syncReadyRef.current = true;
         return;
@@ -1759,6 +1888,7 @@ export default function App() {
         return;
       }
       if (fromHash) {
+        await signalSyncClaim(code);
         const pulled = await pullSyncFromCloud(code, { force: true });
         if (!pulled && !cancelled) await pushSyncToCloud(code, { silent: true });
       } else {
@@ -4739,72 +4869,6 @@ export default function App() {
                 </div>
               ) : (
                 <div className="flex flex-col gap-gutter-md">
-                  <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
-                    <span className="font-label text-label-md text-on-surface">Kode Sinkron</span>
-                    <div className="flex items-center gap-gutter-sm">
-                      <code className="flex-1 min-w-0 font-mono text-body-md text-on-surface break-all">
-                        {showSyncCode ? syncCode : maskSyncCode(syncCode)}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => setShowSyncCode((prev) => !prev)}
-                        aria-label={showSyncCode ? 'Sembunyikan kode sinkron' : 'Tampilkan kode sinkron'}
-                        className="w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
-                      >
-                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          {showSyncCode ? 'visibility_off' : 'visibility'}
-                        </span>
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-gutter-sm">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySyncCode()}
-                        className="min-h-[36px] px-3 rounded border border-outline-variant font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container"
-                      >
-                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                          content_copy
-                        </span>
-                        <span>Salin Kode</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySyncLink()}
-                        className="min-h-[36px] px-3 rounded border border-outline-variant font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container"
-                      >
-                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                          link
-                        </span>
-                        <span>Salin Link Sinkron</span>
-                      </button>
-                    </div>
-                    {syncCopiedMsg && (
-                      <p role="status" className="text-body-sm text-on-success-container">
-                        {syncCopiedMsg}
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col sm:flex-row items-center gap-gutter-md">
-                    {syncQrDataUrl ? (
-                      <img
-                        src={syncQrDataUrl}
-                        alt="Kode QR untuk menghubungkan HP dengan kode sinkron ini"
-                        width={160}
-                        height={160}
-                        className="w-40 h-40 rounded bg-white p-1 border border-outline-variant shrink-0"
-                      />
-                    ) : (
-                      <div className="w-40 h-40 rounded border border-dashed border-outline-variant flex items-center justify-center text-body-sm text-on-surface-variant text-center p-2 shrink-0">
-                        Kode QR sedang disiapkan...
-                      </div>
-                    )}
-                    <p className="text-body-sm text-on-surface-variant">
-                      <strong className="text-on-surface">Dari laptop ke HP:</strong> buka kamera HP, arahkan ke gambar
-                      ini, lalu ketuk link yang muncul. HP langsung terhubung dan datanya ikut sama otomatis.
-                    </p>
-                  </div>
-
                   <p role="status" className="text-body-sm text-on-surface-variant">
                     {localSyncUpdatedAt > 0
                       ? `Terakhir tersinkron: ${new Date(localSyncUpdatedAt).toLocaleString('id-ID')}`
@@ -4812,6 +4876,16 @@ export default function App() {
                   </p>
 
                   <div className="flex flex-wrap gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={openSyncPairingModal}
+                      className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        qr_code_2
+                      </span>
+                      <span>Tampilkan QR / Kode</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleSyncNow()}
@@ -5586,6 +5660,148 @@ export default function App() {
                 <span>Kembali &amp; Ganti Video</span>
               </button>
             </footer>
+          </div>
+        </div>
+      )}
+      {/* Pop-up Pairing Sinkron — QR berlaku 5 menit, tertutup otomatis saat perangkat lain terhubung */}
+      {syncPairingModalOpen && syncCode && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sync-pairing-title"
+          onClick={closeSyncPairingModal}
+          className="fixed inset-0 z-[70] bg-on-surface/60 flex items-center justify-center p-3 sm:p-gutter-lg"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-surface-container-lowest border border-outline-variant rounded-lg p-4 sm:p-gutter-lg flex flex-col gap-gutter-md shadow-2xl"
+          >
+            <header className="flex items-start justify-between gap-gutter-sm">
+              <div>
+                <h2 id="sync-pairing-title" className="font-headline text-headline-md text-on-surface">
+                  Hubungkan Perangkat Lain
+                </h2>
+                <p className="text-body-sm text-on-surface-variant mt-0.5">
+                  Pindai kode QR ini dengan kamera HP, atau salin kode/link di bawah.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={closeSyncPairingModal}
+                aria-label="Tutup pop-up sinkron"
+                className="w-9 h-9 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            {syncPairingClaimDetected ? (
+              <div className="flex flex-col items-center gap-gutter-sm py-gutter-lg text-center" role="status">
+                <span className="material-symbols-outlined text-[36px] text-primary animate-spin" aria-hidden="true">
+                  sync
+                </span>
+                <p className="text-body-md text-on-surface font-medium">Perangkat lain terdeteksi! Menyambungkan...</p>
+              </div>
+            ) : syncPairingExpired ? (
+              <div className="flex flex-col gap-gutter-md">
+                <p
+                  role="alert"
+                  className="rounded bg-error-container text-on-error-container p-gutter-md text-body-md text-center"
+                >
+                  QR sudah kedaluwarsa setelah 5 menit
+                </p>
+                <p className="text-body-sm text-on-surface-variant text-center">
+                  QR dan link terakhir sudah disembunyikan dan tidak bisa dipakai lagi. Buat QR baru untuk melanjutkan.
+                </p>
+                <button
+                  type="button"
+                  onClick={openSyncPairingModal}
+                  className="self-center min-h-[44px] px-gutter-lg rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    refresh
+                  </span>
+                  <span>Buat Ulang QR</span>
+                </button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-gutter-md">
+                <p role="status" className="text-body-sm text-on-surface-variant text-center">
+                  Sisa waktu QR:{' '}
+                  <span className="font-mono font-semibold text-on-surface" aria-label={`Sisa waktu ${syncPairingCountdown}`}>
+                    {syncPairingCountdown}
+                  </span>
+                </p>
+
+                <div className="flex flex-col items-center gap-gutter-sm">
+                  {syncQrDataUrl ? (
+                    <img
+                      src={syncQrDataUrl}
+                      alt="Kode QR untuk menghubungkan HP dengan kode sinkron ini"
+                      width={200}
+                      height={200}
+                      className="w-[200px] h-[200px] rounded bg-white p-1 border border-outline-variant"
+                    />
+                  ) : (
+                    <div className="w-[200px] h-[200px] rounded border border-dashed border-outline-variant flex items-center justify-center text-body-sm text-on-surface-variant text-center p-2">
+                      Kode QR sedang disiapkan...
+                    </div>
+                  )}
+                  <p className="text-body-sm text-on-surface-variant text-center">
+                    Buka kamera HP, arahkan ke gambar ini, lalu ketuk link yang muncul. HP langsung terhubung dan
+                    datanya ikut sama otomatis.
+                  </p>
+                </div>
+
+                <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+                  <span className="font-label text-label-md text-on-surface">Kode Sinkron</span>
+                  <div className="flex items-center gap-gutter-sm">
+                    <code className="flex-1 min-w-0 font-mono text-body-md text-on-surface break-all">
+                      {showSyncCode ? syncCode : maskSyncCode(syncCode)}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => setShowSyncCode((prev) => !prev)}
+                      aria-label={showSyncCode ? 'Sembunyikan kode sinkron' : 'Tampilkan kode sinkron'}
+                      className="w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {showSyncCode ? 'visibility_off' : 'visibility'}
+                      </span>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySyncCode()}
+                      className="min-h-[36px] px-3 rounded border border-outline-variant font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                        content_copy
+                      </span>
+                      <span>Salin Kode</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopySyncLink()}
+                      className="min-h-[36px] px-3 rounded border border-outline-variant font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container"
+                    >
+                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                        link
+                      </span>
+                      <span>Salin Link Sinkron</span>
+                    </button>
+                  </div>
+                  {syncCopiedMsg && (
+                    <p role="status" className="text-body-sm text-on-success-container">
+                      {syncCopiedMsg}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

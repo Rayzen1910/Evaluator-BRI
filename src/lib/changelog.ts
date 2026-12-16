@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.15';
+export const CURRENT_APP_VERSION = '2.0.16';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.15',
-    title: 'v2.0.15 (Terbaru) — Data Otomatis Sama di HP dan Laptop',
+    version: '2.0.16',
+    title: 'v2.0.16 (Terbaru) — Kode QR Sinkron Berlaku 5 Menit',
     isLatest: true,
+    summary:
+      'Kode QR untuk menghubungkan HP dan laptop sekarang muncul sebagai pop-up khusus dan hanya berlaku 5 menit, supaya tidak disalahgunakan orang lain. Kartu sinkron di Pengaturan jadi lebih ringkas, dan pop-up tertutup sendiri begitu perangkat lain berhasil terhubung.',
+    highlights: [
+      'Saat membuat kode sinkron baru atau menekan "Tampilkan QR / Kode", muncul pop-up berisi QR, kode sinkron, dan tombol Salin Kode / Salin Link Sinkron.',
+      'QR dan link di pop-up hanya berlaku 5 menit, lengkap dengan hitung mundur di layar. Setelah habis, QR langsung disembunyikan dan tersedia tombol "Buat Ulang QR".',
+      'Begitu HP atau laptop lain berhasil terhubung, pop-up menampilkan "Perangkat lain terdeteksi! Menyambungkan..." sebentar, lalu tertutup sendiri.',
+      'Di Pengaturan, kartu sinkron saat sudah terhubung kini hanya menampilkan status, waktu sinkron terakhir, serta tombol "Tampilkan QR / Kode", "Sinkronkan Sekarang", dan "Putuskan Sinkron".',
+      'Link atau QR yang sudah lewat 5 menit tidak bisa dipakai lagi — aplikasi akan memberi tahu bahwa QR sudah kedaluwarsa. Semua cara pakai lainnya tetap sama.',
+    ],
+  },
+  {
+    version: '2.0.15',
+    title: 'v2.0.15 — Data Otomatis Sama di HP dan Laptop',
+    isLatest: false,
     summary:
       'Pembaruan ini menambah satu tombol ajaib di menu Pengaturan: Sinkron Otomatis HP & Laptop. Sekali hubungkan, kunci Google, catatan auditor, riwayat pemeriksaan, dan ingatan belajar aplikasi akan sama sendiri di HP dan laptop. Tidak perlu salin-tempel lagi setiap pindah perangkat.',
     highlights: [

@@ -8,6 +8,8 @@ interface SyncReq extends IncomingMessage {
 const ID_PATTERN = /^[a-f0-9]{64}$/;
 const MAX_BODY_BYTES = 512 * 1024;
 const KEY_PREFIX = "bri_sync:";
+const CLAIM_KEY_PREFIX = "bri_sync_claim:";
+const CLAIM_TTL_SECONDS = 300; // 5 menit
 const TTL_SECONDS = 7776000; // 90 hari
 const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
@@ -82,6 +84,42 @@ export default async function handler(req: SyncReq, res: ServerResponse): Promis
     if (!config) {
       sendJson(res, 503, { error: "Sinkronisasi cloud belum dikonfigurasi." });
       return;
+    }
+    const claimKey = `${CLAIM_KEY_PREFIX}${id}`;
+    if (url.searchParams.get("checkClaim") === "1") {
+      try {
+        const claimResponse = await fetch(`${config.url}/get/${encodeURIComponent(claimKey)}`, {
+          method: "GET",
+          headers: { Authorization: `Bearer ${config.token}` },
+        });
+        if (!claimResponse.ok) {
+          sendJson(res, 502, { error: "Gagal membaca status klaim sinkronisasi." });
+          return;
+        }
+        const claimData = (await claimResponse.json().catch(() => null)) as { result?: unknown } | null;
+        const claimedAtRaw = Number(claimData?.result);
+        sendJson(res, 200, {
+          claimedAt: Number.isFinite(claimedAtRaw) && claimedAtRaw > 0 ? claimedAtRaw : null,
+        });
+      } catch {
+        sendJson(res, 502, { error: "Gagal membaca status klaim sinkronisasi." });
+      }
+      return;
+    }
+    if (url.searchParams.get("claim") === "1") {
+      // Best-effort: kegagalan mencatat klaim tidak boleh menggagalkan respons sinkron normal.
+      try {
+        await fetch(`${config.url}/set/${encodeURIComponent(claimKey)}?EX=${CLAIM_TTL_SECONDS}`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${config.token}`,
+            "Content-Type": "text/plain; charset=utf-8",
+          },
+          body: String(Date.now()),
+        });
+      } catch {
+        // Abaikan: klaim bersifat best-effort.
+      }
     }
     try {
       const redisKey = `${KEY_PREFIX}${id}`;
