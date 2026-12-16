@@ -6,11 +6,22 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import {
   addGlossaryTerms,
   clearLearningData,
+  exportLearningSnapshot,
   getCorrectionCount,
   getPersistentGlossary,
+  importLearningSnapshot,
   removeGlossaryTerm,
   saveAuditorCorrection,
+  type LearningSnapshot,
 } from './lib/learningStore';
+import {
+  decryptSyncPayload,
+  deriveSyncCredentials,
+  encryptSyncPayload,
+  generateSyncCode,
+  normalizeSyncCode,
+} from './lib/syncCrypto';
+import { toDataURL as qrToDataURL } from 'qrcode';
 import { registerSW } from 'virtual:pwa-register';
 import {
   abortableDelay,
@@ -62,6 +73,49 @@ import {
 } from './lib/evaluator';
 
 const MAX_QUEUE_VIDEOS = 5;
+
+// Sinkron otomatis HP & Laptop: kode & waktu sinkron terakhir disimpan lokal.
+const SYNC_CODE_STORAGE_KEY = 'bri_sync_code';
+const SYNC_UPDATED_AT_STORAGE_KEY = 'bri_sync_updated_at';
+const SYNC_DEBOUNCE_MS = 1500;
+const SYNC_PAYLOAD_VERSION = 1;
+
+interface SyncPayload {
+  version: number;
+  geminiApiKey: string;
+  deepgramApiKey: string;
+  groqApiKey: string;
+  selectedModel: string;
+  auditorNotes: string;
+  history: EvaluationRecord[];
+  learning: LearningSnapshot;
+  updatedAt: number;
+}
+
+// Input kode dari pengguna dirapikan ke bentuk BRI-XXXX-XXXX-XXXX (12 huruf/angka).
+const formatSyncCodeForDisplay = (raw: string): string => {
+  const compact = normalizeSyncCode(raw).replace(/[^A-Z0-9]/g, '');
+  const body = compact.startsWith('BRI') ? compact.slice(3) : compact;
+  if (body.length !== 12) return '';
+  return `BRI-${body.slice(0, 4)}-${body.slice(4, 8)}-${body.slice(8, 12)}`;
+};
+
+const maskSyncCode = (code: string): string => {
+  const compact = normalizeSyncCode(code);
+  return `BRI-••••-••••-${compact.slice(-4)}`;
+};
+
+const buildSyncLink = (code: string): string =>
+  typeof window === 'undefined' ? `/#sync=${code}` : `${window.location.origin}/#sync=${code}`;
+
+// Pesan error sinkron dibuat sederhana (tanpa istilah teknis) untuk pengguna.
+const syncErrorMessage = (err: unknown): string => {
+  const raw = err instanceof Error ? err.message : '';
+  if (!raw || /failed to fetch|networkerror|load failed|network request/i.test(raw)) {
+    return 'Tidak bisa menghubungi server sinkron. Periksa koneksi internet, lalu coba lagi.';
+  }
+  return raw;
+};
 
 // Label singkat 1-7 pipeline direct (stage 7 hanya menyala bila re-verify terpicu).
 const EVALUATION_STAGES = [
@@ -382,6 +436,24 @@ export default function App() {
   const [newGlossaryTerm, setNewGlossaryTerm] = useState('');
   const [confirmResetMemory, setConfirmResetMemory] = useState(false);
   const [memoryFeedback, setMemoryFeedback] = useState('');
+  // Sinkron Otomatis HP & Laptop (Pengaturan).
+  const [syncCode, setSyncCode] = useState<string>(() =>
+    formatSyncCodeForDisplay(safeGetItem(SYNC_CODE_STORAGE_KEY) || '')
+  );
+  const [localSyncUpdatedAt, setLocalSyncUpdatedAt] = useState<number>(() => {
+    const raw = Number(safeGetItem(SYNC_UPDATED_AT_STORAGE_KEY));
+    return Number.isFinite(raw) && raw > 0 ? raw : 0;
+  });
+  const [syncInput, setSyncInput] = useState('');
+  const [showSyncCode, setShowSyncCode] = useState(false);
+  const [syncQrDataUrl, setSyncQrDataUrl] = useState('');
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [syncMessage, setSyncMessage] = useState('');
+  const [syncCopiedMsg, setSyncCopiedMsg] = useState('');
+  const syncReadyRef = useRef(false);
+  const syncSuppressPushRef = useRef(false);
+  const syncDebounceRef = useRef<number | null>(null);
+  const syncFirstRenderRef = useRef(true);
   const [reselectedVideoFile, setReselectedVideoFile] = useState<File | null>(null);
   const recheckVideoInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
@@ -1408,6 +1480,331 @@ export default function App() {
     void refreshLearningMemory();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ===== Sinkron Otomatis HP & Laptop =====
+  const collectSyncPayload = async (): Promise<SyncPayload> => ({
+    version: SYNC_PAYLOAD_VERSION,
+    geminiApiKey: getCustomStoredApiKey(),
+    deepgramApiKey: getCustomDeepgramKeys().join('\n'),
+    groqApiKey: getCustomGroqKeys().join('\n'),
+    selectedModel,
+    auditorNotes,
+    history,
+    learning: await exportLearningSnapshot(),
+    updatedAt: Date.now(),
+  });
+
+  const applySyncPayload = async (data: Partial<SyncPayload> | null) => {
+    if (!data || typeof data !== 'object') return;
+    // Cegah pantulan: perubahan dari data yang baru masuk tidak perlu dikirim balik.
+    syncSuppressPushRef.current = true;
+    try {
+      if (typeof data.geminiApiKey === 'string') {
+        persistCustomApiKey(parseGeminiApiKeys(data.geminiApiKey).join('\n'));
+      }
+      if (typeof data.deepgramApiKey === 'string') {
+        const deepgram = parseGeminiApiKeys(data.deepgramApiKey).join('\n');
+        saveCustomDeepgramKey(deepgram);
+        setSettingsDeepgramInput(deepgram);
+      }
+      if (typeof data.groqApiKey === 'string') {
+        const groq = parseGeminiApiKeys(data.groqApiKey).join('\n');
+        saveCustomGroqKey(groq);
+        setSettingsGroqInput(groq);
+      }
+      if (typeof data.selectedModel === 'string' && ALL_MODEL_OPTIONS.some((m) => m.id === data.selectedModel)) {
+        setSelectedModel(data.selectedModel);
+        safeSetItem(STORAGE_KEYS.MODEL_ID, data.selectedModel);
+      }
+      if (typeof data.auditorNotes === 'string') {
+        setAuditorNotes(data.auditorNotes);
+        safeSetItem('bri_auditor_notes', data.auditorNotes);
+        setAuditorNotesOpen(Boolean(data.auditorNotes.trim()));
+      }
+      if (Array.isArray(data.history)) {
+        const nextHistory = data.history
+          .filter(
+            (item): item is EvaluationRecord =>
+              Boolean(item) && typeof item === 'object' && typeof (item as EvaluationRecord).id === 'string'
+          )
+          .slice(0, 10);
+        persistHistory(nextHistory);
+      }
+      if (data.learning && typeof data.learning === 'object') {
+        await importLearningSnapshot({
+          corrections: Array.isArray(data.learning.corrections) ? data.learning.corrections : [],
+          glossary: Array.isArray(data.learning.glossary) ? data.learning.glossary : [],
+        });
+        await refreshLearningMemory();
+      }
+    } finally {
+      window.setTimeout(() => {
+        syncSuppressPushRef.current = false;
+      }, SYNC_DEBOUNCE_MS + 500);
+    }
+  };
+
+  const readRemoteSyncMeta = async (code: string) => {
+    const { syncId, cryptoKey } = await deriveSyncCredentials(code);
+    const res = await fetch(`/api/sync?id=${syncId}`, { cache: 'no-store' });
+    const body = (await res.json().catch(() => null)) as
+      | { exists?: boolean; iv?: string; ciphertext?: string; updatedAt?: number; error?: string }
+      | null;
+    if (!res.ok) throw new Error(body?.error || 'Gagal membaca data sinkron.');
+    if (!body?.exists || !body.iv || !body.ciphertext) {
+      return { cryptoKey, exists: false as const, iv: '', ciphertext: '', updatedAt: 0 };
+    }
+    return {
+      cryptoKey,
+      exists: true as const,
+      iv: body.iv,
+      ciphertext: body.ciphertext,
+      updatedAt: Number(body.updatedAt) || 0,
+    };
+  };
+
+  const pullSyncFromCloud = async (code: string, options?: { force?: boolean; silent?: boolean }) => {
+    if (!code) return false;
+    try {
+      setSyncStatus('syncing');
+      if (!options?.silent) setSyncMessage('Menghubungi perangkat lain...');
+      const remote = await readRemoteSyncMeta(code);
+      if (!remote.exists) {
+        setSyncStatus('idle');
+        if (!options?.silent) {
+          setSyncMessage('Belum ada data di kode ini. Data dari perangkat ini akan dikirim lebih dulu.');
+        }
+        return false;
+      }
+      const localAt = Number(safeGetItem(SYNC_UPDATED_AT_STORAGE_KEY)) || 0;
+      if (!options?.force && remote.updatedAt <= localAt) {
+        setSyncStatus('synced');
+        if (!options?.silent) setSyncMessage('Data di perangkat ini sudah paling baru.');
+        return false;
+      }
+      let payload: SyncPayload;
+      try {
+        payload = await decryptSyncPayload<SyncPayload>(remote.cryptoKey, remote.iv, remote.ciphertext);
+      } catch {
+        throw new Error('Kode sinkron tidak cocok dengan data yang tersimpan. Periksa kembali kodenya.');
+      }
+      await applySyncPayload(payload);
+      safeSetItem(SYNC_UPDATED_AT_STORAGE_KEY, String(remote.updatedAt));
+      setLocalSyncUpdatedAt(remote.updatedAt);
+      setSyncStatus('synced');
+      setSyncMessage('Data terbaru dari perangkat lain sudah masuk ke HP/laptop ini.');
+      return true;
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncMessage(syncErrorMessage(err));
+      return false;
+    }
+  };
+
+  const pushSyncToCloud = async (code: string, options?: { silent?: boolean }) => {
+    if (!code) return false;
+    try {
+      setSyncStatus('syncing');
+      if (!options?.silent) setSyncMessage('Mengirim data ke perangkat lain...');
+      const { syncId, cryptoKey } = await deriveSyncCredentials(code);
+      const payload = await collectSyncPayload();
+      const { iv, ciphertext } = await encryptSyncPayload(cryptoKey, payload);
+      const updatedAt = Date.now();
+      const res = await fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: syncId, iv, ciphertext, updatedAt }),
+      });
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) throw new Error(body?.error || 'Gagal menyimpan data sinkron.');
+      safeSetItem(SYNC_UPDATED_AT_STORAGE_KEY, String(updatedAt));
+      setLocalSyncUpdatedAt(updatedAt);
+      setSyncStatus('synced');
+      if (!options?.silent) setSyncMessage('Data terbaru sudah dikirim. Perangkat lain menerimanya otomatis.');
+      return true;
+    } catch (err) {
+      setSyncStatus('error');
+      setSyncMessage(syncErrorMessage(err));
+      return false;
+    }
+  };
+
+  const handleCreateSyncCode = async () => {
+    const nextCode = generateSyncCode();
+    safeSetItem(SYNC_CODE_STORAGE_KEY, nextCode);
+    safeRemoveItem(SYNC_UPDATED_AT_STORAGE_KEY);
+    setLocalSyncUpdatedAt(0);
+    setSyncCode(nextCode);
+    setShowSyncCode(true);
+    setSyncInput('');
+    setSyncCopiedMsg('');
+    syncReadyRef.current = true;
+    await pushSyncToCloud(nextCode);
+  };
+
+  const handleConnectSyncCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const normalized = formatSyncCodeForDisplay(syncInput);
+    if (!normalized) {
+      setSyncStatus('error');
+      setSyncMessage(
+        'Kodenya belum lengkap. Kode sinkron terdiri dari 12 huruf/angka, contohnya BRI-ABCD-EFGH-JKLM.'
+      );
+      return;
+    }
+    safeSetItem(SYNC_CODE_STORAGE_KEY, normalized);
+    setSyncCode(normalized);
+    setSyncInput('');
+    setShowSyncCode(true);
+    setSyncCopiedMsg('');
+    syncReadyRef.current = true;
+    const pulled = await pullSyncFromCloud(normalized, { force: true });
+    if (!pulled) {
+      await pushSyncToCloud(normalized, { silent: true });
+    }
+  };
+
+  const handleDisconnectSync = () => {
+    safeRemoveItem(SYNC_CODE_STORAGE_KEY);
+    safeRemoveItem(SYNC_UPDATED_AT_STORAGE_KEY);
+    setSyncCode('');
+    setLocalSyncUpdatedAt(0);
+    setSyncQrDataUrl('');
+    setShowSyncCode(false);
+    setSyncInput('');
+    setSyncCopiedMsg('');
+    setSyncStatus('idle');
+    setSyncMessage('Sinkron otomatis sudah dimatikan di perangkat ini. Data di perangkat tetap utuh.');
+  };
+
+  const handleSyncNow = async () => {
+    if (!syncCode) return;
+    const pulled = await pullSyncFromCloud(syncCode);
+    const pushed = await pushSyncToCloud(syncCode);
+    if (pulled && pushed) {
+      setSyncMessage('Data dari perangkat lain sudah digabung, lalu data terbaru dikirim balik.');
+    }
+  };
+
+  const handleCopySyncCode = async () => {
+    if (!syncCode) return;
+    await copyTextToClipboard(syncCode);
+    setSyncCopiedMsg('Kode sinkron disalin. Tempelkan di perangkat lain.');
+    setTimeout(() => setSyncCopiedMsg(''), 2400);
+  };
+
+  const handleCopySyncLink = async () => {
+    if (!syncCode) return;
+    await copyTextToClipboard(buildSyncLink(syncCode));
+    setSyncCopiedMsg('Link sinkron disalin. Kirim ke HP, lalu buka linknya.');
+    setTimeout(() => setSyncCopiedMsg(''), 2400);
+  };
+
+  // QR Code untuk dipindai dari laptop ke HP.
+  useEffect(() => {
+    let cancelled = false;
+    if (!syncCode) {
+      setSyncQrDataUrl('');
+      return;
+    }
+    void qrToDataURL(buildSyncLink(syncCode), { width: 240, margin: 1 })
+      .then((url) => {
+        if (!cancelled) setSyncQrDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setSyncQrDataUrl('');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [syncCode]);
+
+  // Saat aplikasi dibuka: pairing lewat link (#sync=...) atau tarik data terbaru.
+  useEffect(() => {
+    let cancelled = false;
+    const bootstrap = async () => {
+      let code = syncCode;
+      let fromHash = false;
+      try {
+        const rawHash = window.location.hash || '';
+        if (rawHash) {
+          const params = new URLSearchParams(rawHash.replace(/^#/, ''));
+          const incoming = formatSyncCodeForDisplay(params.get('sync') || '');
+          if (incoming) {
+            code = incoming;
+            fromHash = true;
+            safeSetItem(SYNC_CODE_STORAGE_KEY, incoming);
+            setSyncCode(incoming);
+            setShowSyncCode(true);
+            setSyncStatus('syncing');
+            setSyncMessage('Kode sinkron dari perangkat lain diterima. Mengambil data...');
+            params.delete('sync');
+            const rest = params.toString();
+            window.history.replaceState(
+              null,
+              '',
+              `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`
+            );
+          }
+        }
+      } catch {
+        // Hash tidak terbaca: lanjut memakai kode yang sudah tersimpan.
+      }
+      if (cancelled) {
+        syncReadyRef.current = true;
+        return;
+      }
+      if (!code) {
+        syncReadyRef.current = true;
+        return;
+      }
+      if (fromHash) {
+        const pulled = await pullSyncFromCloud(code, { force: true });
+        if (!pulled && !cancelled) await pushSyncToCloud(code, { silent: true });
+      } else {
+        await pullSyncFromCloud(code, { silent: true });
+      }
+      syncReadyRef.current = true;
+    };
+    void bootstrap();
+    return () => {
+      cancelled = true;
+    };
+    // Hanya berjalan sekali saat aplikasi pertama dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Kirim otomatis (jeda 1,5 detik) setiap kunci, catatan, riwayat, atau ingatan berubah.
+  useEffect(() => {
+    if (syncFirstRenderRef.current) {
+      syncFirstRenderRef.current = false;
+      return;
+    }
+    if (!syncCode || !syncReadyRef.current || syncSuppressPushRef.current) return;
+    if (syncDebounceRef.current !== null) window.clearTimeout(syncDebounceRef.current);
+    syncDebounceRef.current = window.setTimeout(() => {
+      syncDebounceRef.current = null;
+      if (!syncReadyRef.current || syncSuppressPushRef.current) return;
+      void pushSyncToCloud(syncCode, { silent: true });
+    }, SYNC_DEBOUNCE_MS);
+    return () => {
+      if (syncDebounceRef.current !== null) {
+        window.clearTimeout(syncDebounceRef.current);
+        syncDebounceRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    syncCode,
+    customApiKey,
+    settingsDeepgramInput,
+    settingsGroqInput,
+    selectedModel,
+    auditorNotes,
+    history,
+    glossaryTerms,
+    correctionCount,
+  ]);
 
   const toggleCorrection = (key: string, aiMet: boolean) => {
     if (correctionOpenKey === key) {
@@ -4219,6 +4616,224 @@ export default function App() {
                     </span>
                     <span>Hapus Semua Ingatan</span>
                   </button>
+                </div>
+              )}
+            </section>
+
+            {/* Sinkron Otomatis HP & Laptop */}
+            <section
+              id="settings-auto-sync"
+              aria-labelledby="auto-sync-title"
+              className="scroll-mt-20 bg-surface-container-lowest border border-outline-variant rounded-md p-4 sm:p-gutter-lg flex flex-col gap-gutter-md"
+            >
+              <header className="flex flex-wrap items-start justify-between gap-gutter-sm">
+                <div className="flex items-center gap-gutter-sm">
+                  <div className="w-9 h-9 rounded-full bg-primary-container text-primary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                      sync
+                    </span>
+                  </div>
+                  <div>
+                    <h3 id="auto-sync-title" className="font-headline text-headline-sm text-on-surface">
+                      Sinkron Otomatis HP &amp; Laptop
+                    </h3>
+                    <p className="text-body-sm text-on-surface-variant">
+                      Supaya kunci Google, catatan, riwayat, dan ingatan aplikasi sama di HP dan laptop. Cukup
+                      hubungkan sekali, setelah itu semuanya berjalan sendiri.
+                    </p>
+                  </div>
+                </div>
+                {syncCode ? (
+                  syncStatus === 'error' ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-error-container text-on-error-container font-label text-[11px]">
+                      <span className="w-2 h-2 rounded-full bg-error" aria-hidden="true" />
+                      Gagal menyinkron
+                    </span>
+                  ) : syncStatus === 'syncing' ? (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
+                      <span className="w-2 h-2 rounded-full bg-primary animate-pulse" aria-hidden="true" />
+                      Sedang menyinkron
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-success-container text-on-success-container font-label text-[11px]">
+                      <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
+                      Tersinkron otomatis
+                    </span>
+                  )
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container font-label text-[11px]">
+                    <span className="w-2 h-2 rounded-full bg-warning" aria-hidden="true" />
+                    Belum terhubung
+                  </span>
+                )}
+              </header>
+
+              {syncMessage && (
+                <div
+                  role="status"
+                  className={`rounded p-gutter-sm text-body-sm ${
+                    syncStatus === 'error'
+                      ? 'bg-error-container text-on-error-container'
+                      : 'bg-surface-container-low border border-outline-variant text-on-surface-variant'
+                  }`}
+                >
+                  {syncMessage}
+                </div>
+              )}
+
+              {!syncCode ? (
+                <div className="flex flex-col gap-gutter-md">
+                  <div className="flex flex-col gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleCreateSyncCode()}
+                      className="self-start min-h-[44px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        add_link
+                      </span>
+                      <span>Buat Kode Sinkron Baru</span>
+                    </button>
+                    <p className="text-body-sm text-on-surface-variant">
+                      Pilih ini di perangkat pertama. Kode yang muncul nanti dimasukkan di perangkat kedua.
+                    </p>
+                  </div>
+
+                  <form onSubmit={(e) => void handleConnectSyncCode(e)} className="flex flex-col gap-1">
+                    <label htmlFor="sync-code-input" className="font-label text-label-md text-on-surface">
+                      Masukkan Kode Sinkron dari Perangkat Lain
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                      <input
+                        id="sync-code-input"
+                        name="syncCode"
+                        type="text"
+                        value={syncInput}
+                        onChange={(e) => setSyncInput(e.target.value)}
+                        placeholder="BRI-ABCD-EFGH-JKLM"
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-describedby="sync-code-help"
+                        className="flex-1 min-w-0 min-h-[40px] px-3 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono uppercase tracking-wider focus:outline-none focus:border-primary"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                          link
+                        </span>
+                        <span>Hubungkan</span>
+                      </button>
+                    </div>
+                    <p id="sync-code-help" className="text-body-sm text-on-surface-variant">
+                      Salin kode dari menu Pengaturan di perangkat yang sudah terhubung. Kode ini seperti kunci rumah:
+                      jangan dibagikan ke orang lain.
+                    </p>
+                  </form>
+
+                  <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md text-body-sm text-on-surface-variant">
+                    Data yang dikirim disamarkan lebih dulu, jadi hanya perangkat yang memakai kode sama yang bisa
+                    membukanya. Server hanya menyimpan bentuk samarannya.
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-gutter-md">
+                  <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+                    <span className="font-label text-label-md text-on-surface">Kode Sinkron</span>
+                    <div className="flex items-center gap-gutter-sm">
+                      <code className="flex-1 min-w-0 font-mono text-body-md text-on-surface break-all">
+                        {showSyncCode ? syncCode : maskSyncCode(syncCode)}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={() => setShowSyncCode((prev) => !prev)}
+                        aria-label={showSyncCode ? 'Sembunyikan kode sinkron' : 'Tampilkan kode sinkron'}
+                        className="w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          {showSyncCode ? 'visibility_off' : 'visibility'}
+                        </span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-gutter-sm">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySyncCode()}
+                        className="min-h-[36px] px-3 rounded border border-outline-variant font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container"
+                      >
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                          content_copy
+                        </span>
+                        <span>Salin Kode</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySyncLink()}
+                        className="min-h-[36px] px-3 rounded border border-outline-variant font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container"
+                      >
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                          link
+                        </span>
+                        <span>Salin Link Sinkron</span>
+                      </button>
+                    </div>
+                    {syncCopiedMsg && (
+                      <p role="status" className="text-body-sm text-on-success-container">
+                        {syncCopiedMsg}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="bg-surface-container-low border border-outline-variant rounded-md p-gutter-md flex flex-col sm:flex-row items-center gap-gutter-md">
+                    {syncQrDataUrl ? (
+                      <img
+                        src={syncQrDataUrl}
+                        alt="Kode QR untuk menghubungkan HP dengan kode sinkron ini"
+                        width={160}
+                        height={160}
+                        className="w-40 h-40 rounded bg-white p-1 border border-outline-variant shrink-0"
+                      />
+                    ) : (
+                      <div className="w-40 h-40 rounded border border-dashed border-outline-variant flex items-center justify-center text-body-sm text-on-surface-variant text-center p-2 shrink-0">
+                        Kode QR sedang disiapkan...
+                      </div>
+                    )}
+                    <p className="text-body-sm text-on-surface-variant">
+                      <strong className="text-on-surface">Dari laptop ke HP:</strong> buka kamera HP, arahkan ke gambar
+                      ini, lalu ketuk link yang muncul. HP langsung terhubung dan datanya ikut sama otomatis.
+                    </p>
+                  </div>
+
+                  <p role="status" className="text-body-sm text-on-surface-variant">
+                    {localSyncUpdatedAt > 0
+                      ? `Terakhir tersinkron: ${new Date(localSyncUpdatedAt).toLocaleString('id-ID')}`
+                      : 'Belum pernah tersinkron. Tekan "Sinkronkan Sekarang" untuk mengirim data pertama kali.'}
+                  </p>
+
+                  <div className="flex flex-wrap gap-gutter-sm">
+                    <button
+                      type="button"
+                      onClick={() => void handleSyncNow()}
+                      disabled={syncStatus === 'syncing'}
+                      className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        sync
+                      </span>
+                      <span>Sinkronkan Sekarang</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectSync}
+                      className="min-h-[40px] px-gutter-md rounded border border-error/40 bg-error-container/50 text-on-error-container font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-error-container active:scale-[0.98] transition-all"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        link_off
+                      </span>
+                      <span>Putuskan Sinkron</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </section>

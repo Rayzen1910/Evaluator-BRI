@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.14';
+export const CURRENT_APP_VERSION = '2.0.15';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.14',
-    title: 'v2.0.14 (Terbaru) — Suara Keras Tidak Lagi Pecah',
+    version: '2.0.15',
+    title: 'v2.0.15 (Terbaru) — Data Otomatis Sama di HP dan Laptop',
     isLatest: true,
+    summary:
+      'Pembaruan ini menambah satu tombol ajaib di menu Pengaturan: Sinkron Otomatis HP & Laptop. Sekali hubungkan, kunci Google, catatan auditor, riwayat pemeriksaan, dan ingatan belajar aplikasi akan sama sendiri di HP dan laptop. Tidak perlu salin-tempel lagi setiap pindah perangkat.',
+    highlights: [
+      'Di menu Pengaturan ada kartu baru "Sinkron Otomatis HP & Laptop". Pilih "Buat Kode Sinkron Baru" di perangkat pertama, lalu masukkan kode itu di perangkat kedua dan tekan "Hubungkan".',
+      'Kalau lebih suka cara cepat, tekan "Salin Link Sinkron" atau pindai kode QR yang muncul dengan kamera HP. HP langsung terhubung dan datanya ikut sama.',
+      'Setiap ada perubahan pada kunci Google, catatan auditor, riwayat pemeriksaan, atau daftar kata khusus, data dikirim sendiri ke perangkat lain dalam hitungan detik. Bapak/Ibu tidak perlu menekan tombol apa pun.',
+      'Data yang dikirim disamarkan lebih dulu, jadi hanya perangkat yang memakai kode sinkron sama yang bisa membukanya. Kode sinkron seperti kunci rumah — jangan dibagikan ke orang lain.',
+      'Ada tombol "Sinkronkan Sekarang" untuk memaksa data langsung sama, dan "Putuskan Sinkron" bila ingin berhenti. Data yang sudah ada di perangkat tetap utuh.',
+      'Semua tombol, isian, dan cara pakai aplikasi lainnya tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.14',
+    title: 'v2.0.14 — Suara Keras Tidak Lagi Pecah',
+    isLatest: false,
     summary:
       'Pembaruan kecil ini membuat suara yang tiba-tiba keras, seperti batuk, ketukan meja, atau nada bicara yang meninggi, kini diredam dengan halus. Suara keras tidak lagi pecah atau berdenging, tetapi tetap terdengar jelas dan wajar, sehingga pemeriksaan suara jadi lebih nyaman didengar dan hasilnya tetap akurat.',
     highlights: [
