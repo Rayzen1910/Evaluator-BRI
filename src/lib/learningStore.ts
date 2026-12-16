@@ -256,6 +256,105 @@ export async function removeGlossaryTerm(term: string): Promise<void> {
   }
 }
 
+export interface LearningSnapshot {
+  corrections: AuditorCorrection[];
+  glossary: string[];
+}
+
+function sanitizeImportedCorrection(input: AuditorCorrection): AuditorCorrection | null {
+  if (!input || typeof input !== "object") return null;
+  const point = trimSlice(input.point, 500);
+  if (!point) return null;
+  const ts = Number(input.timestamp);
+  return {
+    role: trimSlice(input.role, 100),
+    point,
+    aiMet: !!input.aiMet,
+    auditorMet: !!input.auditorMet,
+    note: trimSlice(input.note, 1000),
+    timestamp: Number.isFinite(ts) && ts > 0 ? ts : Date.now(),
+  };
+}
+
+function correctionDedupKey(c: AuditorCorrection): string {
+  return [
+    (c.role || "").trim().toLowerCase(),
+    normalizePointKey(c.point || ""),
+    c.aiMet ? "1" : "0",
+    c.auditorMet ? "1" : "0",
+    (c.note || "").trim(),
+    Number.isFinite(c.timestamp) ? c.timestamp : 0,
+  ].join("|");
+}
+
+export async function exportLearningSnapshot(): Promise<LearningSnapshot> {
+  let corrections: AuditorCorrection[] = [];
+  const db = await openLearningDB();
+  if (db) {
+    try {
+      corrections = await getAllCorrections(db);
+    } catch {
+      corrections = [];
+    } finally {
+      db.close();
+    }
+  }
+  const glossary = await getPersistentGlossary();
+  return { corrections, glossary };
+}
+
+export async function importLearningSnapshot(data: {
+  corrections?: AuditorCorrection[];
+  glossary?: string[];
+}): Promise<void> {
+  const incomingCorrections = Array.isArray(data?.corrections) ? data.corrections : [];
+  const incomingGlossary = Array.isArray(data?.glossary) ? data.glossary : [];
+
+  if (incomingGlossary.length > 0) {
+    await addGlossaryTerms(incomingGlossary);
+  }
+
+  const clean: AuditorCorrection[] = [];
+  for (const raw of incomingCorrections) {
+    const record = sanitizeImportedCorrection(raw);
+    if (record) clean.push(record);
+  }
+  if (clean.length === 0) return;
+
+  const db = await openLearningDB();
+  if (!db) return;
+  try {
+    const existing = await getAllCorrections(db);
+    const seen = new Set(existing.map(correctionDedupKey));
+    const toAdd: AuditorCorrection[] = [];
+    for (const record of clean) {
+      const key = correctionDedupKey(record);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      toAdd.push(record);
+    }
+    if (toAdd.length === 0) return;
+
+    const tx = db.transaction(CORRECTIONS_STORE, "readwrite");
+    const store = tx.objectStore(CORRECTIONS_STORE);
+    for (const record of toAdd) store.add(record);
+    if (!(await transactionDone(tx))) return;
+
+    const all = await getAllCorrections(db);
+    if (all.length <= MAX_CORRECTIONS) return;
+    const stale = all.slice(MAX_CORRECTIONS).map((r) => r.id).filter((id) => typeof id === "number");
+    if (stale.length === 0) return;
+    const trimTx = db.transaction(CORRECTIONS_STORE, "readwrite");
+    const trimStore = trimTx.objectStore(CORRECTIONS_STORE);
+    for (const id of stale) trimStore.delete(id as number);
+    await transactionDone(trimTx);
+  } catch {
+    // best-effort
+  } finally {
+    db.close();
+  }
+}
+
 export async function clearLearningData(): Promise<void> {
   const db = await openLearningDB();
   if (!db) return;
