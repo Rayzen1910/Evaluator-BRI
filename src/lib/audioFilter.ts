@@ -553,6 +553,73 @@ export function detectIsNoisyAudio(decoded: AudioBuffer): boolean {
   }
 }
 
+const SPEECH_ACTIVE_SAMPLE_THRESHOLD = 0.005; // Sampel <= 0.005 dianggap hening/noise, tidak ikut hitung RMS.
+const SPEECH_RMS_TARGET = 0.1; // ~ -20 dBFS: level bicara yang konsisten untuk ASR.
+const SPEECH_RMS_MAX_GAIN = 3; // Batas penguatan agar hum ruangan tidak ikut naik.
+const SPEECH_LIMIT_KNEE = 0.85; // Ambang soft-limiter: hanya puncak keras (batuk/ketukan) yang disentuh.
+const SPEECH_LIMIT_CEILING = 0.92; // Plafon tanh: puncak maksimum tetap di bawah full-scale (anti-clipping).
+
+/**
+ * Normalisasi loudness berbasis RMS hanya pada sampel aktif (`|s| > 0.005`).
+ * Target RMS 0.10 (~ -20 dBFS) dengan gain dibatasi 1.0x..3.0x: pembicara pelan terangkat
+ * jelas tanpa mengangkat hum bagian hening, dan pembicara yang sudah keras tidak dikecilkan.
+ * Puncak `|x| > 0.85` dilewatkan soft-limiter `tanh(x / 0.92) * 0.92` agar batuk/benturan
+ * tidak clipping. Memutasi `samples` in-place.
+ */
+export function normalizeSpeechRms(samples: Float32Array): void {
+  let sumSquares = 0;
+  let activeCount = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i] || 0;
+    if (Math.abs(s) > SPEECH_ACTIVE_SAMPLE_THRESHOLD) {
+      sumSquares += s * s;
+      activeCount += 1;
+    }
+  }
+  if (activeCount === 0) return;
+
+  const rms = Math.sqrt(sumSquares / activeCount);
+  if (!(rms > 0)) return;
+
+  const gain = Math.min(SPEECH_RMS_MAX_GAIN, Math.max(1, SPEECH_RMS_TARGET / rms));
+  for (let i = 0; i < samples.length; i++) {
+    const boosted = (samples[i] || 0) * gain;
+    samples[i] =
+      Math.abs(boosted) > SPEECH_LIMIT_KNEE
+        ? Math.tanh(boosted / SPEECH_LIMIT_CEILING) * SPEECH_LIMIT_CEILING
+        : boosted;
+  }
+}
+
+/** Render irisan [startSec, endSec) menjadi mono Float32 16 kHz, dengan opsi filter vokal / RNNoise. */
+async function renderSlice16kMono(
+  decoded: AudioBuffer,
+  startSec: number,
+  endSec: number,
+  options?: { applyVocalFilter?: boolean; noisyRoomMode?: boolean }
+): Promise<Float32Array> {
+  if (options?.noisyRoomMode) {
+    // Mode ruangan bising: denoise lokal RNNoise WASM (48k -> proses frame 480 -> 16k) tanpa filter vokal ganda.
+    return denoiseMonoWithRnnoise(decoded, startSec, endSec);
+  }
+
+  const frameCount = Math.max(1, Math.ceil((endSec - startSec) * AUDIO_EXTRACT_SAMPLE_RATE));
+  const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
+  const audioSource = offlineCtx.createBufferSource();
+  audioSource.buffer = decoded;
+
+  if (options?.applyVocalFilter) {
+    connectVocalFilterChain(offlineCtx, audioSource, offlineCtx.destination, false);
+  } else {
+    // Default: tanpa filter vokal ganda; ASR (Deepgram/Whisper) melakukan Denoise/AGC sendiri.
+    audioSource.connect(offlineCtx.destination);
+  }
+  audioSource.start(0, startSec, endSec - startSec);
+
+  const rendered = await offlineCtx.startRendering();
+  return rendered.getChannelData(0);
+}
+
 /**
  * Ekstrak audio murni dari file video (atau AudioBuffer terdekode) sebagai WAV mono 16000 Hz
  * (OfflineAudioContext melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
@@ -561,7 +628,7 @@ export function detectIsNoisyAudio(decoded: AudioBuffer): boolean {
  * double-filtering / Noise Reduction Paradox ASR); pass `{ applyVocalFilter: true }` bila
  * filter offline memang diinginkan. Peredam bising RNNoise otomatis aktif bila
  * `noisyRoomMode` `'auto'`/`undefined` dan audio terdeteksi bising; `true`/`false` memaksa.
- * Normalisasi puncak dibatasi maks 1.8x agar hum latar di bagian senyap tidak ikut menguat.
+ * Loudness dinormalisasi via `normalizeSpeechRms` (RMS bicara + soft-limiter anti-clipping).
  */
 export async function extractAudioBlobFromVideo(
   source: File | AudioBuffer,
@@ -593,36 +660,111 @@ export async function extractAudioBlobFromVideo(
       ? detectIsNoisyAudio(decoded)
       : options.noisyRoomMode;
 
-  let samples: Float32Array;
-  if (noisyRoomMode) {
-    // Mode ruangan bising: denoise lokal RNNoise WASM (48k -> proses frame 480 -> 16k) tanpa filter vokal ganda.
-    samples = await denoiseMonoWithRnnoise(decoded, startSec, endSec);
-  } else {
-    const frameCount = Math.max(1, Math.ceil((endSec - startSec) * AUDIO_EXTRACT_SAMPLE_RATE));
-    const offlineCtx = new OfflineAudioContext(1, frameCount, AUDIO_EXTRACT_SAMPLE_RATE);
-    const audioSource = offlineCtx.createBufferSource();
-    audioSource.buffer = decoded;
-
-    if (options?.applyVocalFilter) {
-      connectVocalFilterChain(offlineCtx, audioSource, offlineCtx.destination, false);
-    } else {
-      // Default: tanpa filter vokal ganda; ASR (Deepgram/Whisper) melakukan Denoise/AGC sendiri.
-      audioSource.connect(offlineCtx.destination);
-    }
-    audioSource.start(0, startSec, endSec - startSec);
-
-    const rendered = await offlineCtx.startRendering();
-    samples = rendered.getChannelData(0);
-  }
-  let peak = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const abs = Math.abs(samples[i] || 0);
-    if (abs > peak) peak = abs;
-  }
-  // Peak normalization dibatasi maks 1.8x agar gema/hum latar di bagian senyap tidak ikut membesar.
-  if (peak > 0) {
-    const peakGain = Math.min(1.8, 0.95 / peak);
-    for (let i = 0; i < samples.length; i++) samples[i] = (samples[i] || 0) * peakGain;
-  }
+  const samples = await renderSlice16kMono(decoded, startSec, endSec, {
+    applyVocalFilter: options?.applyVocalFilter,
+    noisyRoomMode,
+  });
+  normalizeSpeechRms(samples);
   return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
+}
+
+/** Pemetaan satu segmen VAD: posisi di WAV gabungan -> posisi awal di timeline video asli. */
+export type ConcatSpeechMapEntry = {
+  concatStartSec: number;
+  concatEndSec: number;
+  origStartSec: number;
+};
+
+const CONCAT_GAP_SEC = 0.35; // Jeda hening antar segmen agar ASR tidak menyambung kata.
+const CONCAT_GAP_SAMPLES = Math.round(CONCAT_GAP_SEC * AUDIO_EXTRACT_SAMPLE_RATE); // 5600 sampel @16 kHz.
+
+/**
+ * Rakit seluruh segmen bicara VAD menjadi SATU WAV mono 16 kHz (header WAV hanya ditulis sekali
+ * di akhir, bukan per segmen): tiap irisan dirender 16 kHz Float32, disambung dengan 0.35 dtk
+ * (5600 sampel) hening nol, lalu dinormalisasi `normalizeSpeechRms` dan di-encode sekali.
+ * `map` memetakan posisi tiap segmen di WAV gabungan ke `origStartSec` di timeline video asli
+ * (pakai `remapConcatTimestamp`).
+ */
+export async function extractConcatenatedSpeechWav(
+  decoded: AudioBuffer,
+  segments: Array<{ startSec: number; endSec: number }>,
+  options?: { applyVocalFilter?: boolean; noisyRoomMode?: boolean }
+): Promise<{ blob: Blob; map: ConcatSpeechMapEntry[] }> {
+  if (typeof OfflineAudioContext === 'undefined') {
+    throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekstraksi audio.');
+  }
+  if (!decoded || decoded.length === 0) {
+    throw new Error('File tidak memiliki track audio yang dapat didekode.');
+  }
+
+  const validSegments = segments
+    .filter((seg) => Number.isFinite(seg.startSec) && Number.isFinite(seg.endSec))
+    .map((seg) => ({
+      startSec: Math.max(0, Math.min(seg.startSec, decoded.duration)),
+      endSec: Math.max(0, Math.min(seg.endSec, decoded.duration)),
+    }))
+    .filter((seg) => seg.endSec > seg.startSec);
+  if (validSegments.length === 0) {
+    throw new Error('Tidak ada segmen bicara valid untuk dirakit menjadi WAV.');
+  }
+
+  const noisyRoomMode = options?.noisyRoomMode ?? detectIsNoisyAudio(decoded);
+
+  const slices: Float32Array[] = [];
+  for (const seg of validSegments) {
+    slices.push(
+      await renderSlice16kMono(decoded, seg.startSec, seg.endSec, {
+        applyVocalFilter: options?.applyVocalFilter,
+        noisyRoomMode,
+      })
+    );
+  }
+
+  const totalSamples =
+    slices.reduce((sum, slice) => sum + slice.length, 0) +
+    CONCAT_GAP_SAMPLES * (slices.length - 1);
+  const concatenated = new Float32Array(totalSamples);
+  const map: ConcatSpeechMapEntry[] = [];
+  let cursor = 0;
+  for (let i = 0; i < slices.length; i++) {
+    const slice = slices[i];
+    map.push({
+      concatStartSec: cursor / AUDIO_EXTRACT_SAMPLE_RATE,
+      concatEndSec: (cursor + slice.length) / AUDIO_EXTRACT_SAMPLE_RATE,
+      origStartSec: validSegments[i].startSec,
+    });
+    concatenated.set(slice, cursor);
+    cursor += slice.length;
+    // Jeda antar segmen dibiarkan nol (Float32Array default) sepanjang CONCAT_GAP_SAMPLES.
+    if (i < slices.length - 1) cursor += CONCAT_GAP_SAMPLES;
+  }
+
+  normalizeSpeechRms(concatenated);
+  return {
+    blob: encodeWav16MonoPcm(concatenated, AUDIO_EXTRACT_SAMPLE_RATE),
+    map,
+  };
+}
+
+/**
+ * Petakan timestamp (detik) di WAV gabungan kembali ke timeline video asli.
+ * Timestamp di dalam segmen dipetakan linear; timestamp di jeda/tepi segmen dijepit ke
+ * segmen terdekat agar hasilnya tidak pernah keluar dari rentang audio asli segmen tersebut.
+ */
+export function remapConcatTimestamp(concatSec: number, map: ConcatSpeechMapEntry[]): number {
+  if (!Number.isFinite(concatSec) || map.length === 0) return 0;
+  const sec = Math.max(0, concatSec);
+
+  const first = map[0];
+  if (sec <= first.concatStartSec) return first.origStartSec;
+
+  for (const entry of map) {
+    if (sec < entry.concatEndSec) {
+      const offset = Math.max(0, sec - entry.concatStartSec);
+      return entry.origStartSec + Math.min(offset, entry.concatEndSec - entry.concatStartSec);
+    }
+  }
+
+  const last = map[map.length - 1];
+  return last.origStartSec + Math.max(0, last.concatEndSec - last.concatStartSec);
 }

@@ -63,6 +63,27 @@ function resolveApiKey(headerKey: string | undefined): string | undefined {
   return headerKey?.trim() || undefined;
 }
 
+const DEEPGRAM_LISTEN_URL = "https://api.deepgram.com/v1/listen";
+const DEEPGRAM_BASE_PARAMS = "model=nova-3&diarize=true&smart_format=true&utterances=true";
+
+/**
+ * URL /v1/listen untuk code-switching Indonesia-Inggris (banking):
+ * utama `language=multi` + `language_hint=id/en`; fallback `language=id` tanpa hint bila akun
+ * menolak mode multi (HTTP 400).
+ */
+function buildDeepgramListenUrl(primary: boolean, keyterms: string[]): URL {
+  const url = new URL(`${DEEPGRAM_LISTEN_URL}?${DEEPGRAM_BASE_PARAMS}`);
+  if (primary) {
+    url.searchParams.set("language", "multi");
+    url.searchParams.append("language_hint", "id");
+    url.searchParams.append("language_hint", "en");
+  } else {
+    url.searchParams.set("language", "id");
+  }
+  for (const term of keyterms) url.searchParams.append("keyterm", term);
+  return url;
+}
+
 function normalizeDeepgramResponse(data: unknown): { utterances: NormalizedUtterance[]; fullText: string } {
   const root = (data ?? {}) as {
     results?: {
@@ -108,19 +129,14 @@ async function transcribeRawAudio(params: {
     return { status: 413, body: { error: "Ukuran audio melebihi batas maksimum 10 MB." } };
   }
 
-  const url = new URL(
-    "https://api.deepgram.com/v1/listen?model=nova-3&language=id&diarize=true&smart_format=true&utterances=true"
-  );
-  for (const term of keyterms) url.searchParams.append("keyterm", term);
-
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
   const onAbort = () => controller.abort();
   if (params.signal?.aborted) controller.abort();
   params.signal?.addEventListener("abort", onAbort, { once: true });
 
-  try {
-    const upstream = await fetch(url, {
+  const postAudio = (target: URL): Promise<Response> =>
+    fetch(target, {
       method: "POST",
       headers: {
         Authorization: `Token ${apiKey}`,
@@ -129,6 +145,21 @@ async function transcribeRawAudio(params: {
       body: audio as BodyInit,
       signal: controller.signal,
     });
+
+  try {
+    let upstream = await postAudio(buildDeepgramListenUrl(true, keyterms));
+    if (upstream.status === 400) {
+      // Sebagian akun menolak `language=multi`/`language_hint`: ulangi sekali dengan bahasa Indonesia saja.
+      console.warn(
+        "[deepgram/transcribe] upstream 400 pada mode multi; retry sekali dengan language=id."
+      );
+      try {
+        await upstream.text();
+      } catch {
+        // abaikan body percobaan pertama
+      }
+      upstream = await postAudio(buildDeepgramListenUrl(false, keyterms));
+    }
 
     if (!upstream.ok) {
       let detail = "";
