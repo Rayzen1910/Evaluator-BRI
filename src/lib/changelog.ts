@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.12';
+export const CURRENT_APP_VERSION = '2.0.13';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.12',
-    title: 'v2.0.12 (Terbaru) — Perlindungan Keamanan Lebih Ketat',
+    version: '2.0.13',
+    title: 'v2.0.13 (Terbaru) — Suara Lebih Jelas & Pemeriksaan Jauh Lebih Cepat',
     isLatest: true,
+    summary:
+      'Pembaruan ini membuat suara pada video diperiksa lebih cepat, sekitar 2 sampai 4 kali lebih cepat dari sebelumnya. Suara yang pelan atau jauh, serta kata-kata bahasa Inggris dan istilah khusus, kini dibuat lebih jelas dulu sebelum diubah menjadi tulisan, sehingga lebih mudah dikenali dengan benar dan tidak mudah tertukar.',
+    highlights: [
+      'Suara yang pelan atau jauh kini didengarkan lebih jelas, termasuk ucapan yang suaranya kecil, sehingga kata yang diucapkan tidak mudah hilang atau tertukar.',
+      'Kata-kata bahasa Inggris dan istilah khusus kini lebih mudah dikenali dengan tepat saat suara diubah menjadi tulisan.',
+      'Pemeriksaan video kini berjalan jauh lebih cepat karena potongan suara yang ada bicara digabung menjadi satu, dan pemeriksaan gambar dilakukan bersamaan dengan pemeriksaan suara.',
+      'Semua tombol, isian, dan cara pakai aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.12',
+    title: 'v2.0.12 — Perlindungan Keamanan Lebih Ketat',
+    isLatest: false,
     summary:
       'Pembaruan kecil ini memperketat perlindungan keamanan aplikasi. Kunci Google milik Bapak/Ibu sekarang selalu diminta langsung dari perangkat sendiri setiap kali aplikasi meminta bantuan penilaian video, jadi tidak ada lagi kunci cadangan dari server yang dipakai bersama.',
     highlights: [

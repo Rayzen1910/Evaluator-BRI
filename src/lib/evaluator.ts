@@ -38,6 +38,9 @@ import {
   detectIsNoisyAudio,
   detectSpeechSegments,
   extractAudioBlobFromVideo,
+  extractConcatenatedSpeechWav,
+  remapConcatTimestamp,
+  type ConcatSpeechMapEntry,
 } from './audioFilter';
 import { extractVideoVisionTelemetry } from './visionTelemetry';
 import { getLearningContextForPrompt, getPersistentGlossary } from './learningStore';
@@ -1529,8 +1532,9 @@ function formatDeepgramTimestamp(sec: number): string {
 
 /**
  * Transkripsi Deepgram Nova-3 via /api/deepgram/transcribe untuk rentang [startSec, endSec]:
- * WAV 24 kHz diiris 70 dtk (overlap 3 dtk, ~3,4 MB per chunk untuk batas Vercel),
- * keyterm BRI dari skrip (endpoint membatasi 100), format `[MM:SS] Speaker N: teks`.
+ * WAV 16 kHz mono diiris 120 dtk (overlap 3 dtk, ~3,84 MB per chunk untuk batas Vercel),
+ * maksimal 3 chunk berjalan bersamaan, keyterm BRI dari skrip (endpoint membatasi 100),
+ * format `[MM:SS] Speaker N: teks`.
  * Kunci kosong -> ''. Endpoint gagal -> throw (pemanggil fallback ke Gemini).
  */
 async function transcribeWithDeepgram(params: {
@@ -1547,8 +1551,8 @@ async function transcribeWithDeepgram(params: {
   const { sourceFile, startSec, endSec, signal } = params;
   if (!(endSec > startSec)) return '';
   const ranges: { startSec: number; endSec: number }[] = [];
-  for (let s = startSec; s < endSec; s += 67) {
-    ranges.push({ startSec: s, endSec: Math.min(s + 70, endSec) });
+  for (let s = startSec; s < endSec; s += 117) {
+    ranges.push({ startSec: s, endSec: Math.min(s + 120, endSec) });
   }
   const genericKeyterms = new Set(['FILE', 'PANDUAN', 'ROLEPLAY', 'SCRIPT', 'CHECKLIST']);
   const keytermParams = new URLSearchParams();
@@ -1569,43 +1573,75 @@ async function transcribeWithDeepgram(params: {
     if (seenKeyterms.size >= 100) break;
   }
   const qs = keytermParams.toString();
+  const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
+  // Maksimal 3 chunk bersamaan; hasil disimpan per indeks rentang agar urutan kronologis tetap
+  // terjaga saat baris dirakit dan dideduplikasi di bawah, walau chunk selesai tidak berurutan.
+  const chunkResults: Array<{ utterances: DeepgramUtterance[]; fullText: string } | undefined> =
+    new Array(ranges.length);
+  let nextChunkIndex = 0;
+  let firstChunkError: unknown;
+  const runChunk = async (): Promise<void> => {
+    while (firstChunkError === undefined) {
+      const i = nextChunkIndex++;
+      if (i >= ranges.length) return;
+      const range = ranges[i];
+      try {
+        params.onChunk?.(i + 1, ranges.length, range.startSec, range.endSec);
+        const slice = await extractAudioBlobFromVideo(decodedAudio, {
+          start: range.startSec,
+          end: range.endSec,
+        });
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        let res: Response;
+        for (;;) {
+          const usedKeyIdx = keyIdx;
+          res = await fetch(`/api/deepgram/transcribe${qs ? `?${qs}` : ''}`, {
+            method: 'POST',
+            headers: { 'x-deepgram-key': apiKeys[usedKeyIdx], 'Content-Type': 'audio/wav' },
+            body: slice,
+            signal,
+          });
+          if (res.ok) break;
+          if (
+            (res.status === 401 || res.status === 403 || res.status === 429) &&
+            usedKeyIdx < apiKeys.length - 1
+          ) {
+            if (keyIdx === usedKeyIdx) keyIdx++;
+            continue;
+          }
+          throw new Error(`Deepgram HTTP ${res.status}`);
+        }
+        const data = (await res.json().catch(() => null)) as {
+          utterances?: DeepgramUtterance[];
+          fullText?: string;
+        } | null;
+        chunkResults[i] = {
+          utterances: data?.utterances ?? [],
+          fullText: (data?.fullText || '').trim(),
+        };
+      } catch (err) {
+        if (firstChunkError === undefined) firstChunkError = err;
+        return;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, ranges.length) }, () => runChunk()));
+  if (firstChunkError !== undefined) throw firstChunkError;
+
   const seen = new Set<string>();
   const lines: string[] = [];
-  const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
   for (let i = 0; i < ranges.length; i++) {
     const range = ranges[i];
-    params.onChunk?.(i + 1, ranges.length, range.startSec, range.endSec);
-    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec });
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    let res: Response;
-    for (;;) {
-      res = await fetch(`/api/deepgram/transcribe${qs ? `?${qs}` : ''}`, {
-        method: 'POST',
-        headers: { 'x-deepgram-key': apiKeys[keyIdx], 'Content-Type': 'audio/wav' },
-        body: slice,
-        signal,
-      });
-      if (res.ok) break;
-      if ((res.status === 401 || res.status === 403 || res.status === 429) && keyIdx < apiKeys.length - 1) {
-        keyIdx++;
-        continue;
-      }
-      throw new Error(`Deepgram HTTP ${res.status}`);
-    }
-    const data = (await res.json().catch(() => null)) as {
-      utterances?: DeepgramUtterance[];
-      fullText?: string;
-    } | null;
-    const utterances = data?.utterances ?? [];
-    if (utterances.length === 0) {
-      const fullText = (data?.fullText || '').trim();
-      if (fullText && !seen.has(fullText)) {
-        seen.add(fullText);
-        lines.push(fullText);
+    const result = chunkResults[i];
+    if (!result) continue;
+    if (result.utterances.length === 0) {
+      if (result.fullText && !seen.has(result.fullText)) {
+        seen.add(result.fullText);
+        lines.push(result.fullText);
       }
       continue;
     }
-    for (const u of utterances) {
+    for (const u of result.utterances) {
       const text = (u.text || '').trim();
       if (!text) continue;
       const line = `[${formatDeepgramTimestamp(range.startSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
@@ -1655,7 +1691,11 @@ async function transcribeWithGroqWhisper(params: {
   let processed = 0;
 
   // Satu irisan -> /api/groq/transcribe; timestamp utterance digeser dari offsetSec irisan itu.
-  const transcribeSlice = async (slice: Blob, offsetSec: number): Promise<void> => {
+  const transcribeSlice = async (
+    slice: Blob,
+    offsetSec: number,
+    map?: ConcatSpeechMapEntry[]
+  ): Promise<void> => {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     let res: Response;
     for (;;) {
@@ -1693,7 +1733,7 @@ async function transcribeWithGroqWhisper(params: {
     for (const u of utterances) {
       const text = (u.text || '').trim();
       if (!text) continue;
-      const line = `[${formatDeepgramTimestamp(offsetSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
+      const line = `[${formatDeepgramTimestamp(map ? remapConcatTimestamp(Number(u.startSec) || 0, map) : offsetSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
       const key = line.replace(/\s+/g, ' ');
       if (seen.has(key)) continue;
       seen.add(key);
@@ -1716,13 +1756,23 @@ async function transcribeWithGroqWhisper(params: {
     if (speechSegments !== null) {
       processed += 1;
       params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
-      for (const seg of speechSegments) {
-        const segSlice = await extractAudioBlobFromVideo(
-          decodedAudio,
-          { start: seg.startSec, end: seg.endSec }
-        );
-        await transcribeSlice(segSlice, seg.startSec);
-      }
+      // Semua segmen bicara satu chunk dirakit menjadi 1 WAV gabungan (1 request Groq),
+      // bukan request per segmen; hanya dibagi dua bila WAV gabungan melewati batas Groq.
+      const sendSpeechSegments = async (
+        segments: Array<{ startSec: number; endSec: number }>
+      ): Promise<void> => {
+        if (segments.length === 0) return;
+        const { blob, map } = await extractConcatenatedSpeechWav(decodedAudio, segments);
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        if (blob.size > MAX_GROQ_WAV_BYTES && segments.length > 1) {
+          const mid = Math.floor(segments.length / 2);
+          await sendSpeechSegments(segments.slice(0, mid));
+          await sendSpeechSegments(segments.slice(mid));
+          return;
+        }
+        await transcribeSlice(blob, 0, map);
+      };
+      await sendSpeechSegments(speechSegments);
       continue;
     }
     const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec });
@@ -1912,18 +1962,14 @@ async function generateDirectContent(params: {
         : Promise.resolve('');
 
   // Stage 3-4: satu panggilan visual/movement (HIGH); gunakan checkpoint bila sudah ada (fallback/rotasi Stage 5).
+  // Stage 3-5 dibungkus sebagai fungsi agar bisa berjalan paralel via Promise.all bila keduanya
+  // belum tersimpan di checkpoint dan mode bukan visual_inspection (lihat dispatch di bawah).
   let visualText = (params.stageCheckpoint?.visualText || '').trim();
-  if (visualText) {
-    stage(
-      4,
-      'Observasi visual & gerakan',
-      `Memakai hasil observasi visual tersimpan (${visualText.length} karakter), lanjut Stage 5...`
-    );
-    onProgress?.(68);
-  } else {
+  let audioText = (params.stageCheckpoint?.audioText || '').trim();
+  const runVisualObservation = async (): Promise<string> => {
     stage(3, 'Observasi visual & gerakan', 'Mengamati gestur, postur & objek frame demi frame...');
     onProgress?.(58);
-    visualText = (
+    const observedText = (
       await callDirectGemini({
         apiKey,
         modelPresetId,
@@ -1951,7 +1997,7 @@ async function generateDirectContent(params: {
           ),
       })
     ).trim();
-    if (!visualText) {
+    if (!observedText) {
       throw new AnalyzeHttpError(
         'empty_response: Observasi visual (Stage 3-4) tidak menghasilkan teks.',
         502,
@@ -1959,27 +2005,17 @@ async function generateDirectContent(params: {
       );
     }
     if (params.stageCheckpoint) {
-      params.stageCheckpoint.visualText = visualText;
+      params.stageCheckpoint.visualText = observedText;
     }
-    stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${visualText.length} karakter)...`);
-  }
+    stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${observedText.length} karakter)...`);
+    return observedText;
+  };
 
   // Stage 5: audio-only 100% pada WAV murni (tanpa videoMetadata/frame); fallback ke video bila ekstraksi gagal.
   // Dilewati hanya untuk visual_inspection (deteksi Stage 1); roleplay/hybrid tetap menjalankan Stage 5.
   // Video >180 dtk: WAV diiris 150 dtk per chunk (overlap 5 dtk) agar transkrip tidak terpotong; gagal -> fileUri.
-  let audioText = (params.stageCheckpoint?.audioText || '').trim();
-  if (audioText) {
-    stage(
-      5,
-      'Transkripsi audio-only',
-      `Memakai transkrip audio tersimpan (${audioText.length} karakter), lanjut Stage 6...`
-    );
-    onProgress?.(72);
-  } else if (params.auditMode === 'visual_inspection') {
-    stage(5, 'Transkripsi audio-only', 'Transkripsi audio dilewati untuk mode visual_inspection...');
-    onProgress?.(72);
-    audioText = '(Stage 5 dilewati untuk auditMode visual_inspection; tidak ada transkripsi audio.)';
-  } else {
+  const runAudioTranscription = async (): Promise<string> => {
+    let audioText = '';
     stage(5, 'Transkripsi audio-only', 'Mendengarkan audio murni & mentranskripsikan verbatim...');
     onProgress?.(72);
     if (sourceFile) {
@@ -2114,7 +2150,11 @@ async function generateDirectContent(params: {
                   ],
                 },
               ],
-              thinkingLevel: passThinkingLevel,
+              // Polish hanya perbaikan ejaan/label: batasi ke LOW agar selesai dalam beberapa detik.
+              thinkingLevel:
+                passThinkingLevel === 'HIGH' || passThinkingLevel === 'MEDIUM'
+                  ? 'LOW'
+                  : passThinkingLevel,
               temperature: 0.1,
               signal,
               onWaitProgress: (sec) =>
@@ -2260,6 +2300,43 @@ async function generateDirectContent(params: {
         502,
         'empty_response'
       );
+    }
+    if (params.stageCheckpoint) {
+      params.stageCheckpoint.audioText = audioText;
+    }
+    return audioText;
+  };
+
+  // Paralel hanya bila Stage 3-4 dan Stage 5 sama-sama belum tersimpan di checkpoint dan
+  // mode bukan visual_inspection; jalur checkpoint/visual_inspection tetap sekuensial di bawah.
+  const shouldRunVisualAndAudioInParallel =
+    params.auditMode !== 'visual_inspection' && !visualText && !audioText;
+  if (shouldRunVisualAndAudioInParallel) {
+    [visualText, audioText] = await Promise.all([runVisualObservation(), runAudioTranscription()]);
+  } else {
+    if (visualText) {
+      stage(
+        4,
+        'Observasi visual & gerakan',
+        `Memakai hasil observasi visual tersimpan (${visualText.length} karakter), lanjut Stage 5...`
+      );
+      onProgress?.(68);
+    } else {
+      visualText = await runVisualObservation();
+    }
+    if (audioText) {
+      stage(
+        5,
+        'Transkripsi audio-only',
+        `Memakai transkrip audio tersimpan (${audioText.length} karakter), lanjut Stage 6...`
+      );
+      onProgress?.(72);
+    } else if (params.auditMode === 'visual_inspection') {
+      stage(5, 'Transkripsi audio-only', 'Transkripsi audio dilewati untuk mode visual_inspection...');
+      onProgress?.(72);
+      audioText = '(Stage 5 dilewati untuk auditMode visual_inspection; tidak ada transkripsi audio.)';
+    } else {
+      audioText = await runAudioTranscription();
     }
   }
   if (params.stageCheckpoint) {
