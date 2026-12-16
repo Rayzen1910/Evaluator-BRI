@@ -108,8 +108,8 @@ const maskSyncCode = (code: string): string => {
 };
 
 const buildSyncLink = (code: string, expiresAt?: number): string => {
-  const hash = expiresAt ? `#sync=${code}&exp=${expiresAt}` : `#sync=${code}`;
-  return typeof window === 'undefined' ? `/${hash}` : `${window.location.origin}/${hash}`;
+  const query = expiresAt ? `?sync=${code}&exp=${expiresAt}` : `?sync=${code}`;
+  return typeof window === 'undefined' ? `/${query}` : `${window.location.origin}/${query}`;
 };
 
 // Pesan error sinkron dibuat sederhana (tanpa istilah teknis) untuk pengguna.
@@ -1910,95 +1910,104 @@ export default function App() {
     };
   }, [syncPairingModalOpen, syncCode, syncPairingOpenedAt, syncPairingExpiresAt]);
 
-  // Saat aplikasi dibuka: pairing lewat link (#sync=...) atau tarik data terbaru.
+  // Ambil kode pairing dari query (?sync=&exp=) maupun hash (#sync=&exp=), bersihkan URL,
+  // lalu langsung klaim & tarik data. Mengembalikan true bila link pairing ditangani.
+  const handleIncomingSyncLink = async (): Promise<boolean> => {
+    let incoming = '';
+    let hasSyncParam = false;
+    let exp = NaN;
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+    const searchHasSync = searchParams.has('sync');
+    const hashHasSync = hashParams.has('sync');
+    const hasRelevantParam =
+      searchHasSync || hashHasSync || searchParams.has('exp') || hashParams.has('exp');
+    if (!hasRelevantParam) return false;
+
+    hasSyncParam = searchHasSync || hashHasSync;
+    const rawSync = searchHasSync ? searchParams.get('sync') : hashHasSync ? hashParams.get('sync') : null;
+    const rawExp = searchParams.get('exp') ?? hashParams.get('exp');
+    incoming = formatSyncCodeForDisplay(rawSync || '');
+    exp = rawExp ? Number(rawExp) : NaN;
+
+    searchParams.delete('sync');
+    searchParams.delete('exp');
+    hashParams.delete('sync');
+    hashParams.delete('exp');
+    const restSearch = searchParams.toString();
+    const restHash = hashParams.toString();
+    try {
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${restSearch ? `?${restSearch}` : ''}${restHash ? `#${restHash}` : ''}`
+      );
+    } catch {
+      // Riwayat URL tidak bisa diubah: tetap lanjutkan pairing.
+    }
+
+    if (hasSyncParam && !incoming) {
+      clearPendingSyncCode();
+      const msg = 'Kode sinkron pada QR/link tidak valid. Minta QR atau link baru dari perangkat lain, lalu coba lagi.';
+      setSyncStatus('error');
+      setSyncMessage(msg);
+      showSyncBanner('error', msg);
+      return true;
+    }
+    if (!incoming) return false;
+    if (Number.isFinite(exp) && exp > 0 && Date.now() > exp) {
+      clearPendingSyncCode();
+      const msg =
+        'QR sudah kedaluwarsa setelah 5 menit. Minta buat QR baru di perangkat lain, lalu pindai lagi.';
+      setSyncStatus('error');
+      setSyncMessage(msg);
+      showSyncBanner('error', msg);
+      return true;
+    }
+
+    stashPendingSyncCode(incoming);
+    safeSetItem(SYNC_CODE_STORAGE_KEY, incoming);
+    setSyncCode(incoming);
+    setShowSyncCode(true);
+    setSyncStatus('syncing');
+    setSyncMessage('Kode sinkron dari perangkat lain diterima. Mengambil data...');
+    showSyncBanner('syncing', 'Menghubungkan perangkat... mengambil data sinkron.');
+    await signalSyncClaim(incoming);
+    const pulled = await pullSyncFromCloud(incoming, { force: true, banner: true });
+    if (!pulled) await pushSyncToCloud(incoming, { silent: true, banner: true });
+    clearPendingSyncCode();
+    return true;
+  };
+
+  // Saat aplikasi dibuka atau dilanjutkan dari background: pairing lewat link/QR atau tarik data terbaru.
   useEffect(() => {
     let cancelled = false;
     const bootstrap = async () => {
-      let code = syncCode;
-      let fromHash = false;
-      let blockedHash = false;
-      try {
-        const rawHash = window.location.hash || '';
-        let handledHash = false;
-        if (rawHash) {
-          const params = new URLSearchParams(rawHash.replace(/^#/, ''));
-          const hasSyncParam = params.has('sync');
-          const incoming = formatSyncCodeForDisplay(params.get('sync') || '');
-          const expRaw = params.get('exp');
-          const exp = expRaw ? Number(expRaw) : NaN;
-          if (hasSyncParam && !incoming) {
-            blockedHash = true;
-            handledHash = true;
-            clearPendingSyncCode();
-            const msg = 'Kode sinkron pada QR/link tidak valid. Minta QR atau link baru dari perangkat lain, lalu coba lagi.';
-            setSyncStatus('error');
-            setSyncMessage(msg);
-            showSyncBanner('error', msg);
-            params.delete('sync');
-            params.delete('exp');
-            const rest = params.toString();
-            window.history.replaceState(
-              null,
-              '',
-              `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`
-            );
-          } else if (incoming && Number.isFinite(exp) && exp > 0 && Date.now() > exp) {
-            blockedHash = true;
-            handledHash = true;
-            clearPendingSyncCode();
-            const msg =
-              'QR sudah kedaluwarsa setelah 5 menit. Minta buat QR baru di perangkat lain, lalu pindai lagi.';
-            setSyncStatus('error');
-            setSyncMessage(msg);
-            showSyncBanner('error', msg);
-            params.delete('sync');
-            params.delete('exp');
-            const rest = params.toString();
-            window.history.replaceState(
-              null,
-              '',
-              `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`
-            );
-          } else if (incoming) {
-            code = incoming;
-            fromHash = true;
-            handledHash = true;
-            stashPendingSyncCode(incoming);
-            safeSetItem(SYNC_CODE_STORAGE_KEY, incoming);
-            setSyncCode(incoming);
-            setShowSyncCode(true);
-            setSyncStatus('syncing');
-            setSyncMessage('Kode sinkron dari perangkat lain diterima. Mengambil data...');
-            showSyncBanner('syncing', 'Menghubungkan perangkat... mengambil data sinkron.');
-            params.delete('sync');
-            params.delete('exp');
-            const rest = params.toString();
-            window.history.replaceState(
-              null,
-              '',
-              `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`
-            );
-          }
-        }
-        if (!handledHash) {
-          const stashed = readPendingSyncCode();
-          if (stashed) {
-            code = stashed;
-            fromHash = true;
-            safeSetItem(SYNC_CODE_STORAGE_KEY, stashed);
-            setSyncCode(stashed);
-            setShowSyncCode(true);
-            setSyncStatus('syncing');
-            setSyncMessage('Melanjutkan koneksi sinkron setelah pembaruan halaman...');
-            showSyncBanner('syncing', 'Melanjutkan koneksi sinkron...');
-          }
-        }
-      } catch {
-        // Hash tidak terbaca: lanjut memakai kode yang sudah tersimpan.
-      }
-      if (blockedHash) {
+      const handledLink = await handleIncomingSyncLink();
+      if (cancelled) {
         syncReadyRef.current = true;
         return;
+      }
+      if (handledLink) {
+        syncReadyRef.current = true;
+        return;
+      }
+      let code = syncCode;
+      let fromStash = false;
+      try {
+        const stashed = readPendingSyncCode();
+        if (stashed) {
+          code = stashed;
+          fromStash = true;
+          safeSetItem(SYNC_CODE_STORAGE_KEY, stashed);
+          setSyncCode(stashed);
+          setShowSyncCode(true);
+          setSyncStatus('syncing');
+          setSyncMessage('Melanjutkan koneksi sinkron setelah pembaruan halaman...');
+          showSyncBanner('syncing', 'Melanjutkan koneksi sinkron...');
+        }
+      } catch {
+        // sessionStorage tidak terbaca: lanjut memakai kode yang sudah tersimpan.
       }
       if (cancelled) {
         syncReadyRef.current = true;
@@ -2008,7 +2017,7 @@ export default function App() {
         syncReadyRef.current = true;
         return;
       }
-      if (fromHash) {
+      if (fromStash) {
         await signalSyncClaim(code);
         const pulled = await pullSyncFromCloud(code, { force: true, banner: true });
         if (!pulled && !cancelled) await pushSyncToCloud(code, { silent: true, banner: true });
@@ -2019,8 +2028,17 @@ export default function App() {
       syncReadyRef.current = true;
     };
     void bootstrap();
+    const onIncomingLink = () => {
+      void handleIncomingSyncLink();
+    };
+    window.addEventListener('hashchange', onIncomingLink);
+    window.addEventListener('popstate', onIncomingLink);
+    window.addEventListener('median_app_resumed', onIncomingLink);
     return () => {
       cancelled = true;
+      window.removeEventListener('hashchange', onIncomingLink);
+      window.removeEventListener('popstate', onIncomingLink);
+      window.removeEventListener('median_app_resumed', onIncomingLink);
     };
     // Hanya berjalan sekali saat aplikasi pertama dibuka.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2355,14 +2373,16 @@ export default function App() {
   const handleApplyPwaUpdate = () => {
     if (isEvaluating || videoQueue.length > 0) return;
     try {
+      const rawSearch = window.location.search || '';
       const rawHash = window.location.hash || '';
-      if (rawHash) {
-        const params = new URLSearchParams(rawHash.replace(/^#/, ''));
-        const incoming = formatSyncCodeForDisplay(params.get('sync') || '');
-        if (incoming) stashPendingSyncCode(incoming);
-      }
+      const queryParams = new URLSearchParams(rawSearch);
+      const hashParams = new URLSearchParams(rawHash.replace(/^#/, ''));
+      const incoming = formatSyncCodeForDisplay(
+        queryParams.get('sync') || hashParams.get('sync') || ''
+      );
+      if (incoming) stashPendingSyncCode(incoming);
     } catch {
-      // Hash tidak terbaca: lanjutkan pembaruan seperti biasa.
+      // Link sinkron tidak terbaca: lanjutkan pembaruan seperti biasa.
     }
     void updateServiceWorkerRef.current?.(true);
   };

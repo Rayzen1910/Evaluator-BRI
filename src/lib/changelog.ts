@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.18';
+export const CURRENT_APP_VERSION = '2.0.19';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.18',
-    title: 'v2.0.18 (Terbaru) — Perbaikan Tautan Aplikasi Android',
+    version: '2.0.19',
+    title: 'v2.0.19 (Terbaru) — Sinkron QR Langsung Jalan di Aplikasi Android',
     isLatest: true,
+    summary:
+      'Sekarang memindai kode QR sinkron di aplikasi Android langsung menghubungkan HP dan laptop, termasuk saat aplikasi sedang terbuka di latar belakang. Tautan sinkron juga tidak lagi terpotong oleh aplikasi Android.',
+    highlights: [
+      'Memindai QR atau membuka link sinkron saat aplikasi Android sudah terbuka kini langsung mengambil data terbaru tanpa perlu menutup aplikasi.',
+      'Link sinkron memakai format alamat yang aman dibuka di aplikasi Android, jadi kode tidak hilang.',
+      'Cara pakai lainnya tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.18',
+    title: 'v2.0.18 — Perbaikan Tautan Aplikasi Android',
+    isLatest: false,
     summary:
       'Tautan verifikasi aplikasi Android (assetlinks.json) kini disajikan langsung sebagai berkas statis, sehingga tidak lagi gagal dibuka saat aplikasi Android memeriksa keaslian domain.',
     highlights: [
