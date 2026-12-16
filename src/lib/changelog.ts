@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.17';
+export const CURRENT_APP_VERSION = '2.0.18';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.17',
-    title: 'v2.0.17 (Terbaru) — Pemberitahuan Sinkron di Layar Utama',
+    version: '2.0.18',
+    title: 'v2.0.18 (Terbaru) — Perbaikan Tautan Aplikasi Android',
     isLatest: true,
+    summary:
+      'Tautan verifikasi aplikasi Android (assetlinks.json) kini disajikan langsung sebagai berkas statis, sehingga tidak lagi gagal dibuka saat aplikasi Android memeriksa keaslian domain.',
+    highlights: [
+      'Berkas /.well-known/assetlinks.json sekarang tersedia dan bisa dibaca oleh sistem Android tanpa error.',
+      'Header Content-Type dan Cache-Control untuk berkas tersebut sudah diatur dengan benar.',
+    ],
+  },
+  {
+    version: '2.0.17',
+    title: 'v2.0.17 — Pemberitahuan Sinkron di Layar Utama',
+    isLatest: false,
     summary:
       'Saat menghubungkan HP dan laptop lewat kode QR atau link sinkron, kini muncul pemberitahuan di bagian atas layar utama. Jadi Bapak/Ibu langsung tahu prosesnya sedang berjalan, berhasil, atau gagal tanpa perlu membuka Pengaturan. Koneksi sinkron juga tetap dilanjutkan setelah aplikasi diperbarui.',
     highlights: [
