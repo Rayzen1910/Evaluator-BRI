@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.0.19';
+export const CURRENT_APP_VERSION = '2.1.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.0.19',
-    title: 'v2.0.19 (Terbaru) — Sinkron QR Langsung Jalan di Aplikasi Android',
+    version: '2.1.0',
+    title: 'v2.1.0 (Terbaru) — Pemeriksaan Lebih Cepat, Suara Lebih Jelas, dan Sinkron HP Android',
     isLatest: true,
+    summary:
+      'Pembaruan ini membuat pemeriksaan video berjalan lebih cepat karena beberapa bagian diperiksa bersamaan. Suara petugas dan nasabah disaring lebih halus, lalu diubah menjadi tulisan dengan kualitas yang lebih jelas. Di HP Android, kode QR untuk menyamakan data kini langsung tersambung tanpa perlu menutup aplikasi dulu.',
+    highlights: [
+      'Beberapa bagian pemeriksaan kini berjalan bersamaan, jadi hasil lebih cepat muncul tanpa perlu menunggu satu per satu.',
+      'Suara yang terlalu keras atau berisik kini disaring lebih halus, sehingga kata yang benar-benar diucapkan lebih mudah dikenali.',
+      'Saat suara diubah menjadi tulisan, kualitasnya tetap dijaga agar kata dan angka penting tidak mudah tertukar walau videonya panjang.',
+      'Di HP Android, memindai kode QR kini langsung menyamakan data dengan laptop, termasuk saat aplikasi sedang terbuka di latar belakang.',
+      'Semua tombol, isian, dan cara pakai aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.0.19',
+    title: 'v2.0.19 — Sinkron QR Langsung Jalan di Aplikasi Android',
+    isLatest: false,
     summary:
       'Sekarang memindai kode QR sinkron di aplikasi Android langsung menghubungkan HP dan laptop, termasuk saat aplikasi sedang terbuka di latar belakang. Tautan sinkron juga tidak lagi terpotong oleh aplikasi Android.',
     highlights: [

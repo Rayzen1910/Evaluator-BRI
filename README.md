@@ -8,7 +8,7 @@
 
 <p>
   <a href="https://evaluatorbri.vercel.app"><kbd> 🌐 &nbsp;Live App: evaluatorbri.vercel.app </kbd></a> &nbsp;
-  <kbd> 🏷️ &nbsp;v1.4.2 </kbd> &nbsp;
+  <kbd> 🏷️ &nbsp;v2.1.0 </kbd> &nbsp;
   <a href="#-ekstensi-chrome-rekam-1-klik"><kbd> 🧩 &nbsp;Chrome Extension (MV3) </kbd></a> &nbsp;
   <a href="https://github.com/Rayzen1910/Evaluator-BRI/issues"><kbd> 🐛 &nbsp;Laporkan Bug </kbd></a>
 </p>
@@ -90,7 +90,10 @@ flowchart LR
 ### Cara Kerja Internal
 - **Penyimpanan Lokal:** Panduan mingguan disimpan di `IndexedDB` (`bri_roleplay_evaluator_db`), sedangkan API Key & pilihan model di `localStorage`.
 - **Ketahanan API:** Pilihan **Auto** memakai `gemini-3.6-flash` (`< 2 menit`), `gemini-4-hydrogen` (`2–7 menit`), dan `gemini-4-hydrogen-fast` (`≥ 7 menit`) dengan *retry* otomatis dan *fallback* berantai.
-- **Filter Audio:** Menggunakan *Web Audio API* (*High-Pass 120 Hz*, *Vocal Boost 2.5 kHz*, *Low-Pass 7.5 kHz*, dan *Compressor*) sebelum video dikirim ke AI.
+- **Filter Audio:** Menggunakan *Web Audio API* (*High-Pass 120 Hz*, *Vocal Boost 2.5 kHz*, *Low-Pass 10.5 kHz*, dan *Compressor*) sebelum video dikirim ke AI.
+- **Transkripsi Audio 16 kHz:** Suara video diubah menjadi tulisan dengan kualitas 16 kHz, sehingga kata, angka, dan istilah BRI lebih mudah dikenali dengan tepat.
+- **Evaluasi Paralel:** Pemeriksaan gambar dan suara dijalankan bersamaan agar hasil lebih cepat muncul tanpa mengulang dari awal.
+- **Sinkron QR di Android:** Memindai kode QR di HP Android langsung menyamakan kunci, panduan, dan riwayat dengan laptop, termasuk saat aplikasi terbuka di latar belakang.
 
 ### Struktur Folder
 ```text
