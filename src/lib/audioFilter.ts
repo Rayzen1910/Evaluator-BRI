@@ -10,8 +10,9 @@ export interface VocalFilterChainNodes {
 
 /**
  * Menyambungkan rantai filter vokal manusia ke AudioContext (BaseAudioContext):
- * High-Pass 100 Hz -> Presence Boost 2.8 kHz (+3 dB)
- * -> Low-Pass 7.8 kHz -> DynamicsCompressor -> Makeup Gain opsional.
+ * High-Pass 90 Hz -> Vocal Boost 3.5 kHz (+2.5 dB, Q 1.0)
+ * -> Low-Pass 10.5 kHz -> DynamicsCompressor -> Makeup Gain opsional.
+ * Tidak ada hard gate maupun noise suppression bertumpuk di rantai ini.
  */
 function connectVocalFilterChain(
   ctx: BaseAudioContext,
@@ -19,26 +20,26 @@ function connectVocalFilterChain(
   output: AudioNode,
   withMakeupGain = true
 ): void {
-  // High-pass 100 Hz: buang gemuruh AC/angin dan dengung rendah ruangan.
+  // High-pass 90 Hz: buang gemuruh AC/angin dan dengung rendah ruangan tanpa memotong fundamental suara.
   const highPass = ctx.createBiquadFilter();
   highPass.type = 'highpass';
-  highPass.frequency.value = 100;
+  highPass.frequency.value = 90;
   highPass.Q.value = 0.707;
 
-  // Presence boost 2.8 kHz: pertajam konsonan (s, t, k) agar kata tetap jelas.
+  // Vocal boost 3.5 kHz (+2.5 dB, Q 1.0): angkat kejelasan vokal bahasa Indonesia secara halus.
   const vocalBoost = ctx.createBiquadFilter();
   vocalBoost.type = 'peaking';
-  vocalBoost.frequency.value = 2800;
-  vocalBoost.Q.value = 0.9;
-  vocalBoost.gain.value = 3;
+  vocalBoost.frequency.value = 3500;
+  vocalBoost.Q.value = 1.0;
+  vocalBoost.gain.value = 2.5;
 
-  // Low-pass 7.8 kHz: buang desis/bising tinggi di atas pita vokal.
+  // Low-pass 10.5 kHz: batasi bising di atas pita bicara, konsonan tajam (s/f/t/k/p/c) tetap utuh.
   const lowPass = ctx.createBiquadFilter();
   lowPass.type = 'lowpass';
-  lowPass.frequency.value = 7800;
+  lowPass.frequency.value = 10500;
   lowPass.Q.value = 0.707;
 
-  // Kompresor lembut: jaga dinamika vokal tanpa memicu distorsi atau mengangkat noise berlebih.
+  // Kompresor lembut: jaga dinamika vokal tanpa hard gate, distorsi, atau mengangkat noise berlebih.
   const compressor = ctx.createDynamicsCompressor();
   compressor.threshold.value = -22;
   compressor.knee.value = 12;
@@ -667,6 +668,44 @@ export async function extractAudioBlobFromVideo(
   const samples = await renderSlice16kMono(decoded, startSec, endSec, {
     applyVocalFilter: options?.applyVocalFilter,
     noisyRoomMode,
+  });
+  normalizeSpeechRms(samples);
+  return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
+}
+
+/**
+ * Ekspor track audio yang sudah difilter rantai vokal sebagai WAV mandiri 16 kHz, 16-bit, mono
+ * (siap diunggah untuk transkripsi standalone). OfflineAudioContext melakukan downmix mono +
+ * resample ke 16 kHz; hanya rantai biquad + kompresor lembut yang dipakai (tanpa RNNoise bertumpuk),
+ * lalu loudness dinormalisasi dengan `normalizeSpeechRms`.
+ */
+export async function exportFilteredAudioWav16k(
+  source: File | AudioBuffer,
+  rangeSec?: { start: number; end: number }
+): Promise<Blob> {
+  if (typeof OfflineAudioContext === 'undefined') {
+    throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekspor audio.');
+  }
+  if (rangeSec && (!Number.isFinite(rangeSec.start) || !Number.isFinite(rangeSec.end))) {
+    throw new Error('rangeSec tidak valid: start dan end harus angka berhingga (detik).');
+  }
+
+  const decoded = source instanceof File ? await decodeVideoAudioBuffer(source) : source;
+  if (!decoded || decoded.length === 0) {
+    throw new Error('File tidak memiliki track audio yang dapat didekode.');
+  }
+
+  const startSec = rangeSec ? Math.max(0, rangeSec.start) : 0;
+  const endSec = rangeSec ? Math.min(decoded.duration, rangeSec.end) : decoded.duration;
+  if (!(endSec > startSec)) {
+    throw new Error(
+      `Rentang audio tidak valid: [${startSec}, ${endSec}] di luar durasi audio ${decoded.duration} detik.`
+    );
+  }
+
+  const samples = await renderSlice16kMono(decoded, startSec, endSec, {
+    applyVocalFilter: true,
+    noisyRoomMode: false,
   });
   normalizeSpeechRms(samples);
   return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
