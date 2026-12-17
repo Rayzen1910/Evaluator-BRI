@@ -10,23 +10,54 @@ const CORRECTIONS_STORE = 'corrections';
 const GLOSSARY_STORE = 'custom_glossary';
 const MAX_CORRECTIONS = 100;
 
+/** Role tag yang dikenal untuk koreksi auditor. */
+export type CorrectionRole = 'Satpam/GM' | 'Teller' | 'CS' | 'UB';
+
+const CORRECTION_ROLES: readonly CorrectionRole[] = ['Satpam/GM', 'Teller', 'CS', 'UB'];
+
+/** Istilah inti BRI yang selalu masuk vocabulary. */
+export const CORE_BRI_TERMS: readonly string[] = [
+  'BRImo',
+  'Qlola',
+  'IKD',
+  'KUR',
+  'BRILink',
+  'Simpedes',
+  'BritAma',
+  'QRIS',
+  'KYC',
+  'KTP',
+  'KK',
+  'NPWP',
+  'WIC',
+  'SLA',
+];
+
+const MAX_VOCABULARY_TERMS = 1000;
+
 export interface AuditorCorrectionInput {
   role?: string;
+  /** Tag peran (opsional) — dipakai untuk retrieval koreksi per role. */
+  roleTag?: CorrectionRole;
   point: string;
   aiMet: boolean;
   auditorMet: boolean;
   note?: string;
   timestamp?: number | string;
+  /** Istilah audio yang salah dengar (opsional) — masuk custom vocabulary. */
+  misheardAudioTerm?: string;
 }
 
 export interface AuditorCorrection {
   id?: number;
   role: string;
+  roleTag?: CorrectionRole;
   point: string;
   aiMet: boolean;
   auditorMet: boolean;
   note: string;
   timestamp: number;
+  misheardAudioTerm?: string;
 }
 
 export type LearningCorrection = AuditorCorrection;
@@ -36,6 +67,13 @@ const normalizePointKey = (point: string): string =>
 
 const trimSlice = (value: unknown, max: number): string =>
   String(value ?? '').trim().slice(0, max);
+
+/** Normalisasi role tag ke salah satu nilai kanonik; abaikan nilai di luar daftar. */
+function normalizeRoleTag(value: unknown): CorrectionRole | undefined {
+  const tag = trimSlice(value, 100).toLowerCase();
+  if (!tag) return undefined;
+  return CORRECTION_ROLES.find((r) => r.toLowerCase() === tag);
+}
 
 function openLearningDB(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
@@ -95,14 +133,19 @@ export async function saveAuditorCorrection(input: AuditorCorrectionInput): Prom
   if (!point) return;
   const tsRaw =
     typeof input.timestamp === 'string' ? Date.parse(input.timestamp) : Number(input.timestamp);
+  const roleTag = normalizeRoleTag(input.roleTag);
   const record: AuditorCorrection = {
-    role: trimSlice(input.role, 100),
+    role: trimSlice(input.role, 100) || roleTag || '',
     point,
     aiMet: !!input.aiMet,
     auditorMet: !!input.auditorMet,
     note: trimSlice(input.note, 1000),
     timestamp: Number.isFinite(tsRaw) && tsRaw > 0 ? tsRaw : Date.now(),
   };
+  // Field baru bersifat opsional agar record lama di IndexedDB tetap terbaca.
+  if (roleTag) record.roleTag = roleTag;
+  const misheard = trimSlice(input.misheardAudioTerm, 200);
+  if (misheard) record.misheardAudioTerm = misheard;
   const db = await openLearningDB();
   if (!db) return;
   try {
@@ -179,6 +222,60 @@ export async function getLearningContextForPrompt(role?: string): Promise<string
     }
   }
   return lines.join('\n');
+}
+
+/**
+ * Ambil koreksi teratas untuk satu role saja (terbaru dulu).
+ * Role tag eksplisit lebih diutamakan daripada `role` bebas agar koreksi
+ * Teller tidak ikut masuk ke prompt Satpam/GM (nol leakage antar role).
+ */
+export async function getTopCorrectionsForRole(
+  role: CorrectionRole | string,
+  limit = 5
+): Promise<AuditorCorrection[]> {
+  const wanted = trimSlice(role, 100).toLowerCase();
+  const max = Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : 5;
+  if (!wanted || max === 0) return [];
+  const db = await openLearningDB();
+  if (!db) return [];
+  try {
+    const all = await getAllCorrections(db);
+    return all
+      .filter((c) => {
+        const tag = c.roleTag ? trimSlice(c.roleTag, 100).toLowerCase() : '';
+        if (tag) return tag === wanted;
+        return trimSlice(c.role, 100).toLowerCase() === wanted;
+      })
+      .slice(0, max);
+  } catch {
+    return [];
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Gabungkan istilah inti BRI, custom_glossary, dan misheardAudioTerm.
+ * Deduplikasi case-insensitive (menjaga huruf pertama) dan dibatasi 1000 entri.
+ */
+export function buildCustomVocabulary(
+  glossary: string[],
+  corrections: AuditorCorrection[]
+): string[] {
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  const push = (raw: unknown): void => {
+    const term = trimSlice(raw, 200);
+    if (!term) return;
+    const key = term.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    terms.push(term);
+  };
+  for (const term of CORE_BRI_TERMS) push(term);
+  for (const term of glossary || []) push(term);
+  for (const c of corrections || []) push(c?.misheardAudioTerm);
+  return terms.slice(0, MAX_VOCABULARY_TERMS);
 }
 
 export async function getCorrectionCount(): Promise<number> {
@@ -266,23 +363,30 @@ function sanitizeImportedCorrection(input: AuditorCorrection): AuditorCorrection
   const point = trimSlice(input.point, 500);
   if (!point) return null;
   const ts = Number(input.timestamp);
-  return {
-    role: trimSlice(input.role, 100),
+  const roleTag = normalizeRoleTag(input.roleTag);
+  const record: AuditorCorrection = {
+    role: trimSlice(input.role, 100) || roleTag || "",
     point,
     aiMet: !!input.aiMet,
     auditorMet: !!input.auditorMet,
     note: trimSlice(input.note, 1000),
     timestamp: Number.isFinite(ts) && ts > 0 ? ts : Date.now(),
   };
+  if (roleTag) record.roleTag = roleTag;
+  const misheard = trimSlice(input.misheardAudioTerm, 200);
+  if (misheard) record.misheardAudioTerm = misheard;
+  return record;
 }
 
 function correctionDedupKey(c: AuditorCorrection): string {
   return [
     (c.role || "").trim().toLowerCase(),
+    (c.roleTag || "").trim().toLowerCase(),
     normalizePointKey(c.point || ""),
     c.aiMet ? "1" : "0",
     c.auditorMet ? "1" : "0",
     (c.note || "").trim(),
+    (c.misheardAudioTerm || "").trim().toLowerCase(),
     Number.isFinite(c.timestamp) ? c.timestamp : 0,
   ].join("|");
 }
