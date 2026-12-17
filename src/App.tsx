@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from 'motion/react';
-import { createFilteredRecordingStream, preprocessVideoVocalFilter } from './lib/audioFilter';
+import { createFilteredRecordingStream } from './lib/audioFilter';
 import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import {
@@ -24,16 +24,12 @@ import {
 import { toDataURL as qrToDataURL } from 'qrcode';
 import { registerSW } from 'virtual:pwa-register';
 import {
-  abortableDelay,
   ALL_MODEL_OPTIONS,
   buildBoundedGuidesText,
-  buildGuideImageParts,
   cleanWhatsAppText,
-  classifyGuideAuditMode,
   clearGuidesFromStorage,
   DEFAULT_GEMINI_MODEL,
   detectScriptMismatch,
-  evaluateVideoViaServer,
   EvaluationRecord,
   formatDuration,
   formatFileSize,
@@ -59,6 +55,7 @@ import {
   recheckAudioSegment,
   resetGeminiKeyStatuses,
   resolveInitialModel,
+  runVideoEvaluationQueue,
   safeGetItem,
   safeRemoveItem,
   safeSetItem,
@@ -418,11 +415,18 @@ export default function App() {
   const tabRecordCounterRef = useRef(0);
   const evalAbortControllerRef = useRef<AbortController | null>(null);
 
-  // Result view states
+  // Result & dashboard UI states
   const [activeVideoTabIndex, setActiveVideoTabIndex] = useState(0);
   const [standaloneResult, setStandaloneResult] = useState<EvaluationRecord | null>(null);
-  const [mainTab, setMainTab] = useState<'input' | 'result'>('input');
+  const [, setMainTab] = useState<'input' | 'result'>('input');
   const [resultTab, setResultTab] = useState<'summary' | 'transcript' | 'full'>('summary');
+  const [inputMethodTab, setInputMethodTab] = useState<'upload' | 'record' | 'transcript'>('upload');
+  const [staffUnitInput, setStaffUnitInput] = useState('');
+  const [selectedRoleInput, setSelectedRoleInput] = useState('Auto (Deteksi AI)');
+  const [inlineGlossaryOpen, setInlineGlossaryOpen] = useState(false);
+  const [inlineGlossaryInput, setInlineGlossaryInput] = useState('');
+  const [checklistCategoryOpen, setChecklistCategoryOpen] = useState(true);
+  const [guidesPanelOpen, setGuidesPanelOpen] = useState(true);
   const [recheckHint, setRecheckHint] = useState('');
   const [recheckBusyKey, setRecheckBusyKey] = useState('');
   const [recheckResult, setRecheckResult] = useState<{ key: string; text: string } | null>(null);
@@ -1007,85 +1011,25 @@ export default function App() {
 
     const snapshot = [...videoQueue];
     const combinedGuidesText = buildBoundedGuidesText(guides);
-    const hintAuditMode = classifyGuideAuditMode(
-      combinedGuidesText,
-      guides.some((g) => buildGuideImageParts([g]).length > 0)
-    );
     const localHistoryAdditions: EvaluationRecord[] = [];
 
     try {
-      for (let idx = 0; idx < snapshot.length; idx++) {
-        if (controller.signal.aborted) break;
-        const item = snapshot[idx];
-        const itemFile = item?.file;
-        if (!item || !itemFile) continue;
-        if (item.status === 'done' && item.result) continue;
-
-        setActiveVideoTabIndex(idx);
-
-        try {
-          // Pastikan durasi sudah terbaca untuk routing Auto
-          let dur = item.durationSeconds;
-          if (dur === null) {
-            dur = await getVideoDurationSeconds(itemFile);
-            updateQueueItem(item.id, { durationSeconds: dur });
-          }
-
-          // Reset model awal sesuai aturan Auto (atau pilihan manual user) untuk tiap video
-          const initialModel = resolveInitialModel(selectedModel, dur);
-
-          updateQueueItem(item.id, {
-            status: 'uploading',
-            statusDetail:
-              isolateVoice && !item.alreadyFiltered ? 'Menyaring suara latar...' : 'Mengunggah Video...',
-            progress: 0,
-            stage: undefined,
-            auditMode: hintAuditMode,
-            error: undefined,
-          });
-
-          const fileForUpload =
-            isolateVoice && !item.alreadyFiltered
-              ? await preprocessVideoVocalFilter(
-                  itemFile,
-                  (detail) => updateQueueItem(item.id, { statusDetail: detail }),
-                  controller.signal,
-                  dur
-                )
-              : itemFile;
-
-          const displayParticipant = `Video ${idx + 1} — ${item.name.replace(/\.[^.]+$/, '')}`;
-
-          const userPrompt = [
-            `File Video: ${item.name}`,
-            dur ? `Durasi Video: ${formatDuration(dur)} (${Math.round(dur)} detik)` : '',
-            '',
-            'KUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:',
-            combinedGuidesText,
-          ]
-            .filter(Boolean)
-            .join('\n');
-
-          const { rawText, usedModel, didFallback } = await evaluateVideoViaServer({
-            file: fileForUpload,
-            selectedModel,
-            initialModel,
-            userPrompt,
-            isolateVoice,
-            durationSeconds: dur,
-            guides,
-            auditorNotes: auditorNotes.trim() || undefined,
-            onProgress: (pct) => updateQueueItem(item.id, { progress: pct }),
-            onStatus: (detail) => updateQueueItem(item.id, { statusDetail: detail }),
-            onStageChange: (stage) =>
-              updateQueueItem(item.id, {
-                status: stage === 'uploading' ? 'uploading' : stage === 'fallback' ? 'fallback' : 'analyzing',
-              }),
-            onStageProgress: (stage) => updateQueueItem(item.id, { stage }),
-            onFallback: () => updateQueueItem(item.id, { status: 'fallback' }),
-            signal: controller.signal,
-          });
-
+      // Runner antrean dengan prefetch single-slot: video berikutnya mulai disaring
+      // & diunggah saat video aktif masuk fase analisis, tanpa upload ganda.
+      await runVideoEvaluationQueue<VideoQueueItem>({
+        items: snapshot,
+        selectedModel,
+        isolateVoice,
+        combinedGuidesText,
+        guides,
+        staffUnit: staffUnitInput,
+        selectedRole: selectedRoleInput,
+        auditorNotes,
+        signal: controller.signal,
+        interVideoDelayMs: 10_000,
+        updateItem: updateQueueItem,
+        onActiveIndexChange: (index) => setActiveVideoTabIndex(index),
+        onItemDone: (idx, item, { rawText, usedModel, didFallback }) => {
           const modelBadge = formatModelRouteBadge(selectedModel, usedModel, didFallback);
           const mismatch = detectScriptMismatch(rawText);
           if (mismatch) {
@@ -1098,50 +1042,28 @@ export default function App() {
             if (snapshot.length === 1) {
               setMismatchReason(mismatch);
             }
-          } else {
-            const record = parseEvaluationMarkdown(
-              rawText,
-              displayParticipant,
-              item.name,
-              guides,
-              usedModel
-            );
-            updateQueueItem(item.id, {
-              status: 'done',
-              statusDetail: 'Selesai',
-              result: record,
-              usedModelBadge: modelBadge,
-            });
-            localHistoryAdditions.unshift(record);
+            return;
           }
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') {
-            updateQueueItem(item.id, {
-              status: 'error',
-              statusDetail: 'Dihentikan',
-              error: 'Analisis dihentikan oleh pengguna.',
-            });
-            break;
-          }
-          const msg = err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.';
-          updateQueueItem(item.id, {
-            status: 'error',
-            statusDetail: 'Gagal',
-            error: msg,
-          });
-        }
 
-        // Jeda wajib minimal 10 detik sebelum lanjut ke video berikutnya
-        if (idx < snapshot.length - 1 && !controller.signal.aborted) {
-          for (let sec = 10; sec > 0; sec--) {
-            if (controller.signal.aborted) break;
-            updateQueueItem(snapshot[idx + 1].id, {
-              statusDetail: `Jeda antrean ${sec} dtk...`,
-            });
-            await abortableDelay(1000, controller.signal);
-          }
-        }
-      }
+          const displayParticipant = staffUnitInput.trim()
+            ? `${staffUnitInput.trim()} (Video ${idx + 1})`
+            : `Video ${idx + 1} — ${item.name.replace(/\.[^.]+$/, '')}`;
+          const record = parseEvaluationMarkdown(
+            rawText,
+            displayParticipant,
+            item.name,
+            guides,
+            usedModel
+          );
+          updateQueueItem(item.id, {
+            status: 'done',
+            statusDetail: 'Selesai',
+            result: record,
+            usedModelBadge: modelBadge,
+          });
+          localHistoryAdditions.unshift(record);
+        },
+      });
 
       if (localHistoryAdditions.length > 0) {
         const nextHistory = [...localHistoryAdditions, ...history].slice(0, 10);
@@ -1363,6 +1285,26 @@ export default function App() {
       c.met === false &&
       (!c.evidence || c.evidence.includes('Tidak dapat diverifikasi dari video'))
   );
+  const verifiableChecklistItems = (displayedRecord?.scriptChecklist || []).filter(
+    (c) =>
+      !(
+        c?.evidenceType === 'NON_VIDEO' &&
+        c.met === false &&
+        (!c.evidence || c.evidence.includes('Tidak dapat diverifikasi dari video'))
+      )
+  );
+  const checklistMetCount = verifiableChecklistItems.filter((c) => c.met).length;
+  const checklistTotalCount = verifiableChecklistItems.length;
+  const findingsCount = displayedRecord?.findings?.length ?? 0;
+  const sessionScore = useMemo(() => {
+    if (!displayedRecord) return 0;
+    if (checklistTotalCount > 0) {
+      return Math.round((checklistMetCount / checklistTotalCount) * 100);
+    }
+    const slaOk = /lulus|sesuai/i.test(displayedRecord.slaStatus || '');
+    const penalty = findingsCount * 12 + (slaOk ? 0 : 10);
+    return Math.max(40, Math.min(100, 100 - penalty));
+  }, [displayedRecord, checklistMetCount, checklistTotalCount, findingsCount]);
   const hasAnyResultOrQueue = Boolean(standaloneResult) || videoQueue.some((q) => q.status !== 'waiting' || q.result);
 
   const launchStatusText =
@@ -2133,6 +2075,16 @@ export default function App() {
     setTimeout(() => setMemoryFeedback(''), 3000);
   };
 
+  const handleAddInlineGlossaryTerm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const terms = inlineGlossaryInput.split(',').map((t) => t.trim()).filter(Boolean);
+    if (terms.length === 0) return;
+    await addGlossaryTerms(terms);
+    setInlineGlossaryInput('');
+    setInlineGlossaryOpen(false);
+    await refreshLearningMemory();
+  };
+
   const handleRemoveGlossaryTerm = async (term: string) => {
     setGlossaryTerms((prev) => prev.filter((t) => t !== term));
     await removeGlossaryTerm(term);
@@ -2570,60 +2522,174 @@ export default function App() {
       )}
 
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 bg-surface-container-lowest border-b border-outline-variant w-full">
-        <div className="max-w-7xl mx-auto px-3 sm:px-gutter-xl py-2.5 sm:py-gutter-md flex flex-wrap items-center justify-between gap-2 sm:gap-gutter-sm">
-          <div className="flex items-center gap-2 sm:gap-gutter-sm min-w-0 flex-1 sm:flex-none">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded bg-primary text-on-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[20px] sm:text-[22px]" aria-hidden="true">
+      <header className="sticky top-0 z-30 bg-surface-container-lowest/95 backdrop-blur border-b border-outline-variant w-full">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+          {/* Kiri: Logo + Judul */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-primary text-on-primary flex items-center justify-center shrink-0 shadow-xs">
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 fact_check
               </span>
             </div>
             <div className="min-w-0">
-              <h1 className="font-headline text-[15px] sm:text-headline-md text-on-surface truncate leading-tight">
+              <h1 className="font-headline text-[15px] sm:text-[17px] font-bold text-on-surface truncate leading-tight">
                 Evaluator Roleplay BRI
               </h1>
-              <p className="text-body-sm text-on-surface-variant hidden sm:block">
+              <p className="text-[11px] text-on-surface-variant hidden sm:block leading-tight">
                 Quality Assurance &amp; Service Excellence
               </p>
             </div>
           </div>
 
-          <div className="order-3 md:order-2 w-full md:w-auto flex items-center">
-            <span className="w-full md:w-auto inline-flex items-center justify-center md:justify-start gap-1.5 px-3 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px] sm:text-label-md">
-              <span className="material-symbols-outlined text-[14px] sm:text-[15px] shrink-0" aria-hidden="true">
-                calendar_month
-              </span>
-              <span className="sm:hidden">Periode: Sen–Min (Reset Tiap Senin)</span>
-              <span className="hidden sm:inline">Periode Aktif: Senin – Minggu (Reset Otomatis Tiap Senin)</span>
-            </span>
-          </div>
-
-          <div className="order-2 md:order-3 flex items-center gap-1.5 sm:gap-gutter-xs shrink-0">
+          {/* Tengah: 4 Tab Navigasi Utama */}
+          <nav
+            aria-label="Navigasi utama aplikasi"
+            className="order-3 lg:order-2 w-full lg:w-auto flex items-center justify-between sm:justify-center gap-1 bg-surface-container-low p-1 rounded-lg border border-outline-variant overflow-x-auto"
+          >
             <button
               type="button"
-              onClick={() => setGuideModalOpen(true)}
-              aria-label="Panduan Fitur"
-              className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-primary-container/70 border border-primary/25 text-on-primary-container font-label text-label-md hover:bg-primary-container active:scale-[0.98] transition-all duration-state-change"
+              onClick={() => setActiveBottomTab('evaluasi')}
+              aria-current={activeBottomTab === 'evaluasi' ? 'page' : undefined}
+              className={`flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-label text-[12px] sm:text-[13px] transition-all whitespace-nowrap ${
+                activeBottomTab === 'evaluasi'
+                  ? 'bg-surface-container-lowest text-primary shadow-xs font-semibold'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                help
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                assignment
               </span>
-              <span className="hidden sm:inline">Panduan</span>
+              <span>Evaluasi</span>
             </button>
 
             <button
               type="button"
               onClick={() => setHistoryDrawerOpen(true)}
-              aria-label="Riwayat Evaluasi"
-              className="inline-flex items-center justify-center gap-1 min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-gutter-md rounded bg-surface-container-low border border-outline-variant text-on-surface font-label text-label-md hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change"
+              className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-label text-[12px] sm:text-[13px] text-on-surface-variant hover:text-on-surface transition-all whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                 history
               </span>
-              <span className="hidden sm:inline">Riwayat ({history.length})</span>
-              <span className="sm:hidden font-mono text-[12px]">{history.length}</span>
+              <span>Riwayat</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold">
+                {history.length}
+              </span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => setGuideModalOpen(true)}
+              className="flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-label text-[12px] sm:text-[13px] text-on-surface-variant hover:text-on-surface transition-all whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                menu_book
+              </span>
+              <span>Panduan</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveBottomTab('settings')}
+              aria-current={activeBottomTab === 'settings' ? 'page' : undefined}
+              className={`flex-1 lg:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md font-label text-[12px] sm:text-[13px] transition-all whitespace-nowrap ${
+                activeBottomTab === 'settings'
+                  ? 'bg-surface-container-lowest text-primary shadow-xs font-semibold'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                settings
+              </span>
+              <span>Pengaturan</span>
+            </button>
+          </nav>
+
+          {/* Kanan: Pill Reset Mingguan + Status Sinkron + PWA */}
+          <div className="order-2 lg:order-3 flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <span
+              title="Periode Aktif: Senin – Minggu (Reset Otomatis Tiap Senin)"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-container text-on-primary-container font-label text-[11px] font-semibold"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                calendar_month
+              </span>
+              <span>Sen–Min • Reset Senin</span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (syncCode) {
+                  void openSyncPairingModal();
+                } else {
+                  setActiveBottomTab('settings');
+                }
+              }}
+              title={syncCode ? 'Klik untuk melihat QR / kode sinkron perangkat' : 'Klik untuk menghubungkan perangkat di Pengaturan'}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-label text-[11px] font-semibold border transition-colors ${
+                syncCode
+                  ? 'bg-success-container text-on-success-container border-success/30 hover:opacity-90'
+                  : 'bg-surface-container-low text-on-surface-variant border-outline-variant hover:bg-surface-container'
+              }`}
+            >
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  syncStatus === 'syncing'
+                    ? 'bg-primary animate-pulse'
+                    : syncCode
+                      ? 'bg-success'
+                      : 'bg-outline/60'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{syncCode ? 'Tersinkron' : 'Belum terhubung'}</span>
+            </button>
+
             <PWAInstallButton variant="header" />
+          </div>
+        </div>
+
+        {/* Slim Gemini API Key Strip */}
+        <div className="border-t border-outline-variant/70 bg-surface-container-low/70">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="material-symbols-outlined text-[16px] text-primary shrink-0" aria-hidden="true">
+                key
+              </span>
+              <span className="font-label text-on-surface font-medium">Gemini API:</span>
+              {customApiKey ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[11px] font-semibold">
+                  Kunci Pribadi{customApiKeyCount > 1 ? ` (${customApiKeyCount})` : ''}
+                </span>
+              ) : useServerDefaultKey ? (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-[11px] font-semibold">
+                  Kunci Bersama
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-[11px] font-semibold">
+                  Belum Diatur
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setWhatsNewModalOpen(true)}
+                className="font-mono text-[11px] text-on-surface-variant hover:text-primary hover:underline"
+                title="Lihat catatan pembaruan aplikasi"
+              >
+                v{CURRENT_APP_VERSION}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveBottomTab('settings')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-outline-variant bg-surface-container-lowest text-primary font-label text-[11px] font-semibold hover:bg-primary-container/50 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                {customApiKey ? 'tune' : 'vpn_key'}
+              </span>
+              <span>{customApiKey ? 'Kelola Kunci' : 'Pasang Kunci Pribadi'}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -2678,8 +2744,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Content (pb-24 agar tidak tertutup Bottom Navigation Bar) */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-gutter-xl pt-3 sm:pt-gutter-xl pb-24">
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-4 sm:pt-6 pb-10">
         {/* VIEW 1: EVALUASI (State selalu terjaga dengan hidden/block saat pindah ke Settings) */}
         <motion.div
           animate={{ opacity: activeBottomTab === 'evaluasi' ? 1 : 0 }}
@@ -2823,405 +2889,120 @@ export default function App() {
                 </form>
               </section>
             ) : (
-            <>
-            {/* Navigation Tabs: Tab 1 (Input) & Tab 2 (Hasil Evaluasi) */}
-            <nav
-              aria-label="Navigasi utama"
-              className="mb-gutter-md sm:mb-gutter-lg grid grid-cols-2 sm:flex items-center sm:gap-gutter-sm border-b border-outline-variant"
-            >
-              <button
-                type="button"
-                onClick={() => setMainTab('input')}
-                className={
-                  mainTab === 'input'
-                    ? 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary -mb-[1px]'
-                    : 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
-                }
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* KOLOM KIRI (5/12): Mulai Evaluasi Baru */}
+              <section
+                aria-label="Mulai Evaluasi Baru"
+                className="lg:col-span-5 bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 shadow-xs flex flex-col gap-4"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  upload_file
-                </span>
-                <span className="truncate">1. Input &amp; Panduan</span>
-                {mainTab === 'input' && (
-                  <motion.span
-                    layoutId="main-tab-indicator"
-                    transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setMainTab('result')}
-                className={
-                  mainTab === 'result'
-                    ? 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-primary -mb-[1px]'
-                    : 'relative inline-flex items-center justify-center sm:justify-start gap-1.5 px-2 sm:px-gutter-lg py-2.5 sm:py-gutter-md font-label text-[13px] sm:text-label-lg text-on-surface-variant hover:text-on-surface'
-                }
-              >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  fact_check
-                </span>
-                <span className="truncate">2. Hasil Evaluasi</span>
-                {mainTab === 'result' && (
-                  <motion.span
-                    layoutId="main-tab-indicator"
-                    transition={{ duration: 0.18, ease: 'easeOut' }}
-                    className="absolute inset-x-0 bottom-0 h-0.5 bg-primary"
-                    aria-hidden="true"
-                  />
-                )}
-                {doneQueueItems.length > 0 || standaloneResult ? (
-                  <span className="px-1.5 py-0.2 rounded-full bg-success text-on-success font-mono text-[10px] shrink-0">
-                    {standaloneResult ? '1' : doneQueueItems.length}
+                <header className="flex items-start justify-between gap-2 pb-3 border-b border-outline-variant/80">
+                  <div>
+                    <h2 className="font-headline text-[16px] sm:text-[17px] font-bold text-on-surface">
+                      Mulai Evaluasi Baru
+                    </h2>
+                    <p className="text-[12px] text-on-surface-variant mt-0.5">
+                      Lengkapi info sesi, pilih sumber video/audio, lalu jalankan AI.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold shrink-0">
+                    {videoQueue.length}/{MAX_QUEUE_VIDEOS} video
                   </span>
-                ) : null}
-              </button>
-            </nav>
+                </header>
 
-            {/* TAB 1: Input Panduan & Antrean Video Peserta (Seimbang 50% / 50%) */}
-            <AnimatePresence mode="wait" initial={false}>
-            {mainTab === 'input' && (
-              <motion.div
-                key="main-input"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: 'easeOut' }}
-                className="grid grid-cols-1 md:grid-cols-2 gap-gutter-md sm:gap-gutter-xl items-stretch"
-              >
-                {/* Kartu 1: Panduan Roleplay Minggu Ini (Support Drag & Drop + Anti-Duplikat) */}
-                <motion.section
-                  animate={{ scale: isGuideDragging ? 1.01 : 1 }}
-                  transition={{ duration: 0.18, ease: 'easeOut' }}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (!guideParsing) setIsGuideDragging(true);
-                  }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                      setIsGuideDragging(false);
-                    }
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsGuideDragging(false);
-                    if (!guideParsing && e.dataTransfer.files?.length) {
-                      void processGuideFiles(Array.from(e.dataTransfer.files));
-                    }
-                  }}
-                  className={`h-full rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md transition-colors duration-state-change ${
-                    isGuideDragging
-                      ? 'bg-primary-container/50 border-2 border-dashed border-primary'
-                      : 'bg-surface-container-lowest border border-outline-variant'
-                  }`}
-                >
-                  <header className="flex items-start justify-between gap-gutter-sm">
-                    <div className="min-w-0">
-                      <h2 className="font-headline text-headline-sm text-on-surface">
-                        Panduan Roleplay Minggu Ini
-                      </h2>
-                      <p className="text-body-sm text-on-surface-variant mt-gutter-xs">{currentPeriodLabel}</p>
-                    </div>
-                    <span className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-mono text-mono-md shrink-0">
-                      {guides.length} file
-                    </span>
-                  </header>
-
-                  {guideError && (
-                    <div role="alert" className="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">
-                      {guideError}
-                    </div>
-                  )}
-
-                  {guides.length > 0 ? (
-                    <>
-                      <ul className="flex flex-col gap-gutter-sm">
-                        {guides.map((g) => (
-                          <li
-                            key={g.id}
-                            className="flex items-center justify-between gap-gutter-sm bg-surface-container-low border border-outline-variant rounded p-gutter-sm"
-                          >
-                            <div className="flex items-center gap-gutter-sm min-w-0">
-                              {g.type === 'image' && g.image ? (
-                                <img
-                                  src={
-                                    g.image.data.startsWith('data:')
-                                      ? g.image.data
-                                      : `data:${g.image.mimeType};base64,${g.image.data}`
-                                  }
-                                  alt=""
-                                  className="w-10 h-10 rounded object-cover border border-outline-variant shrink-0"
-                                />
-                              ) : (
-                                <span
-                                  className={
-                                    g.type === 'pdf'
-                                      ? 'material-symbols-outlined text-[20px] text-error shrink-0'
-                                      : g.type === 'docx' || g.type === 'image'
-                                        ? 'material-symbols-outlined text-[20px] text-primary shrink-0'
-                                        : 'material-symbols-outlined text-[20px] text-success shrink-0'
-                                  }
-                                  aria-hidden="true"
-                                >
-                                  {g.type === 'pdf'
-                                    ? 'picture_as_pdf'
-                                    : g.type === 'docx'
-                                      ? 'description'
-                                      : g.type === 'image'
-                                        ? 'image'
-                                        : 'table_view'}
-                                </span>
-                              )}
-                              <div className="min-w-0">
-                                <p className="font-label text-label-md text-on-surface truncate">{g.name}</p>
-                                <p className="text-body-sm text-on-surface-variant">{g.meta}</p>
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => persistGuides(guides.filter((item) => item.id !== g.id))}
-                              aria-label={`Hapus ${g.name}`}
-                              className="inline-flex items-center justify-center w-9 h-9 rounded text-on-surface-variant hover:bg-surface-container hover:text-error active:scale-95 transition-all shrink-0"
-                            >
-                              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                                delete
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="text-body-sm text-on-surface-variant text-center">
-                        Seret file skrip tambahan ke kotak ini (.xlsx, .pdf, .docx, atau foto .jpg/.png/.webp)
-                      </p>
-                    </>
-                  ) : (
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => !guideParsing && guideInputRef.current?.click()}
-                      onKeyDown={(e) => {
-                        if ((e.key === 'Enter' || e.key === ' ') && !guideParsing) {
-                          e.preventDefault();
-                          guideInputRef.current?.click();
-                        }
-                      }}
-                      className="bg-surface-container-low hover:bg-surface-container border-2 border-dashed border-outline-variant rounded-md p-gutter-lg text-center cursor-pointer flex flex-col items-center justify-center gap-gutter-xs transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-[28px] text-primary" aria-hidden="true">
-                        upload_file
-                      </span>
-                      <p className="font-label text-label-md text-on-surface">
-                        Klik di Sini atau Seret File Skrip ke Sini
-                      </p>
-                      <p className="text-body-sm text-on-surface-variant">
-                        Pilih panduan minggu ini (.xlsx, .xls, .pdf, .docx, atau foto checklist .jpg, .jpeg, .png,
-                        .webp)
-                      </p>
-                    </div>
-                  )}
-
-                  <input
-                    ref={guideInputRef}
-                    type="file"
-                    multiple
-                    accept=".xlsx,.xls,.pdf,.docx,.jpg,.jpeg,.png,.webp"
-                    onChange={handleGuideFilesChange}
-                    className="hidden"
-                  />
-
-                  <div className="mt-auto pt-gutter-sm flex flex-col sm:flex-row gap-gutter-sm">
-                    <button
-                      type="button"
-                      disabled={guideParsing}
-                      onClick={() => guideInputRef.current?.click()}
-                      className="w-full sm:flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-primary-container text-on-primary-container border border-outline-variant font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-50"
-                    >
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        add
-                      </span>
-                      <span>{guideParsing ? 'Memproses...' : '+ Tambah File (.xlsx/.pdf/.docx/foto)'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={guides.length === 0}
-                      onClick={() => persistGuides([])}
-                      className="w-full sm:w-auto min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant text-on-surface-variant font-label text-label-md inline-flex items-center justify-center hover:bg-error-container hover:text-on-error-container active:scale-[0.98] transition-all duration-state-change disabled:opacity-40"
-                    >
-                      <span>Reset Panduan</span>
-                    </button>
-                  </div>
-
-                  {/* Catatan Khusus Auditor: collapsible, tersimpan otomatis di bri_auditor_notes */}
-                  <div className="border border-outline-variant rounded-md overflow-hidden">
-                    <button
-                      type="button"
-                      aria-expanded={auditorNotesOpen}
-                      aria-controls="auditor-notes-panel"
-                      onClick={() => setAuditorNotesOpen(!auditorNotesOpen)}
-                      className="w-full min-h-[44px] px-gutter-md py-gutter-sm bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 text-left"
-                    >
-                      <span className="font-label text-label-md text-on-surface inline-flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                          edit_note
-                        </span>
-                        <span>Catatan Khusus Auditor</span>
-                      </span>
-                      <span className="material-symbols-outlined accordion-chevron text-[20px] text-on-surface-variant" aria-hidden="true">
-                        expand_more
-                      </span>
-                    </button>
-                    <div
-                      id="auditor-notes-panel"
-                      className="accordion-panel"
-                      data-open={auditorNotesOpen}
-                      inert={!auditorNotesOpen}
-                    >
-                      <div>
-                      <div className="p-gutter-md bg-surface-container-lowest border-t border-outline-variant flex flex-col gap-gutter-sm">
-                        <label htmlFor="auditor-notes-input" className="text-body-sm text-on-surface-variant">
-                          Tuliskan hal penting yang wajib diperiksa aplikasi pada penilaian berikutnya. Tersimpan
-                          otomatis di perangkat ini.
-                        </label>
-                        <textarea
-                          id="auditor-notes-input"
-                          value={auditorNotes}
-                          disabled={isEvaluating}
-                          onChange={(e) => {
-                            setAuditorNotes(e.target.value);
-                            safeSetItem('bri_auditor_notes', e.target.value);
-                          }}
-                          rows={4}
-                          placeholder="misalnya: periksa baik-baik angka yang diulang petugas…"
-                          className="w-full px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
-                        />
-                      </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Memori AI & Kesiapan Audit: status ringkas di bawah Catatan Khusus Auditor */}
-                  <article className="mt-auto border border-outline-variant rounded-md bg-surface-container-low p-gutter-md flex flex-col gap-gutter-sm">
-                    <h3 className="font-label text-label-md text-on-surface inline-flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
-                        psychology
-                      </span>
-                      <span>Ingatan Aplikasi &amp; Kesiapan Pemeriksaan</span>
-                    </h3>
-                    <ul className="flex flex-col gap-gutter-xs text-body-sm">
-                      <li className="flex items-center justify-between gap-gutter-sm">
-                        <span className="text-on-surface-variant min-w-0">
-                          <span className="font-label text-label-md text-on-surface">Belajar dari koreksi:</span>{' '}
-                          {correctionCount} perbaikan auditor · {glossaryTerms.length} kata khusus tersimpan
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveBottomTab('settings');
-                            requestAnimationFrame(() => {
-                              document.getElementById('settings-learning-memory')?.scrollIntoView({
-                                block: 'center',
-                                behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-                              });
-                            });
-                          }}
-                          aria-label="Buka Pengaturan untuk mengelola ingatan aplikasi"
-                          className="inline-flex items-center gap-0.5 shrink-0 text-primary font-label text-label-md hover:underline"
-                        >
-                          <span>Kelola</span>
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            chevron_right
-                          </span>
-                        </button>
-                      </li>
-                      <li className="flex flex-wrap items-center gap-gutter-xs">
-                        <span className="font-label text-label-md text-on-surface">Kunci Google Anda:</span>
-                        {customApiKeyCount > 0 ? (
-                          <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
-                            Siap dipakai{customApiKeyCount > 1 ? ` (${customApiKeyCount})` : ''}
-                          </span>
-                        ) : (
-                          <span className="px-gutter-sm py-0.5 rounded-full bg-error-container text-on-error-container font-label text-label-sm">
-                            Belum diisi
-                          </span>
-                        )}
-                        {(groqApiKeyCount > 0 || deepgramApiKeyCount > 0) && (
-                          <span className="text-on-surface-variant">
-                            {[
-                              groqApiKeyCount > 0 && `Groq aktif (${groqApiKeyCount})`,
-                              deepgramApiKeyCount > 0 && `Deepgram aktif (${deepgramApiKeyCount})`,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </span>
-                        )}
-                      </li>
-                    </ul>
-                  </article>
-                </motion.section>
-
-                {/* Kartu 2: Evaluasi Video Peserta (Multi-Video Antrean Maks. 5) */}
-                <section className="h-full bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
-                  <div className="flex items-center justify-between gap-gutter-sm">
-                    <h2 className="font-headline text-headline-sm text-on-surface">Evaluasi Video Peserta</h2>
-                    <span className="px-gutter-sm py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono text-[12px]">
-                      {videoQueue.length}/{MAX_QUEUE_VIDEOS} video
-                    </span>
-                  </div>
-
-                  {/* Pilihan Model AI Penilai (Default: Auto) */}
-                  <div className="flex flex-col gap-gutter-xs">
-                    <div className="flex items-center justify-between gap-gutter-xs">
-                      <label htmlFor="gemini-model-select" className="font-label text-label-md text-on-surface">
-                        Pilih Model AI Penilai
-                      </label>
-                      <span className="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container font-label text-label-sm">
-                        {activeModelInfo.badge}
-                      </span>
-                    </div>
-                    <select
-                      id="gemini-model-select"
-                      value={selectedModel}
+                {/* Info Staff & Peran Roleplay */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="staff-unit-input" className="font-label text-[12px] font-semibold text-on-surface">
+                      Staff &amp; Unit Kerja
+                    </label>
+                    <input
+                      id="staff-unit-input"
+                      type="text"
+                      value={staffUnitInput}
                       disabled={isEvaluating}
-                      onChange={(e) => {
-                        const nextModel = e.target.value;
-                        setSelectedModel(nextModel);
-                        safeSetItem(STORAGE_KEYS.MODEL_ID, nextModel);
-                      }}
-                      className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
-                    >
-                      {ALL_MODEL_OPTIONS.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-sm text-body-sm flex flex-col gap-1">
-                      <p className="text-on-success-container">
-                        <strong className="font-semibold">Kelebihan:</strong> {activeModelInfo.pros}
-                      </p>
-                      <p className="text-on-warning-container">
-                        <strong className="font-semibold">Kekurangan:</strong> {activeModelInfo.cons}
-                      </p>
-                    </div>
+                      onChange={(e) => setStaffUnitInput(e.target.value)}
+                      placeholder="Mis. Budi — KC Sudirman"
+                      className="w-full min-h-[40px] px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-[13px] text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+                    />
                   </div>
 
-                  <input
-                    ref={videoInputRef}
-                    type="file"
-                    multiple
-                    accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
-                    onChange={(e) => addVideosToQueue(Array.from(e.target.files || []))}
-                    className="hidden"
-                  />
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="roleplay-role-select" className="font-label text-[12px] font-semibold text-on-surface">
+                      Peran Roleplay
+                    </label>
+                    <select
+                      id="roleplay-role-select"
+                      value={selectedRoleInput}
+                      disabled={isEvaluating}
+                      onChange={(e) => setSelectedRoleInput(e.target.value)}
+                      className="w-full min-h-[40px] px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-[13px] text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+                    >
+                      <option value="Auto (Deteksi AI)">Auto (Deteksi AI)</option>
+                      <option value="Satpam / GM">Satpam / GM</option>
+                      <option value="Teller">Teller</option>
+                      <option value="Customer Service">Customer Service</option>
+                      <option value="Universal Banker">Universal Banker</option>
+                    </select>
+                  </div>
+                </div>
 
-                  {/* Input Ganda: Upload Multi-File + Rekam Tab Browser (Laptop) */}
-                  <div className={supportsTabRecording ? 'grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm' : 'grid grid-cols-1'}>
+                {/* Segmented Tabs: Unggah | Rekam | Transkrip */}
+                <div
+                  role="tablist"
+                  aria-label="Metode input evaluasi"
+                  className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-surface-container-low border border-outline-variant"
+                >
+                  {[
+                    { id: 'upload' as const, label: 'Unggah', icon: 'cloud_upload' },
+                    { id: 'record' as const, label: 'Rekam', icon: 'screen_record' },
+                    { id: 'transcript' as const, label: 'Transkrip', icon: 'edit_note' },
+                  ].map((tab) => {
+                    const active = inputMethodTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={active}
+                        onClick={() => setInputMethodTab(tab.id)}
+                        className={`min-h-[36px] px-2 rounded-md font-label text-[12px] inline-flex items-center justify-center gap-1.5 transition-all ${
+                          active
+                            ? 'bg-surface-container-lowest text-primary font-semibold shadow-xs'
+                            : 'text-on-surface-variant hover:text-on-surface'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          {tab.icon}
+                        </span>
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Hidden inputs for video & guide */}
+                <input
+                  ref={videoInputRef}
+                  type="file"
+                  multiple
+                  accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"
+                  onChange={(e) => addVideosToQueue(Array.from(e.target.files || []))}
+                  className="hidden"
+                />
+                <input
+                  ref={guideInputRef}
+                  type="file"
+                  multiple
+                  accept=".xlsx,.xls,.pdf,.docx,.jpg,.jpeg,.png,.webp"
+                  onChange={handleGuideFilesChange}
+                  className="hidden"
+                />
+
+                {/* TAB CONTENT: UNGGAH */}
+                {inputMethodTab === 'upload' && (
+                  <div className="flex flex-col gap-3">
                     <motion.div
-                      animate={{ scale: isDragging ? 1.015 : 1 }}
+                      animate={{ scale: isDragging ? 1.01 : 1 }}
                       transition={{ duration: 0.18, ease: 'easeOut' }}
                       role="button"
                       tabIndex={queueFull || isEvaluating || isRecording ? -1 : 0}
@@ -3244,433 +3025,571 @@ export default function App() {
                           addVideosToQueue(Array.from(e.dataTransfer.files));
                         }
                       }}
-                      className={`relative w-full min-h-[112px] p-gutter-md rounded-md border-2 border-dashed flex flex-col items-center justify-center gap-gutter-xs text-center transition-colors duration-state-change ${
+                      className={`w-full min-h-[120px] p-4 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-1.5 text-center transition-colors ${
                         queueFull || isEvaluating || isRecording
                           ? 'border-outline-variant/50 bg-surface-container-low opacity-50 cursor-not-allowed'
                           : isDragging
                             ? 'border-primary bg-primary-container/50 cursor-pointer'
-                            : 'border-outline-variant bg-surface-container-low hover:bg-surface-container cursor-pointer'
+                            : 'border-outline-variant bg-surface-container-low/60 hover:bg-surface-container cursor-pointer'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-[28px] text-primary" aria-hidden="true">
-                        cloud_upload
+                      <div className="w-10 h-10 rounded-full bg-primary-container text-primary flex items-center justify-center">
+                        <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                          cloud_upload
+                        </span>
+                      </div>
+                      <span className="font-label text-[13px] font-semibold text-on-surface">
+                        {queueFull ? 'Antrean Penuh (5/5)' : 'Seret atau Pilih Video & Audio'}
                       </span>
-                      <span className="font-label text-label-md text-on-surface">
-                        {queueFull ? 'Antrean Penuh (5/5)' : 'Upload Video (Bisa Banyak)'}
-                      </span>
-                      <span className="text-body-sm text-on-surface-variant">
-                        Klik untuk memilih, atau seret 1–5 video (.mp4, .mov, .webm) ke sini
+                      <span className="text-[11.5px] text-on-surface-variant">
+                        Mendukung MP4, MOV, WEBM (antrean 1–5 video) • Filter suara latar aktif otomatis
                       </span>
                     </motion.div>
 
-                    {supportsTabRecording && (
+                    {/* Model AI Penilai */}
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <label htmlFor="gemini-model-select" className="font-label text-[12px] font-semibold text-on-surface">
+                          Model AI Penilai
+                        </label>
+                        <span className="px-2 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[10.5px] font-semibold">
+                          {activeModelInfo.badge}
+                        </span>
+                      </div>
+                      <select
+                        id="gemini-model-select"
+                        value={selectedModel}
+                        disabled={isEvaluating}
+                        onChange={(e) => {
+                          const nextModel = e.target.value;
+                          setSelectedModel(nextModel);
+                          safeSetItem(STORAGE_KEYS.MODEL_ID, nextModel);
+                        }}
+                        className="w-full min-h-[40px] px-3 rounded-lg bg-surface-container-lowest border border-outline-variant text-[13px] text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+                      >
+                        {ALL_MODEL_OPTIONS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="text-[11px] text-on-surface-variant">{activeModelInfo.pros}</p>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB CONTENT: REKAM */}
+                {inputMethodTab === 'record' && (
+                  <div className="flex flex-col gap-3">
+                    {supportsTabRecording ? (
                       <button
                         type="button"
                         disabled={queueFull || isEvaluating || isRecording}
                         onClick={handleStartTabRecording}
-                        className="w-full min-h-[112px] p-gutter-md rounded-md border-2 border-dashed border-primary/40 bg-primary-container/40 hover:bg-primary-container/70 flex flex-col items-center justify-center gap-gutter-xs text-center transition-colors duration-state-change disabled:opacity-50"
+                        className="w-full min-h-[116px] p-4 rounded-xl border-2 border-dashed border-primary/40 bg-primary-container/35 hover:bg-primary-container/60 flex flex-col items-center justify-center gap-1.5 text-center transition-colors disabled:opacity-50"
                       >
                         <span className="material-symbols-outlined text-[28px] text-primary" aria-hidden="true">
                           screen_record
                         </span>
-                        <span className="font-label text-label-md text-on-primary-container">
-                          Rekam Layar / Tab Browser
+                        <span className="font-label text-[13px] font-semibold text-on-primary-container">
+                          {queueFull ? 'Antrean Penuh (Maks. 5 Video)' : 'Rekam Layar / Tab Browser'}
                         </span>
-                        <span className="text-body-sm text-on-surface-variant">
-                          {queueFull
-                            ? 'Antrean penuh (maks. 5 video)'
-                            : 'Di laptop: rekam langsung dari tab Dashboard BRI, tanpa perlu mengunduh video dulu'}
+                        <span className="text-[11.5px] text-on-surface-variant">
+                          Rekam langsung dari tab Dashboard BRI tanpa mengunduh video. Centang &ldquo;Bagikan audio tab&rdquo;.
                         </span>
                       </button>
-                    )}
-                  </div>
-
-                  {supportsTabRecording && !isRecording && (
-                    <p className="text-body-sm text-on-surface-variant flex items-start gap-1.5">
-                      <span className="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5" aria-hidden="true">
-                        info
-                      </span>
-                      <span>
-                        Tips merekam dengan suara: 1) Pada kotak pilihan browser, pilih tab Dashboard BRI. 2) Centang{' '}
-                        <strong className="font-semibold text-on-surface">&ldquo;Bagikan audio tab&rdquo; (Share tab audio)</strong>{' '}
-                        supaya suara percakapan ikut terekam.
-                      </span>
-                    </p>
-                  )}
-
-                  {/* Banner Ekstensi Chrome (Khusus Desktop, tersembunyi di HP) */}
-                  <div className="hidden md:flex flex-col gap-gutter-xs bg-primary-container/35 border border-primary/25 rounded-md p-gutter-md">
-                    <div className="flex items-center justify-between gap-gutter-sm">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="material-symbols-outlined text-[20px] text-primary shrink-0" aria-hidden="true">
-                          extension
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-label text-label-md text-on-surface">
-                            Baru! Alat Bantu Chrome untuk Merekam Sekali Klik
-                          </p>
-                          <p className="text-body-sm text-on-surface-variant">
-                            Rekam video dari tab mana saja tanpa bolak-balik ke website — hasil penilaian AI langsung
-                            tampil di layar!
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setExtGuideOpen((prev) => !prev)}
-                          aria-expanded={extGuideOpen}
-                          aria-controls="ext-guide-panel"
-                          className="min-h-[36px] px-2.5 rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-label-md hover:bg-surface-container"
-                        >
-                          {extGuideOpen ? 'Tutup Cara' : 'Cara Pasang'}
-                        </button>
-                        <a
-                          href="/evaluator-bri-extension.zip"
-                          download="evaluator-bri-extension.zip"
-                          className="min-h-[36px] px-3 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center gap-1.5 hover:opacity-95"
-                        >
-                          <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                            download
-                          </span>
-                          <span>Download Ekstensi (.zip)</span>
-                        </a>
-                      </div>
-                    </div>
-
-                    {extNeedsUpdate && (
-                      <div
-                        role="status"
-                        className="mt-1 px-2.5 py-1.5 rounded bg-amber-500/15 border border-amber-500/35 text-body-sm text-on-surface flex items-center gap-2"
-                      >
-                        <span className="material-symbols-outlined text-[17px] text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true">
-                          warning
-                        </span>
-                        <span>
-                          Ada versi baru (<code>v{briExtVersion}</code> &rarr; <code>v{EXT_LATEST_VERSION}</code>).
-                          Klik <strong>Download Ekstensi (.zip)</strong> lagi, timpa folder lama, lalu klik{' '}
-                          <strong>Reload (&#8635;)</strong> di halaman <code>chrome://extensions</code>.
-                        </span>
+                    ) : (
+                      <div className="rounded-lg border border-outline-variant bg-surface-container-low p-3 text-[12px] text-on-surface-variant">
+                        Rekam tab browser hanya tersedia di desktop. Gunakan tab <strong>Unggah</strong> untuk memilih video dari perangkat Anda.
                       </div>
                     )}
 
-                    <div
-                      id="ext-guide-panel"
-                      className="accordion-panel"
-                      data-open={extGuideOpen}
-                      inert={!extGuideOpen}
-                    >
-                      <div>
-                      <ol className="mt-1 pt-2 border-t border-primary/15 text-body-sm text-on-surface-variant list-decimal pl-5 flex flex-col gap-1">
-                        <li>Klik <strong>Download Ekstensi (.zip)</strong>, lalu buka (ekstrak) file <code>evaluator-bri-extension.zip</code> menjadi satu folder.</li>
-                        <li>Di Chrome, ketik <code>chrome://extensions</code> pada bar alamat, lalu nyalakan <strong>Developer mode</strong> di pojok kanan atas.</li>
-                        <li>Klik <strong>Load unpacked</strong>, pilih folder hasil ekstrak tadi, lalu pin (sematkan) ikonnya di bar alat Chrome.</li>
-                        <li>Buka halaman aplikasi ini satu kali setelah mengunggah skrip — panduan dan kunci Bapak/Ibu akan berpindah sendiri ke alat bantu tersebut.</li>
-                      </ol>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Indikator Sedang Merekam Tab */}
-                  {isRecording && (
-                    <div
-                      role="status"
-                      className="bg-error-container/70 border border-error/40 rounded-md p-gutter-md flex flex-col gap-gutter-sm"
-                    >
-                      <div className="flex items-center justify-between gap-gutter-sm">
-                        <div className="flex items-center gap-gutter-sm">
-                          <span className="w-3 h-3 rounded-full bg-error animate-pulse shrink-0" aria-hidden="true" />
-                          <span className="font-label text-label-lg text-on-error-container">
-                            Sedang Merekam...
+                    {/* Banner Ekstensi Chrome */}
+                    <div className="hidden md:flex flex-col gap-2 bg-primary-container/30 border border-primary/25 rounded-lg p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">
+                            extension
                           </span>
+                          <div className="min-w-0">
+                            <p className="font-label text-[12px] font-semibold text-on-surface truncate">
+                              Ekstensi Chrome Sekali Klik
+                            </p>
+                            <p className="text-[11px] text-on-surface-variant">
+                              Rekam &amp; lihat hasil langsung sebagai overlay.
+                            </p>
+                          </div>
                         </div>
-                        <span className="font-mono text-mono-md font-semibold text-on-error-container tabular-nums">
-                          {formatTimer(recordingSeconds)}
-                        </span>
-                      </div>
-
-                      {recordingAudioWarning && (
-                        <p className="text-body-sm text-on-warning-container bg-warning-container rounded p-gutter-xs">
-                          Suara tab tidak ikut terekam. Klik <strong>Batal</strong> di bawah, lalu mulai lagi dan centang
-                          &ldquo;Bagikan audio tab&rdquo;.
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center gap-gutter-sm">
-                        <button
-                          type="button"
-                          onClick={handleStopRecording}
-                          className="flex-1 min-h-[44px] px-gutter-md py-gutter-sm rounded bg-error text-on-error font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:opacity-95"
-                        >
-                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                            stop_circle
-                          </span>
-                          <span>Selesai Rekam</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleCancelRecording}
-                          className="min-h-[44px] px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-md hover:bg-surface-container"
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {queueWarning && (
-                    <div role="status" className="bg-warning-container text-on-warning-container rounded p-gutter-sm text-body-sm">
-                      {queueWarning}
-                    </div>
-                  )}
-
-                  {/* Daftar Antrean Multi-Video (1 - 5) */}
-                  {videoQueue.length > 0 && (
-                    <div className="flex flex-col gap-gutter-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-label text-label-md text-on-surface">
-                          Antrean Video ({videoQueue.length}/{MAX_QUEUE_VIDEOS})
-                        </span>
-                        {!isEvaluating && (
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => {
-                              setVideoQueue([]);
-                              setQueueWarning('');
-                            }}
-                            className="text-body-sm text-error hover:underline"
+                            onClick={() => setExtGuideOpen((prev) => !prev)}
+                            aria-expanded={extGuideOpen}
+                            aria-controls="ext-guide-panel"
+                            className="px-2 py-1 rounded border border-outline-variant bg-surface-container-lowest text-[11px] font-label text-on-surface-variant hover:bg-surface-container"
                           >
-                            Bersihkan Antrean
+                            {extGuideOpen ? 'Tutup' : 'Cara'}
+                          </button>
+                          <a
+                            href="/evaluator-bri-extension.zip"
+                            download="evaluator-bri-extension.zip"
+                            className="px-2.5 py-1 rounded bg-primary text-on-primary font-label text-[11px] inline-flex items-center gap-1 hover:opacity-95"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              download
+                            </span>
+                            <span>Download</span>
+                          </a>
+                        </div>
+                      </div>
+                      {extNeedsUpdate && (
+                        <p className="text-[11px] text-amber-700 bg-amber-500/15 border border-amber-500/30 rounded px-2 py-1">
+                          Update ekstensi tersedia (v{briExtVersion} &rarr; v{EXT_LATEST_VERSION}).
+                        </p>
+                      )}
+                      {extGuideOpen && (
+                        <ol id="ext-guide-panel" className="pt-2 border-t border-primary/15 text-[11px] text-on-surface-variant list-decimal pl-4 flex flex-col gap-1">
+                          <li>Ekstrak <code>evaluator-bri-extension.zip</code> ke satu folder.</li>
+                          <li>Buka <code>chrome://extensions</code>, aktifkan <strong>Developer mode</strong>, lalu klik <strong>Load unpacked</strong>.</li>
+                        </ol>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB CONTENT: TRANSKRIP / CATATAN AUDITOR */}
+                {inputMethodTab === 'transcript' && (
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="auditor-notes-input" className="font-label text-[12px] font-semibold text-on-surface">
+                      Catatan Khusus Auditor &amp; Arahan Transkrip
+                    </label>
+                    <textarea
+                      id="auditor-notes-input"
+                      value={auditorNotes}
+                      disabled={isEvaluating}
+                      onChange={(e) => {
+                        setAuditorNotes(e.target.value);
+                        safeSetItem('bri_auditor_notes', e.target.value);
+                      }}
+                      rows={4}
+                      placeholder="Misalnya: periksa baik-baik angka nominal transaksi dan sapaan Bapak/Ibu yang diucapkan petugas..."
+                      className="w-full px-3 py-2 rounded-lg border border-outline-variant bg-surface-container-lowest text-[13px] text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+                    />
+                    <p className="text-[11px] text-on-surface-variant">
+                      Tersimpan otomatis di perangkat ini dan ikut dibaca AI pada evaluasi berikutnya.
+                    </p>
+                  </div>
+                )}
+
+                {/* Indikator Sedang Merekam Tab */}
+                {isRecording && (
+                  <div
+                    role="status"
+                    className="bg-error-container/70 border border-error/40 rounded-lg p-3 flex flex-col gap-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-error animate-pulse shrink-0" aria-hidden="true" />
+                        <span className="font-label text-[13px] font-semibold text-on-error-container">
+                          Sedang Merekam...
+                        </span>
+                      </div>
+                      <span className="font-mono text-[13px] font-semibold text-on-error-container tabular-nums">
+                        {formatTimer(recordingSeconds)}
+                      </span>
+                    </div>
+                    {recordingAudioWarning && (
+                      <p className="text-[11.5px] text-on-warning-container bg-warning-container rounded p-2">
+                        Suara tab tidak ikut terekam. Klik <strong>Batal</strong>, lalu mulai lagi dan centang &ldquo;Bagikan audio tab&rdquo;.
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleStopRecording}
+                        className="flex-1 min-h-[38px] px-3 rounded-lg bg-error text-on-error font-label text-[12px] font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-95"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          stop_circle
+                        </span>
+                        <span>Selesai Rekam</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCancelRecording}
+                        className="min-h-[38px] px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-[12px] hover:bg-surface-container"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {queueWarning && (
+                  <div role="status" className="bg-warning-container text-on-warning-container rounded-lg p-2.5 text-[12px]">
+                    {queueWarning}
+                  </div>
+                )}
+
+                {/* Daftar Antrean Video */}
+                {videoQueue.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-label text-[12px] font-semibold text-on-surface">
+                        Antrean Video ({videoQueue.length}/{MAX_QUEUE_VIDEOS})
+                      </span>
+                      {!isEvaluating && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setVideoQueue([]);
+                            setQueueWarning('');
+                          }}
+                          className="text-[11.5px] text-error hover:underline"
+                        >
+                          Bersihkan
+                        </button>
+                      )}
+                    </div>
+                    <ul className="flex flex-col gap-1.5">
+                      {videoQueue.map((item, idx) => (
+                        <li
+                          key={item.id}
+                          onClick={() => setActiveVideoTabIndex(idx)}
+                          className={`flex items-center justify-between gap-2 rounded-lg border p-2 cursor-pointer transition-colors ${
+                            idx === activeVideoTabIndex
+                              ? 'bg-primary-container/35 border-primary/40'
+                              : 'bg-surface-container-low border-outline-variant hover:bg-surface-container'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <span className="w-5 h-5 rounded-full bg-primary text-on-primary font-mono text-[10px] font-semibold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="font-label text-[12px] font-medium text-on-surface truncate">{item.name}</p>
+                              <p className="text-[10.5px] text-on-surface-variant">
+                                {formatFileSize(item.size)} • {formatDuration(item.durationSeconds)}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            {renderQueueStatusBadge(item)}
+                            {!isEvaluating && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleRemoveQueueItem(item.id);
+                                }}
+                                aria-label={`Hapus ${item.name}`}
+                                className="w-6 h-6 rounded flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/40"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                  close
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Panduan Roleplay Minggu Ini (Ringkas + Drag & Drop) */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!guideParsing) setIsGuideDragging(true);
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                      setIsGuideDragging(false);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsGuideDragging(false);
+                    if (!guideParsing && e.dataTransfer.files?.length) {
+                      void processGuideFiles(Array.from(e.dataTransfer.files));
+                    }
+                  }}
+                  className={`rounded-lg border transition-colors ${
+                    isGuideDragging
+                      ? 'border-2 border-dashed border-primary bg-primary-container/40'
+                      : 'border-outline-variant bg-surface-container-low/60'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={guidesPanelOpen}
+                    onClick={() => setGuidesPanelOpen((prev) => !prev)}
+                    className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">
+                        description
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-label text-[12px] font-semibold text-on-surface truncate">
+                          Panduan Minggu Ini ({guides.length} file)
+                        </p>
+                        <p className="text-[10.5px] text-on-surface-variant truncate">{currentPeriodLabel}</p>
+                      </div>
+                    </div>
+                    <span className="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0" aria-hidden="true">
+                      {guidesPanelOpen ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+
+                  {guidesPanelOpen && (
+                    <div className="px-3 pb-3 pt-1 border-t border-outline-variant/60 flex flex-col gap-2">
+                      {guideError && (
+                        <div role="alert" className="bg-error-container text-on-error-container rounded p-2 text-[11.5px]">
+                          {guideError}
+                        </div>
+                      )}
+                      {guides.length > 0 ? (
+                        <ul className="flex flex-col gap-1.5 max-h-40 overflow-y-auto">
+                          {guides.map((g) => (
+                            <li
+                              key={g.id}
+                              className="flex items-center justify-between gap-2 bg-surface-container-lowest border border-outline-variant rounded px-2.5 py-1.5"
+                            >
+                              <div className="min-w-0">
+                                <p className="font-label text-[11.5px] font-medium text-on-surface truncate">{g.name}</p>
+                                <p className="text-[10.5px] text-on-surface-variant">{g.meta}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => persistGuides(guides.filter((item) => item.id !== g.id))}
+                                aria-label={`Hapus ${g.name}`}
+                                className="w-7 h-7 rounded flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/40 shrink-0"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                  delete
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-[11.5px] text-on-surface-variant">
+                          Belum ada skrip. Tambah atau seret file <code>.xlsx/.pdf/.docx/foto</code> ke sini.
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={guideParsing}
+                          onClick={() => guideInputRef.current?.click()}
+                          className="flex-1 min-h-[34px] px-2.5 rounded-md bg-primary-container text-on-primary-container font-label text-[11.5px] font-semibold inline-flex items-center justify-center gap-1 hover:opacity-90 disabled:opacity-50"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            add
+                          </span>
+                          <span>{guideParsing ? 'Memproses...' : 'Tambah Panduan'}</span>
+                        </button>
+                        {guides.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => persistGuides([])}
+                            className="min-h-[34px] px-2.5 rounded-md border border-outline-variant bg-surface-container-lowest text-on-surface-variant font-label text-[11.5px] hover:text-error"
+                          >
+                            Reset
                           </button>
                         )}
                       </div>
-                      <ul className="flex flex-col gap-1.5">
-                        {videoQueue.map((item, idx) => (
-                          <li
-                            key={item.id}
-                            className="flex items-center justify-between gap-2 bg-surface-container-low border border-outline-variant rounded p-2"
-                          >
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
-                              <span className="w-6 h-6 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px] font-semibold flex items-center justify-center shrink-0">
-                                {idx + 1}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <p className="font-label text-label-md text-on-surface truncate">{item.name}</p>
-                                <p className="text-[11px] text-on-surface-variant">
-                                  {formatFileSize(item.size)} • Durasi {formatDuration(item.durationSeconds)}
-                                </p>
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {renderQueueStatusBadge(item)}
-                              {!isEvaluating && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveQueueItem(item.id)}
-                                  aria-label={`Hapus ${item.name}`}
-                                  className="w-7 h-7 rounded flex items-center justify-center text-on-surface-variant hover:text-error hover:bg-error-container/40"
-                                >
-                                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                    close
-                                  </span>
-                                </button>
-                              )}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
                     </div>
                   )}
+                </div>
 
-                  <p className="text-[11px] sm:text-body-sm text-on-surface-variant italic">
-                    Tips: Untuk video dari dashboard BRI, rekam terpisah per peserta (maks. 5 video) agar AI bisa mengevaluasi dan membuatkan ringkasan WA di tab masing-masing.
-                  </p>
-
-                  {isEvaluating && (
-                    <div className="bg-primary-container rounded p-gutter-md flex flex-col gap-gutter-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="font-label text-label-md text-on-primary-container">
-                          <AnimatePresence mode="wait" initial={false}>
-                            <motion.span
-                              key={`${activeVideoTabIndex}-${activeQueueItem?.statusDetail ?? 'waiting'}`}
-                              initial={{ opacity: 0, y: 4 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -4 }}
-                              transition={{ duration: 0.18, ease: 'easeOut' }}
-                              className="inline-block"
-                            >
-                              {activeQueueItem
-                                ? `Video ${activeVideoTabIndex + 1}/${videoQueue.length}: ${
-                                    activeQueueItem.statusDetail || 'Memproses...'
-                                  }`
-                                : 'Memproses antrean...'}
-                            </motion.span>
-                          </AnimatePresence>
-                        </span>
-                        <span className="font-mono text-mono-md text-on-primary-container tabular-nums">
-                          {activeQueueItem?.progress ?? 0}%
-                        </span>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
-                        <div
-                          className="h-2 bg-primary rounded-full transition-all duration-200 ai-progress-shimmer"
-                          style={{ width: `${Math.max(10, activeQueueItem?.progress ?? 10)}%` }}
-                        />
-                      </div>
-                      {renderStageSteps(activeQueueItem?.stage, activeQueueItem?.auditMode)}
-                      <div className="flex justify-end pt-1">
-                        <motion.button
-                          type="button"
-                          whileTap={{ scale: 0.97 }}
-                          onClick={handleCancelEvaluation}
-                          className="min-h-[36px] px-gutter-md py-1 rounded border border-error/40 bg-error-container text-on-error-container font-label text-label-md inline-flex items-center gap-gutter-xs hover:opacity-90 active:scale-[0.98] transition-all"
-                        >
-                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                            stop_circle
-                          </span>
-                          <span>Hentikan Analisis</span>
-                        </motion.button>
-                      </div>
-                    </div>
-                  )}
-
-                  {evalError && (
-                    <div role="alert" className="bg-error-container text-on-error-container rounded p-gutter-sm text-body-sm">
-                      {evalError}
-                    </div>
-                  )}
-
-                  <div className="pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
-                    <motion.button
+                {/* Active Glossary Chips */}
+                <div className="flex flex-col gap-2 pt-1 border-t border-outline-variant/70">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-label text-[12px] font-semibold text-on-surface">
+                      Glosarium Aktif ({glossaryTerms.length})
+                    </span>
+                    <button
                       type="button"
-                      whileTap={{ scale: 0.97 }}
-                      disabled={isEvaluating || isRecording}
-                      onClick={handleStartQueueEvaluation}
-                      className="w-full sm:flex-1 min-h-[48px] px-gutter-lg py-gutter-md rounded bg-tertiary text-on-tertiary font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change disabled:opacity-50"
+                      onClick={() => setInlineGlossaryOpen((prev) => !prev)}
+                      className="inline-flex items-center gap-0.5 text-[11.5px] font-label font-semibold text-primary hover:underline"
                     >
-                      <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                        play_circle
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                        {inlineGlossaryOpen ? 'close' : 'add'}
                       </span>
-                      <span>
-                        {isEvaluating
-                          ? 'Sedang Mengevaluasi...'
-                          : videoQueue.length > 1
-                            ? `Mulai Evaluasi (${videoQueue.length} Video)`
-                            : 'Mulai Evaluasi Video'}
-                      </span>
-                    </motion.button>
+                      <span>{inlineGlossaryOpen ? 'Tutup' : '+ Tambah Kata'}</span>
+                    </button>
                   </div>
 
-                  <p className="text-xs text-slate-400 text-center">
-                    Sistem ini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
-                  </p>
-                </section>
-              </motion.div>
-            )}
+                  {inlineGlossaryOpen && (
+                    <form onSubmit={handleAddInlineGlossaryTerm} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={inlineGlossaryInput}
+                        onChange={(e) => setInlineGlossaryInput(e.target.value)}
+                        placeholder="Mis. Qlola, BRImo, IKD (pisahkan koma)"
+                        className="flex-1 min-h-[34px] px-2.5 rounded-md border border-outline-variant bg-surface-container-lowest text-[12px] text-on-surface focus:outline-none focus:border-primary"
+                      />
+                      <button
+                        type="submit"
+                        className="min-h-[34px] px-3 rounded-md bg-primary text-on-primary font-label text-[11.5px] font-semibold hover:opacity-95"
+                      >
+                        Simpan
+                      </button>
+                    </form>
+                  )}
 
-            {/* TAB 2: Area Laporan Hasil Evaluasi (Wadah Tab Terpisah per Video) */}
-            {mainTab === 'result' && (
-              <motion.div
-                key="main-result"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: 'easeOut' }}
-                className="flex flex-col gap-gutter-md sm:gap-gutter-lg"
+                  {glossaryTerms.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {glossaryTerms.map((term) => (
+                        <span
+                          key={term}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container/70 text-on-primary-container border border-primary/20 font-label text-[11px]"
+                        >
+                          <span>{term}</span>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveGlossaryTerm(term)}
+                            aria-label={`Hapus istilah ${term}`}
+                            className="w-4 h-4 rounded-full inline-flex items-center justify-center hover:bg-primary/20"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-on-surface-variant">
+                      Belum ada istilah khusus. Tambahkan kata produk BRI agar transkrip AI lebih akurat.
+                    </p>
+                  )}
+                </div>
+
+                {/* Progress evaluasi aktif */}
+                {isEvaluating && (
+                  <div className="bg-primary-container/60 border border-primary/25 rounded-lg p-3 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-label text-[12px] font-semibold text-on-primary-container truncate">
+                        {activeQueueItem
+                          ? `Video ${activeVideoTabIndex + 1}/${videoQueue.length}: ${activeQueueItem.statusDetail || 'Memproses...'}`
+                          : 'Memproses antrean...'}
+                      </span>
+                      <span className="font-mono text-[12px] font-semibold text-primary tabular-nums">
+                        {activeQueueItem?.progress ?? 0}%
+                      </span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
+                      <div
+                        className="h-2 bg-primary rounded-full transition-all duration-200 ai-progress-shimmer"
+                        style={{ width: `${Math.max(10, activeQueueItem?.progress ?? 10)}%` }}
+                      />
+                    </div>
+                    {renderStageSteps(activeQueueItem?.stage, activeQueueItem?.auditMode)}
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={handleCancelEvaluation}
+                        className="min-h-[32px] px-2.5 rounded-md border border-error/40 bg-error-container text-on-error-container font-label text-[11.5px] inline-flex items-center gap-1 hover:opacity-90"
+                      >
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          stop_circle
+                        </span>
+                        <span>Hentikan Analisis</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {evalError && (
+                  <div role="alert" className="bg-error-container text-on-error-container rounded-lg p-2.5 text-[12px]">
+                    {evalError}
+                  </div>
+                )}
+
+                {/* Action Buttons: Mulai Evaluasi AI + Reset Sesi */}
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    disabled={isEvaluating || isRecording}
+                    onClick={handleStartQueueEvaluation}
+                    className="flex-1 min-h-[44px] px-4 rounded-lg bg-tertiary text-on-tertiary font-label text-[13px] font-bold flex items-center justify-center gap-1.5 hover:opacity-95 disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                      play_circle
+                    </span>
+                    <span>
+                      {isEvaluating
+                        ? 'Sedang Mengevaluasi...'
+                        : videoQueue.length > 1
+                          ? `Mulai Evaluasi AI (${videoQueue.length})`
+                          : 'Mulai Evaluasi AI'}
+                    </span>
+                  </motion.button>
+
+                  <button
+                    type="button"
+                    disabled={isEvaluating || isRecording}
+                    onClick={() => {
+                      setStaffUnitInput('');
+                      setSelectedRoleInput('Auto (Deteksi AI)');
+                      handleResetNextVideo();
+                    }}
+                    className="min-h-[44px] px-3.5 rounded-lg border border-outline-variant bg-surface-container-low text-on-surface font-label text-[12.5px] font-semibold inline-flex items-center justify-center gap-1 hover:bg-surface-container disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                      restart_alt
+                    </span>
+                    <span>Reset Sesi</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-on-surface-variant text-center">
+                  Sistem AI dapat membuat kesalahan. Periksa kembali hasil evaluasi sebelum dikirim.
+                </p>
+              </section>
+
+              {/* KOLOM KANAN (7/12): Hasil Penilaian Sesi */}
+              <section
+                aria-label="Hasil Penilaian Sesi"
+                className="lg:col-span-7 bg-surface-container-lowest border border-outline-variant rounded-xl p-4 sm:p-5 shadow-xs flex flex-col gap-4"
               >
                 {!hasAnyResultOrQueue ? (
-                  <section className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-lg">
-                    <div className="w-16 h-16 rounded-full bg-primary-container text-primary flex items-center justify-center">
-                      <span className="material-symbols-outlined text-[32px]" aria-hidden="true">
+                  <div className="py-12 px-4 flex flex-col items-center text-center gap-4">
+                    <div className="w-14 h-14 rounded-2xl bg-primary-container text-primary flex items-center justify-center">
+                      <span className="material-symbols-outlined text-[30px]" aria-hidden="true">
                         analytics
                       </span>
                     </div>
-                    <div className="max-w-md flex flex-col gap-gutter-xs">
-                      <h2 className="font-headline text-headline-md text-on-surface">
-                        Belum Ada Hasil Evaluasi
+                    <div className="max-w-md flex flex-col gap-1">
+                      <h2 className="font-headline text-[17px] font-bold text-on-surface">
+                        Hasil Penilaian Sesi
                       </h2>
-                      <p className="text-body-md text-on-surface-variant">
-                        Unggah panduan dan tambahkan 1–5 video roleplay di Tab 1, lalu klik Mulai Evaluasi.
+                      <p className="text-[13px] text-on-surface-variant">
+                        Unggah video atau rekam tab di panel kiri, lalu klik <strong>Mulai Evaluasi AI</strong> untuk melihat skor, rubrik, transkrip, dan catatan coaching.
                       </p>
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-center gap-gutter-sm">
-                      <button
-                        type="button"
-                        onClick={() => setMainTab('input')}
-                        className="min-h-[44px] px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-label-lg hover:opacity-95"
-                      >
-                        Kembali ke Tab Input
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setStandaloneResult(SAMPLE_RESULT);
-                          setResultTab('summary');
-                        }}
-                        className="min-h-[44px] px-gutter-lg py-gutter-sm rounded border border-outline-variant bg-surface-container-lowest text-primary font-label text-label-lg hover:bg-primary-container"
-                      >
-                        Lihat Contoh Hasil Evaluasi
-                      </button>
-                    </div>
-                  </section>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStandaloneResult(SAMPLE_RESULT);
+                        setResultTab('summary');
+                      }}
+                      className="min-h-[40px] px-4 rounded-lg border border-outline-variant bg-surface-container-low text-primary font-label text-[12.5px] font-semibold hover:bg-primary-container/60 transition-colors"
+                    >
+                      Lihat Contoh Hasil Evaluasi
+                    </button>
+                  </div>
                 ) : (
-                  <section className="flex flex-col gap-gutter-md sm:gap-gutter-lg" aria-label="Hasil Evaluasi">
-                    {/* Baris Atas: Salin Semua Ringkasan WA (jika >= 2 video selesai) + Deretan Tab Video 1..5 */}
+                  <>
+                    {/* Multi-video switcher bar */}
                     {!standaloneResult && videoQueue.length > 0 && (
-                      <div className="bg-surface-container-lowest border border-outline-variant rounded-md p-3 sm:p-gutter-md flex flex-col gap-gutter-sm">
-                        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                          <div className="flex items-center gap-gutter-xs">
-                            <span className="font-label text-label-md text-on-surface">
-                              Wadah Hasil per Video ({doneQueueItems.length}/{videoQueue.length} selesai)
-                            </span>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-gutter-xs">
-                            {doneQueueItems.length >= 2 && (
-                              <motion.button
-                                type="button"
-                                whileTap={{ scale: 0.97 }}
-                                onClick={handleCopyAllWhatsApp}
-                                className="min-h-[38px] px-gutter-md py-1 rounded bg-success text-on-success font-label text-label-md inline-flex items-center gap-1.5 hover:opacity-95 active:scale-[0.98]"
-                              >
-                                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                                  {copiedAllToast ? 'check' : 'content_copy'}
-                                </span>
-                                <span>
-                                  {copiedAllToast ? 'Semua Tersalin ✓' : 'Salin Semua Ringkasan WA'}
-                                </span>
-                              </motion.button>
-                            )}
-
-                            {isEvaluating && (
-                              <motion.button
-                                type="button"
-                                whileTap={{ scale: 0.97 }}
-                                onClick={handleCancelEvaluation}
-                                className="min-h-[38px] px-gutter-md py-1 rounded border border-error/40 bg-error-container text-on-error-container font-label text-label-md inline-flex items-center gap-1 hover:opacity-90"
-                              >
-                                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                  stop_circle
-                                </span>
-                                <span>Hentikan</span>
-                              </motion.button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Deretan Tab Video 1 .. Video 5 */}
-                        <div
-                          role="tablist"
-                          aria-label="Tab hasil per video"
-                          className="flex flex-wrap gap-1.5"
-                        >
+                      <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-variant/80">
+                        <div role="tablist" aria-label="Tab hasil per video" className="flex flex-wrap gap-1.5">
                           {videoQueue.map((item, idx) => {
                             const isActive = idx === activeVideoTabIndex;
-                            const isSpinning =
-                              item.status === 'uploading' ||
-                              item.status === 'analyzing' ||
-                              item.status === 'fallback';
                             return (
                               <button
                                 key={item.id}
@@ -3678,366 +3597,263 @@ export default function App() {
                                 role="tab"
                                 aria-selected={isActive}
                                 onClick={() => setActiveVideoTabIndex(idx)}
-                                className={`min-h-[38px] px-3 py-1.5 rounded font-label text-label-md inline-flex items-center gap-1.5 border transition-all ${
+                                className={`min-h-[32px] px-2.5 py-1 rounded-md font-label text-[11.5px] inline-flex items-center gap-1 border transition-all ${
                                   isActive
-                                    ? 'bg-primary text-on-primary border-primary shadow-xs'
+                                    ? 'bg-primary text-on-primary border-primary'
                                     : 'bg-surface-container-low text-on-surface border-outline-variant hover:bg-surface-container'
                                 }`}
                               >
+                                <span>Video {idx + 1}</span>
                                 {item.status === 'done' && (
-                                  <span
-                                    className={`material-symbols-outlined text-[16px] ${
-                                      isActive ? 'text-on-primary' : 'text-success'
-                                    }`}
-                                    aria-hidden="true"
-                                  >
+                                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                                     check_circle
                                   </span>
                                 )}
-                                {isSpinning && (
-                                  <span
-                                    className="material-symbols-outlined text-[16px] animate-spin"
-                                    aria-hidden="true"
-                                  >
-                                    progress_activity
-                                  </span>
-                                )}
                                 {item.status === 'error' && (
-                                  <span
-                                    className={`material-symbols-outlined text-[16px] ${
-                                      isActive ? 'text-on-primary' : 'text-error'
-                                    }`}
-                                    aria-hidden="true"
-                                  >
+                                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                                     error
                                   </span>
                                 )}
-                                {item.status === 'waiting' && (
-                                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                    schedule
-                                  </span>
-                                )}
-                                <span>Video {idx + 1}</span>
                               </button>
                             );
                           })}
                         </div>
+                        {doneQueueItems.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={handleCopyAllWhatsApp}
+                            className="min-h-[32px] px-3 rounded-md bg-success text-on-success font-label text-[11.5px] font-semibold inline-flex items-center gap-1 hover:opacity-95"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              {copiedAllToast ? 'check' : 'content_copy'}
+                            </span>
+                            <span>{copiedAllToast ? 'Semua Tersalin ✓' : 'Salin Semua WA'}</span>
+                          </button>
+                        )}
                       </div>
                     )}
 
-                    {/* Status Sedang Diproses / Error untuk Tab Video Aktif yang belum selesai */}
+                    {/* Processing / Error state for active queue item */}
                     {!standaloneResult && activeQueueItem && !activeQueueItem.result && (
-                      <div className="bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-xl flex flex-col items-center text-center gap-gutter-md">
+                      <div className="py-10 px-4 flex flex-col items-center text-center gap-3">
                         {activeQueueItem.status === 'error' ? (
                           <>
                             <div className="w-12 h-12 rounded-full bg-error-container text-error flex items-center justify-center">
-                              <span className="material-symbols-outlined text-[26px]" aria-hidden="true">
+                              <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
                                 error
                               </span>
                             </div>
-                            <h3 className="font-headline text-headline-sm text-error">
+                            <h3 className="font-headline text-[15px] font-bold text-error">
                               Video {activeVideoTabIndex + 1} ({activeQueueItem.name}) — {activeQueueItem.statusDetail}
                             </h3>
-                            <p className="text-body-md text-on-surface-variant max-w-md">
-                              {activeQueueItem.error}
-                            </p>
+                            <p className="text-[13px] text-on-surface-variant max-w-md">{activeQueueItem.error}</p>
                           </>
                         ) : (
                           <>
-                            <span
-                              className="material-symbols-outlined text-[36px] text-primary animate-spin"
-                              aria-hidden="true"
-                            >
+                            <span className="material-symbols-outlined text-[34px] text-primary animate-spin" aria-hidden="true">
                               progress_activity
                             </span>
-                            <h3 className="font-headline text-headline-sm text-on-surface">
+                            <h3 className="font-headline text-[15px] font-bold text-on-surface">
                               Video {activeVideoTabIndex + 1}: {activeQueueItem.name}
                             </h3>
-                            <p className="text-body-md text-on-surface-variant">
-                              <AnimatePresence mode="wait" initial={false}>
-                                <motion.span
-                                  key={activeQueueItem.statusDetail || 'waiting'}
-                                  initial={{ opacity: 0, y: 4 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  exit={{ opacity: 0, y: -4 }}
-                                  transition={{ duration: 0.18, ease: 'easeOut' }}
-                                  className="inline-block"
-                                >
-                                  {activeQueueItem.statusDetail || 'Menunggu giliran evaluasi...'}
-                                </motion.span>
-                              </AnimatePresence>
+                            <p className="text-[13px] text-on-surface-variant">
+                              {activeQueueItem.statusDetail || 'Menunggu giliran evaluasi...'}
                             </p>
-                            {(activeQueueItem.status === 'uploading' || activeQueueItem.status === 'analyzing') && (
-                              <div className="w-full max-w-sm flex flex-col gap-1">
-                                <div className="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
-                                  <div
-                                    className="h-full bg-primary rounded-full transition-all duration-200 ai-progress-shimmer"
-                                    style={{ width: `${Math.max(8, activeQueueItem.progress)}%` }}
-                                  />
-                                </div>
-                                <span className="font-mono text-mono-md text-primary tabular-nums">
-                                  {activeQueueItem.progress}%
-                                </span>
-                              </div>
-                            )}
                             {renderStageSteps(activeQueueItem.stage, activeQueueItem.auditMode)}
                           </>
                         )}
                       </div>
                     )}
 
-                    {/* Konten Hasil Evaluasi Terisolasi (Milik Video Tab Aktif atau Standalone) */}
+                    {/* Displayed Evaluation Record */}
                     {displayedRecord && (
                       <>
-                        {/* Header Ringkas Peserta & Reset Video Berikutnya */}
-                        <div className="bg-surface-container-lowest border border-outline-variant rounded-md p-3.5 sm:p-gutter-lg flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
-                              <p className="text-body-sm text-on-surface-variant">Hasil Evaluasi Peserta</p>
+                        {/* Top Header: Status + Title + Meta | Prominent Score Box XX / 100 */}
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-outline-variant">
+                          <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="px-2.5 py-0.5 rounded-full bg-success-container text-on-success-container font-label text-[11px] font-semibold">
+                                {displayedRecord.slaStatus || 'Evaluasi Selesai'}
+                              </span>
+                              <span className="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-[11px] font-semibold">
+                                {displayedRecord.roleBadge}
+                              </span>
                               {activeQueueItem?.usedModelBadge && !standaloneResult && (
-                                <span className="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-mono text-[11px]">
+                                <span className="px-2 py-0.5 rounded-full bg-surface-container-low border border-outline-variant text-on-surface-variant font-mono text-[10.5px]">
                                   {activeQueueItem.usedModelBadge}
                                 </span>
                               )}
                               {displayedAuditModeLabel && (
-                                <span className="px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container font-label text-[11px]">
+                                <span className="px-2 py-0.5 rounded-full bg-tertiary-container text-on-tertiary-container font-label text-[10.5px]">
                                   {displayedAuditModeLabel}
                                 </span>
                               )}
                             </div>
-                            <h2 className="font-headline text-headline-sm sm:text-headline-md text-on-surface break-words">
+                            <h2 className="font-headline text-[18px] sm:text-[20px] font-bold text-on-surface break-words">
                               {displayedRecord.participantName}
                             </h2>
+                            <p className="text-[12px] text-on-surface-variant break-words">
+                              Panduan: <strong className="text-on-surface">{displayedRecord.guideFile}</strong> •{' '}
+                              {displayedRecord.technicalStatus}
+                            </p>
                           </div>
-                          <div className="grid grid-cols-2 sm:flex items-center gap-gutter-sm w-full sm:w-auto">
-                            <button
-                              type="button"
-                              onClick={() => setMainTab('input')}
-                              className="min-h-[42px] px-2.5 sm:px-gutter-md py-gutter-sm rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-[12px] sm:text-label-md inline-flex items-center justify-center gap-1 hover:bg-surface-container"
-                            >
-                              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                                arrow_back
-                              </span>
-                              <span>Kembali</span>
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isEvaluating}
-                              onClick={handleResetNextVideo}
-                              className="min-h-[42px] px-2.5 sm:px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary font-label text-[12px] sm:text-label-lg inline-flex items-center justify-center gap-1 hover:opacity-95 active:scale-[0.98] transition-all disabled:opacity-50"
-                            >
-                              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                                refresh
-                              </span>
-                              <span>Antrean Baru</span>
-                            </button>
+
+                          {/* Prominent Score Box */}
+                          <div className="shrink-0 flex items-center sm:flex-col sm:items-end justify-between gap-1 px-4 py-2.5 rounded-xl bg-primary-container/50 border border-primary/25">
+                            <span className="font-label text-[11px] font-semibold uppercase tracking-wide text-on-primary-container">
+                              Skor Sesi
+                            </span>
+                            <div className="flex items-baseline gap-1 font-headline tabular-nums">
+                              <span className="text-[28px] leading-none font-bold text-primary">{sessionScore}</span>
+                              <span className="text-[14px] font-semibold text-on-surface-variant">/ 100</span>
+                            </div>
                           </div>
                         </div>
 
-                        {/* Kartu Highlight: Ringkasan Evaluasi Siap Kirim (WhatsApp) */}
-                        <article className="bg-success-container/50 border-2 border-success rounded-md p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-md">
-                          <header className="flex items-center justify-between gap-gutter-sm">
-                            <div>
-                              <h3 className="font-headline text-headline-sm text-on-success-container">
-                                Ringkasan Evaluasi Siap Kirim (WhatsApp)
-                              </h3>
-                              <p className="text-body-sm text-on-surface-variant">
-                                Siap salin dan kirim ke grup unit kerja
-                              </p>
-                            </div>
-                            <span className="material-symbols-outlined text-[24px] text-success shrink-0" aria-hidden="true">
-                              chat
-                            </span>
-                          </header>
+                        {renderAiAccuracyMeter()}
 
-                          <pre className="bg-surface-container-lowest border border-outline-variant rounded p-gutter-md font-mono text-mono-md text-on-surface whitespace-pre-wrap break-words">
-                            {(displayedRecord.whatsappLines || []).join('\n')}
-                          </pre>
-
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.97 }}
-                            onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
-                            className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-success text-on-success font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change"
-                          >
-                            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                              {copiedToast ? 'check' : 'content_copy'}
-                            </span>
-                            <span>{copiedToast ? 'Tersalin ✓' : 'Copy Ringkasan WhatsApp'}</span>
-                          </motion.button>
-                        </article>
-
-                        {/* Sub-Tab Pemisah: Ringkasan & SLA | Transkrip & Gestur | Laporan Lengkap AI */}
-                        <div className="bg-surface-container-lowest border border-outline-variant rounded-md overflow-hidden">
-                          {renderAiAccuracyMeter()}
-                          <div
-                            role="tablist"
-                            aria-label="Detail laporan evaluasi"
-                            className="grid grid-cols-3 sm:flex border-b border-outline-variant bg-surface-container-low px-1.5 sm:px-gutter-sm pt-1.5 sm:pt-gutter-sm gap-1 sm:gap-gutter-xs"
-                          >
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={resultTab === 'summary'}
-                              onClick={() => setResultTab('summary')}
-                              className={
-                                resultTab === 'summary'
-                                  ? 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-[11px] sm:text-label-md text-primary text-center truncate'
-                                  : 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t font-label text-[11px] sm:text-label-md text-on-surface-variant hover:text-on-surface text-center truncate'
-                              }
-                            >
-                              <span className="sm:hidden">1. SLA &amp; Temuan</span>
-                              <span className="hidden sm:inline">1. Skenario, SLA &amp; Temuan</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={resultTab === 'transcript'}
-                              onClick={() => setResultTab('transcript')}
-                              className={
-                                resultTab === 'transcript'
-                                  ? 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-[11px] sm:text-label-md text-primary text-center truncate'
-                                  : 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t font-label text-[11px] sm:text-label-md text-on-surface-variant hover:text-on-surface text-center truncate'
-                              }
-                            >
-                              <span className="sm:hidden">2. Transkrip</span>
-                              <span className="hidden sm:inline">2. Transkrip &amp; Gestur</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              role="tab"
-                              aria-selected={resultTab === 'full'}
-                              onClick={() => setResultTab('full')}
-                              className={
-                                resultTab === 'full'
-                                  ? 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t bg-surface-container-lowest border border-b-0 border-outline-variant font-label text-[11px] sm:text-label-md text-primary text-center truncate'
-                                  : 'px-1.5 sm:px-gutter-md py-2 sm:py-gutter-sm rounded-t font-label text-[11px] sm:text-label-md text-on-surface-variant hover:text-on-surface text-center truncate'
-                              }
-                            >
-                              <span className="sm:hidden">3. Laporan AI</span>
-                              <span className="hidden sm:inline">3. Laporan Lengkap AI</span>
-                            </button>
+                        {/* Sub-tabs (Skor & Rubrik | Transkrip AI | Catatan Coaching) + Salin Hasil */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant pb-2.5">
+                          <div role="tablist" aria-label="Detail hasil penilaian" className="flex flex-wrap gap-1.5">
+                            {[
+                              { id: 'summary' as const, label: 'Skor & Rubrik' },
+                              { id: 'transcript' as const, label: 'Transkrip AI' },
+                              { id: 'full' as const, label: 'Catatan Coaching' },
+                            ].map((st) => {
+                              const active = resultTab === st.id;
+                              return (
+                                <button
+                                  key={st.id}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={active}
+                                  onClick={() => setResultTab(st.id)}
+                                  className={`min-h-[36px] px-3 py-1.5 rounded-lg font-label text-[12.5px] transition-colors ${
+                                    active
+                                      ? 'bg-primary text-on-primary font-semibold'
+                                      : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                                  }`}
+                                >
+                                  {st.label}
+                                </button>
+                              );
+                            })}
                           </div>
 
-                          {/* Sub-tab 1: Identifikasi Skenario, Status SLA & Catatan Ketidaksesuaian */}
-                          {resultTab === 'summary' && (
-                            <div className="p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-lg">
-                              <div className="flex flex-col gap-gutter-md">
-                                <header className="flex flex-wrap items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-sm">
-                                  <h3 className="font-headline text-headline-sm text-primary">
-                                    Identifikasi Skenario &amp; Status SLA
-                                  </h3>
-                                  <span className="px-gutter-md py-gutter-xs rounded-full bg-primary-container text-on-primary-container font-label text-label-md">
-                                    {displayedRecord.roleBadge}
+                          <button
+                            type="button"
+                            onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
+                            className="min-h-[36px] px-3 py-1.5 rounded-lg bg-success text-on-success font-label text-[12px] font-semibold inline-flex items-center gap-1.5 hover:opacity-95"
+                          >
+                            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                              {copiedToast ? 'check' : 'content_copy'}
+                            </span>
+                            <span>{copiedToast ? 'Tersalin ✓' : 'Salin Hasil'}</span>
+                          </button>
+                        </div>
+
+                        {/* SUB-TAB 1: SKOR & RUBRIK */}
+                        {resultTab === 'summary' && (
+                          <div className="flex flex-col gap-4">
+                            {/* Category Cards with score/max + colored progress bar */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="rounded-xl border border-outline-variant bg-surface-container-low/60 p-3.5 flex flex-col gap-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-label text-[12.5px] font-semibold text-on-surface">
+                                    Kepatuhan Skrip &amp; Alur
                                   </span>
-                                </header>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
-                                  <div className="bg-surface-container-low rounded p-gutter-md">
-                                    <p className="text-body-sm text-on-surface-variant">File Panduan Acuan</p>
-                                    <p className="font-label text-label-lg text-on-surface mt-gutter-xs">
-                                      {displayedRecord.guideFile}
-                                    </p>
-                                  </div>
-                                  <div className="bg-success-container/60 rounded p-gutter-md">
-                                    <p className="text-body-sm text-on-success-container">
-                                      Status SLA &amp; Kepatuhan Teknis
-                                    </p>
-                                    <p className="font-label text-label-lg text-on-success-container mt-gutter-xs">
-                                      {displayedRecord.slaStatus}
-                                    </p>
-                                    <p className="text-body-sm text-on-success-container">
-                                      {displayedRecord.technicalStatus}
-                                    </p>
-                                  </div>
+                                  <span className="font-mono text-[12px] font-bold text-primary tabular-nums">
+                                    {checklistTotalCount > 0 ? `${checklistMetCount}/${checklistTotalCount}` : `${sessionScore}/100`}
+                                  </span>
+                                </div>
+                                <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${
+                                      sessionScore >= 80 ? 'bg-success' : sessionScore >= 60 ? 'bg-tertiary' : 'bg-error'
+                                    }`}
+                                    style={{ width: `${sessionScore}%` }}
+                                  />
                                 </div>
                               </div>
 
-                              {unverifiableNonVideoItems.length > 0 && (
-                                <div className="flex flex-col gap-gutter-md">
-                                  <header className="border-b border-outline-variant pb-gutter-sm">
-                                    <h3 className="font-headline text-headline-sm text-primary">
-                                      Tidak Dapat Diverifikasi dari Video
-                                    </h3>
-                                    <p className="text-body-sm text-on-surface-variant mt-gutter-xs">
-                                      Poin berikut tidak bisa dibuktikan dari video — periksa langsung di lokasi.
-                                    </p>
-                                  </header>
-                                  <ul className="flex flex-col gap-gutter-sm">
-                                    {unverifiableNonVideoItems.map((item, idx) => (
-                                      <motion.li
-                                        key={`${item.point}-${idx}`}
-                                        initial={{ opacity: 0, y: 6 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        transition={{
-                                          duration: 0.18,
-                                          ease: 'easeOut',
-                                          delay: Math.min(idx * 0.03, 0.3),
-                                        }}
-                                        className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm"
-                                      >
-                                        <span className="text-body-md text-on-surface min-w-0">{item.point}</span>
-                                        <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant border border-outline-variant font-label text-[11px] shrink-0">
-                                          Cek Fisik
-                                        </span>
-                                      </motion.li>
-                                    ))}
-                                  </ul>
+                              <div className="rounded-xl border border-outline-variant bg-surface-container-low/60 p-3.5 flex flex-col gap-2">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-label text-[12.5px] font-semibold text-on-surface">
+                                    Temuan Ketidaksesuaian
+                                  </span>
+                                  <span className="font-mono text-[12px] font-bold text-on-surface tabular-nums">
+                                    {findingsCount} temuan
+                                  </span>
                                 </div>
-                              )}
+                                <div className="w-full h-2 rounded-full bg-surface-container overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full transition-all duration-300 ${
+                                      findingsCount === 0 ? 'bg-success' : findingsCount <= 2 ? 'bg-tertiary' : 'bg-error'
+                                    }`}
+                                    style={{ width: `${Math.max(15, 100 - findingsCount * 18)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
 
-                              {displayedRecord.scriptChecklist && displayedRecord.scriptChecklist.length > 0 && (
-                                <div className="flex flex-col gap-gutter-md">
-                                  <header className="border-b border-outline-variant pb-gutter-sm">
-                                    <h3 className="font-headline text-headline-sm text-primary">
-                                      Checklist Skrip
+                            {/* Expandable Per-Point Checklist + Auditor Correction */}
+                            {displayedRecord.scriptChecklist && displayedRecord.scriptChecklist.length > 0 && (
+                              <div className="rounded-xl border border-outline-variant overflow-hidden">
+                                <button
+                                  type="button"
+                                  aria-expanded={checklistCategoryOpen}
+                                  onClick={() => setChecklistCategoryOpen((prev) => !prev)}
+                                  className="w-full px-4 py-3 bg-surface-container-low hover:bg-surface-container flex items-center justify-between gap-2 text-left"
+                                >
+                                  <div>
+                                    <h3 className="font-headline text-[14px] font-bold text-on-surface">
+                                      Rincian Poin Checklist Skrip ({displayedRecord.scriptChecklist.length})
                                     </h3>
-                                    <p className="text-body-sm text-on-surface-variant mt-gutter-xs">
-                                      Tidak setuju dengan penilaian AI? Klik Koreksi untuk menilai ulang poin ini.
+                                    <p className="text-[11.5px] text-on-surface-variant">
+                                      Klik Koreksi pada poin mana saja untuk menandai Sesuai / Tidak Sesuai.
                                     </p>
-                                  </header>
-                                  <ul className="flex flex-col gap-gutter-sm">
+                                  </div>
+                                  <span className="material-symbols-outlined text-[20px] text-on-surface-variant shrink-0" aria-hidden="true">
+                                    {checklistCategoryOpen ? 'expand_less' : 'expand_more'}
+                                  </span>
+                                </button>
+
+                                {checklistCategoryOpen && (
+                                  <ul className="p-3 flex flex-col gap-2 bg-surface-container-lowest border-t border-outline-variant">
                                     {displayedRecord.scriptChecklist.map((item, idx) => {
                                       const corrKey = `${displayedRecord.id}:${idx}`;
                                       const isOpen = correctionOpenKey === corrKey;
                                       const baseId = `correction-${displayedRecord.id.replace(/[^A-Za-z0-9_-]/g, '-')}-${idx}`;
                                       return (
-                                        <motion.li
+                                        <li
                                           key={`${item.point}-${idx}`}
-                                          initial={{ opacity: 0, y: 6 }}
-                                          animate={{ opacity: 1, y: 0 }}
-                                          transition={{
-                                            duration: 0.18,
-                                            ease: 'easeOut',
-                                            delay: Math.min(idx * 0.03, 0.3),
-                                          }}
-                                          className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
+                                          className="bg-surface-container-low border border-outline-variant rounded-lg p-3 flex flex-col gap-2"
                                         >
-                                          <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-                                            <span className="text-body-md text-on-surface min-w-0">{item.point}</span>
+                                          <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="text-[13px] font-medium text-on-surface min-w-0 flex-1">
+                                              {item.point}
+                                            </span>
                                             <span className="inline-flex flex-wrap items-center gap-1.5 shrink-0">
                                               {correctionSavedKeys.includes(corrKey) && (
-                                                <span className="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-[11px]">
+                                                <span className="px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-[10.5px]">
                                                   Koreksi auditor
                                                 </span>
                                               )}
                                               <span
-                                                className={`px-2 py-0.5 rounded-full font-label text-[11px] ${
+                                                className={`px-2 py-0.5 rounded-full font-label text-[11px] font-semibold ${
                                                   item.met
                                                     ? 'bg-success-container text-on-success-container'
                                                     : 'bg-error-container text-on-error-container'
                                                 }`}
                                               >
-                                                {item.met ? 'Sesuai' : 'Gagal'}
+                                                {item.met ? 'Sesuai' : 'Tidak Sesuai'}
                                               </span>
                                               <button
                                                 type="button"
                                                 onClick={() => toggleCorrection(corrKey, !!item.met)}
                                                 aria-expanded={isOpen}
                                                 aria-controls={`${baseId}-form`}
-                                                aria-label={`Koreksi poin ${item.point || ''}`}
-                                                className="min-h-[32px] px-2 py-1 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-[11px] inline-flex items-center gap-1 hover:bg-surface-container"
+                                                className="min-h-[30px] px-2 py-1 rounded-md border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-[11px] inline-flex items-center gap-1 hover:bg-surface-container"
                                               >
                                                 <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                                                   fact_check
@@ -4047,350 +3863,211 @@ export default function App() {
                                             </span>
                                           </div>
                                           {(item.evidence || item.timestamp) && (
-                                            <p className="text-body-sm text-on-surface-variant break-words">
+                                            <p className="text-[12px] text-on-surface-variant break-words">
                                               {item.timestamp ? `[${item.timestamp}] ` : ''}
                                               {item.evidence}
                                             </p>
                                           )}
                                           {isOpen && (
-                                            <motion.form
+                                            <form
                                               id={`${baseId}-form`}
                                               onSubmit={(e) => void handleSaveCorrection(e, idx)}
-                                              aria-label={`Form koreksi auditor: ${item.point || ''}`}
-                                              initial={{ opacity: 0, y: 6 }}
-                                              animate={{ opacity: 1, y: 0 }}
-                                              transition={{ duration: 0.18, ease: 'easeOut' }}
-                                              className="flex flex-col gap-gutter-sm border-t border-outline-variant pt-gutter-sm"
+                                              className="flex flex-col gap-2 border-t border-outline-variant pt-2.5 mt-1"
                                             >
-                                              <fieldset>
-                                                <legend className="font-label text-label-md text-on-surface">
-                                                  Verdict auditor
-                                                </legend>
-                                                <div className="flex flex-wrap gap-gutter-md mt-1">
-                                                  <label
-                                                    htmlFor={`${baseId}-sesuai`}
-                                                    className="inline-flex items-center gap-1.5 text-body-md text-on-surface cursor-pointer"
-                                                  >
-                                                    <input
-                                                      id={`${baseId}-sesuai`}
-                                                      name={`${baseId}-verdict`}
-                                                      type="radio"
-                                                      checked={correctionVerdict}
-                                                      onChange={() => setCorrectionVerdict(true)}
-                                                    />
-                                                    <span>Seharusnya Sesuai</span>
-                                                  </label>
-                                                  <label
-                                                    htmlFor={`${baseId}-gagal`}
-                                                    className="inline-flex items-center gap-1.5 text-body-md text-on-surface cursor-pointer"
-                                                  >
-                                                    <input
-                                                      id={`${baseId}-gagal`}
-                                                      name={`${baseId}-verdict`}
-                                                      type="radio"
-                                                      checked={!correctionVerdict}
-                                                      onChange={() => setCorrectionVerdict(false)}
-                                                    />
-                                                    <span>Seharusnya Gagal</span>
-                                                  </label>
-                                                </div>
-                                              </fieldset>
-                                              <div className="flex flex-col gap-1">
-                                                <label htmlFor={`${baseId}-reason`} className="font-label text-label-md text-on-surface">
-                                                  Alasan singkat (opsional)
+                                              <div className="flex flex-wrap gap-4">
+                                                <label htmlFor={`${baseId}-sesuai`} className="inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer">
+                                                  <input
+                                                    id={`${baseId}-sesuai`}
+                                                    name={`${baseId}-verdict`}
+                                                    type="radio"
+                                                    checked={correctionVerdict}
+                                                    onChange={() => setCorrectionVerdict(true)}
+                                                  />
+                                                  <span>Sesuai</span>
                                                 </label>
-                                                <input
-                                                  id={`${baseId}-reason`}
-                                                  name="reason"
-                                                  type="text"
-                                                  value={correctionReason}
-                                                  onChange={(e) => setCorrectionReason(e.target.value)}
-                                                  maxLength={200}
-                                                  placeholder="Mis. terdengar jelas di audio pada timestamp ini…"
-                                                  className="w-full min-h-[40px] px-3 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary"
-                                                />
-                                              </div>
-                                              <div className="flex flex-col gap-1">
-                                                <label htmlFor={`${baseId}-terms`} className="font-label text-label-md text-on-surface">
-                                                  Istilah salah dengar (opsional)
+                                                <label htmlFor={`${baseId}-gagal`} className="inline-flex items-center gap-1.5 text-[12.5px] cursor-pointer">
+                                                  <input
+                                                    id={`${baseId}-gagal`}
+                                                    name={`${baseId}-verdict`}
+                                                    type="radio"
+                                                    checked={!correctionVerdict}
+                                                    onChange={() => setCorrectionVerdict(false)}
+                                                  />
+                                                  <span>Tidak Sesuai</span>
                                                 </label>
-                                                <input
-                                                  id={`${baseId}-terms`}
-                                                  name="glossaryTerms"
-                                                  type="text"
-                                                  value={correctionTerms}
-                                                  onChange={(e) => setCorrectionTerms(e.target.value)}
-                                                  placeholder="IKD, Qlola"
-                                                  aria-describedby={`${baseId}-terms-help`}
-                                                  className="w-full min-h-[40px] px-3 py-2 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface focus:outline-none focus:border-primary"
-                                                />
-                                                <p id={`${baseId}-terms-help`} className="text-body-sm text-on-surface-variant">
-                                                  Pisahkan dengan koma — langsung ditambah ke daftar kata khusus.
-                                                </p>
                                               </div>
-                                              <div className="flex flex-wrap gap-gutter-sm">
+                                              <input
+                                                type="text"
+                                                value={correctionReason}
+                                                onChange={(e) => setCorrectionReason(e.target.value)}
+                                                maxLength={200}
+                                                placeholder="Alasan singkat (opsional)..."
+                                                className="w-full min-h-[36px] px-2.5 rounded border border-outline bg-surface-container-lowest text-[12px]"
+                                              />
+                                              <input
+                                                type="text"
+                                                value={correctionTerms}
+                                                onChange={(e) => setCorrectionTerms(e.target.value)}
+                                                placeholder="Istilah glosarium baru (opsional, pisahkan koma)..."
+                                                className="w-full min-h-[36px] px-2.5 rounded border border-outline bg-surface-container-lowest text-[12px]"
+                                              />
+                                              <div className="flex gap-2">
                                                 <button
                                                   type="submit"
-                                                  className="min-h-[36px] px-3 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center gap-1 hover:opacity-95 active:scale-[0.98]"
+                                                  className="min-h-[32px] px-3 rounded bg-primary text-on-primary font-label text-[11.5px] font-semibold"
                                                 >
-                                                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                                    save
-                                                  </span>
-                                                  <span>Simpan Koreksi</span>
+                                                  Simpan Koreksi
                                                 </button>
                                                 <button
                                                   type="button"
                                                   onClick={() => setCorrectionOpenKey(null)}
-                                                  className="min-h-[36px] px-3 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-md hover:bg-surface-container"
+                                                  className="min-h-[32px] px-3 rounded border border-outline-variant bg-surface-container-lowest text-[11.5px]"
                                                 >
                                                   Batal
                                                 </button>
                                               </div>
-                                            </motion.form>
+                                            </form>
                                           )}
-                                        </motion.li>
+                                        </li>
                                       );
                                     })}
                                   </ul>
-                                </div>
-                              )}
-
-                              <div className="flex flex-col gap-gutter-md">
-                                <header className="border-b border-outline-variant pb-gutter-sm">
-                                  <h3 className="font-headline text-headline-sm text-primary">
-                                    Catatan Evaluasi Ketidaksesuaian
-                                  </h3>
-                                </header>
-                                {displayedRecord.findings && displayedRecord.findings.length > 0 ? (
-                                  <div className="flex flex-col gap-gutter-md">
-                                    {displayedRecord.findings.map((f, idx) => (
-                                      <motion.div
-                                        key={idx}
-                                        initial={{ opacity: 0, y: 6 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        transition={{
-                                          duration: 0.18,
-                                          ease: 'easeOut',
-                                          delay: Math.min(idx * 0.03, 0.3),
-                                        }}
-                                        className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
-                                      >
-                                        <div className="flex flex-wrap items-center gap-gutter-sm">
-                                          <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
-                                            Timestamp {f.time}
-                                          </span>
-                                          {renderConfidenceBadge(f.confidence)}
-                                          {!isVisualInspection && (
-                                          <button
-                                            type="button"
-                                            disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
-                                            onClick={() => handleFindingAudioRecheck(f.time)}
-                                            aria-label={`Cek audio temuan ${f.time}`}
-                                            className={`shrink-0 min-h-[32px] px-2 py-1 rounded border font-label text-[11px] inline-flex items-center gap-1 disabled:opacity-50 ${
-                                              f.confidence === 'verified'
-                                                ? 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container'
-                                                : 'bg-tertiary text-on-tertiary border-tertiary font-semibold hover:opacity-95'
-                                            }`}
-                                          >
-                                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                                              mic
-                                            </span>
-                                            <span>
-                                              {recheckBusyKey &&
-                                              Number(recheckBusyKey.replace('row-', '')) ===
-                                                (displayedRecord?.transcript || []).findIndex(
-                                                  (r) => r.time === f.time
-                                                )
-                                                ? 'Mengecek…'
-                                                : 'Cek Audio'}
-                                            </span>
-                                          </button>
-                                          )}
-                                        </div>
-                                        <div>
-                                          <p className="font-label text-label-md text-error">Salah karena apa?</p>
-                                          <p className="text-body-md text-on-surface mt-gutter-xs">{f.wrong}</p>
-                                        </div>
-                                        <div>
-                                          <p className="font-label text-label-md text-success">Seharusnya apa?</p>
-                                          <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
-                                        </div>
-                                      </motion.div>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <div className="bg-success-container/40 border border-success/30 rounded p-gutter-md text-body-md text-on-success-container">
-                                    Tidak ada ketidaksesuaian script yang ditemukan — sudah sesuai kriteria utama.
-                                  </div>
                                 )}
                               </div>
-                            </div>
-                          )}
+                            )}
 
-                          {/* Sub-tab 2: Transkrip Lengkap & Gestur */}
-                          {resultTab === 'transcript' && (
-                            <div className="p-gutter-lg flex flex-col gap-gutter-md">
-                              <header className="border-b border-outline-variant pb-gutter-sm">
-                                <h3 className="font-headline text-headline-sm text-primary">
-                                  Transkrip Lengkap &amp; Gestur
-                                </h3>
-                              </header>
-                              {renderAudioRecheckControls()}
-                              {displayedRecord.transcript && displayedRecord.transcript.length > 0 ? (
-                                renderTranscriptRows('max-h-[60vh]')
-                              ) : (
-                                <p className="text-body-md text-on-surface-variant">
-                                  Transkrip terstruktur tidak tersedia. Silakan lihat di tab &ldquo;3. Laporan Lengkap AI&rdquo;.
-                                </p>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Sub-tab 3: Laporan Lengkap Evaluator AI */}
-                          {resultTab === 'full' && (
-                            <div className="p-3.5 sm:p-gutter-lg flex flex-col gap-gutter-lg">
-                              <header className="border-b border-outline-variant pb-gutter-sm">
-                                <h3 className="font-headline text-headline-sm text-primary">
-                                  Laporan Lengkap Evaluator AI
-                                </h3>
-                              </header>
-
-                              {renderAudioRecheckControls()}
-
-                              {/* Bagian 1: Rincian Perkataan / Transkrip Lengkap */}
-                              <section className="flex flex-col gap-gutter-sm">
-                                <h4 className="font-headline text-title-md text-on-surface border-b border-outline-variant pb-gutter-xs">
-                                  1. Rincian Perkataan / Transkrip Lengkap
-                                </h4>
-                                {displayedRecord.transcript && displayedRecord.transcript.length > 0 ? (
-                                  <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-md">
-                                    {renderTranscriptRows('max-h-[45vh]')}
-                                  </div>
-                                ) : (
-                                  <p className="text-body-md text-on-surface-variant">
-                                    Transkrip dialog terstruktur tidak tersedia.
-                                  </p>
-                                )}
-                              </section>
-
-                              {/* Bagian 2: Catatan Kesalahan & Timestamp */}
-                              <section className="flex flex-col gap-gutter-sm">
-                                <h4 className="font-headline text-title-md text-on-surface border-b border-outline-variant pb-gutter-xs">
-                                  2. Catatan Kesalahan &amp; Timestamp
-                                </h4>
-                                {displayedRecord.findings && displayedRecord.findings.length > 0 ? (
-                                  <div className="flex flex-col gap-gutter-md">
-                                    {displayedRecord.findings.map((f, idx) => (
-                                      <motion.div
-                                        key={idx}
-                                        initial={{ opacity: 0, y: 6 }}
-                                        animate={{ opacity: 1, y: 0 }}
-                                        transition={{
-                                          duration: 0.18,
-                                          ease: 'easeOut',
-                                          delay: Math.min(idx * 0.03, 0.3),
-                                        }}
-                                        className="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-sm"
-                                      >
-                                        <div className="flex flex-wrap items-center gap-gutter-sm">
-                                          <span className="font-mono text-mono-md bg-tertiary-container text-on-tertiary-container px-gutter-sm py-gutter-xs rounded-sm tabular-nums">
-                                            Timestamp {f.time}
-                                          </span>
-                                          {renderConfidenceBadge(f.confidence)}
-                                          {!isVisualInspection && (
+                            {/* Catatan Ketidaksesuaian */}
+                            <div className="flex flex-col gap-2.5">
+                              <h3 className="font-headline text-[14px] font-bold text-primary border-b border-outline-variant pb-1.5">
+                                Catatan Evaluasi Ketidaksesuaian
+                              </h3>
+                              {displayedRecord.findings && displayedRecord.findings.length > 0 ? (
+                                <div className="flex flex-col gap-2.5">
+                                  {displayedRecord.findings.map((f, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="bg-surface-container-low border border-outline-variant rounded-lg p-3 flex flex-col gap-2"
+                                    >
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="font-mono text-[11.5px] bg-tertiary-container text-on-tertiary-container px-2 py-0.5 rounded tabular-nums">
+                                          Timestamp {f.time}
+                                        </span>
+                                        {renderConfidenceBadge(f.confidence)}
+                                        {!isVisualInspection && (
                                           <button
                                             type="button"
                                             disabled={!recheckSourceFile || Boolean(recheckBusyKey) || isEvaluating}
                                             onClick={() => handleFindingAudioRecheck(f.time)}
-                                            aria-label={`Cek audio temuan ${f.time}`}
-                                            className={`shrink-0 min-h-[32px] px-2 py-1 rounded border font-label text-[11px] inline-flex items-center gap-1 disabled:opacity-50 ${
-                                              f.confidence === 'verified'
-                                                ? 'border-outline-variant bg-surface-container-lowest text-on-surface hover:bg-surface-container'
-                                                : 'bg-tertiary text-on-tertiary border-tertiary font-semibold hover:opacity-95'
-                                            }`}
+                                            className="min-h-[28px] px-2 py-0.5 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
                                           >
                                             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                                               mic
                                             </span>
-                                            <span>
-                                              {recheckBusyKey &&
-                                              Number(recheckBusyKey.replace('row-', '')) ===
-                                                (displayedRecord?.transcript || []).findIndex(
-                                                  (r) => r.time === f.time
-                                                )
-                                                ? 'Mengecek…'
-                                                : 'Cek Audio'}
-                                            </span>
+                                            <span>Cek Audio</span>
                                           </button>
-                                          )}
-                                        </div>
-                                        <div>
-                                          <p className="font-label text-label-md text-error">Salah karena apa?</p>
-                                          <p className="text-body-md text-on-surface mt-gutter-xs">{f.wrong}</p>
-                                        </div>
-                                        <div>
-                                          <p className="font-label text-label-md text-success">Seharusnya apa?</p>
-                                          <p className="text-body-md text-on-surface mt-gutter-xs">{f.shouldBe}</p>
-                                        </div>
-                                      </motion.div>
-                                    ))}
-                                  </div>
-                                ) : (
-                                  <div className="bg-success-container/40 border border-success/30 rounded p-gutter-md text-body-md text-on-success-container">
-                                    Tidak ada ketidaksesuaian script yang ditemukan — sudah sesuai kriteria utama.
-                                  </div>
-                                )}
-                              </section>
-
-                              {/* Bagian 3: Format Ringkasan Siap Kirim WhatsApp */}
-                              <section className="flex flex-col gap-gutter-sm">
-                                <div className="flex items-center justify-between gap-gutter-sm border-b border-outline-variant pb-gutter-xs">
-                                  <h4 className="font-headline text-title-md text-on-surface">
-                                    3. Format Ringkasan Siap Kirim WhatsApp
-                                  </h4>
-                                  <motion.button
-                                    type="button"
-                                    whileTap={{ scale: 0.97 }}
-                                    onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
-                                    className="px-gutter-md py-gutter-xs rounded bg-success text-on-success font-label text-label-md flex items-center gap-gutter-xs hover:opacity-95 active:scale-[0.99] transition-all duration-state-change shrink-0"
-                                  >
-                                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                      {copiedToast ? 'check' : 'content_copy'}
-                                    </span>
-                                    <span>{copiedToast ? 'Tersalin ✓' : 'Salin WhatsApp'}</span>
-                                  </motion.button>
+                                        )}
+                                      </div>
+                                      <p className="text-[12.5px] text-on-surface">
+                                        <strong className="text-error">Temuan:</strong> {f.wrong}
+                                      </p>
+                                      <p className="text-[12.5px] text-on-surface">
+                                        <strong className="text-success">Saran Perbaikan:</strong> {f.shouldBe}
+                                      </p>
+                                    </div>
+                                  ))}
                                 </div>
-                                <pre className="bg-surface-container-low border border-outline-variant rounded p-gutter-md font-mono text-mono-md text-on-surface whitespace-pre-wrap break-words">
-                                  {cleanWhatsAppText(displayedRecord.whatsappLines || []) ||
-                                    'Tidak ada revisi, sudah sesuai semua kriteria.'}
-                                </pre>
-                              </section>
-
-                              {displayedRecord.rawMarkdown && (
-                                <details className="accordion-details border border-outline-variant rounded p-gutter-md bg-surface-container-low">
-                                  <summary className="cursor-pointer font-label text-label-md text-on-surface-variant">
-                                    Lihat Laporan Lengkap Apa Adanya
-                                  </summary>
-                                  <pre className="mt-gutter-sm text-body-sm text-on-surface whitespace-pre-wrap break-words font-mono max-h-[45vh] overflow-y-auto pr-1">
-                                    {displayedRecord.rawMarkdown}
-                                  </pre>
-                                </details>
+                              ) : (
+                                <div className="bg-success-container/40 border border-success/30 rounded-lg p-3 text-[12.5px] text-on-success-container">
+                                  Tidak ada ketidaksesuaian script yang ditemukan — sudah sesuai kriteria utama.
+                                </div>
                               )}
                             </div>
-                          )}
-                        </div>
 
-                        <p className="text-xs text-slate-400 text-center">
-                          Sistem ini adalah AI dan dapat membuat kesalahan. Harap periksa kembali hasil evaluasi sebelum dikirim.
-                        </p>
+                            {unverifiableNonVideoItems.length > 0 && (
+                              <div className="flex flex-col gap-2">
+                                <h3 className="font-headline text-[13.5px] font-bold text-on-surface">
+                                  Perlu Cek Fisik di Lokasi ({unverifiableNonVideoItems.length})
+                                </h3>
+                                <ul className="flex flex-col gap-1.5">
+                                  {unverifiableNonVideoItems.map((item, idx) => (
+                                    <li
+                                      key={`${item.point}-${idx}`}
+                                      className="bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                                    >
+                                      <span>{item.point}</span>
+                                      <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[10.5px] shrink-0">
+                                        Cek Fisik
+                                      </span>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* SUB-TAB 2: TRANSKRIP AI */}
+                        {resultTab === 'transcript' && (
+                          <div className="flex flex-col gap-3">
+                            {renderAudioRecheckControls()}
+                            {displayedRecord.transcript && displayedRecord.transcript.length > 0 ? (
+                              renderTranscriptRows('max-h-[60vh]')
+                            ) : (
+                              <p className="text-[13px] text-on-surface-variant">
+                                Transkrip terstruktur tidak tersedia. Silakan lihat di tab <strong>Catatan Coaching</strong>.
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {/* SUB-TAB 3: CATATAN COACHING & WHATSAPP */}
+                        {resultTab === 'full' && (
+                          <div className="flex flex-col gap-4">
+                            <article className="bg-success-container/40 border border-success/40 rounded-xl p-4 flex flex-col gap-3">
+                              <div className="flex items-center justify-between gap-2">
+                                <div>
+                                  <h3 className="font-headline text-[14px] font-bold text-on-success-container">
+                                    Ringkasan Coaching Siap Kirim (WhatsApp)
+                                  </h3>
+                                  <p className="text-[11.5px] text-on-surface-variant">
+                                    Salin langsung ke grup unit kerja atau peserta
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
+                                  className="min-h-[36px] px-3 rounded-lg bg-success text-on-success font-label text-[12px] font-semibold inline-flex items-center gap-1.5 hover:opacity-95"
+                                >
+                                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                    {copiedToast ? 'check' : 'content_copy'}
+                                  </span>
+                                  <span>{copiedToast ? 'Tersalin ✓' : 'Salin WA'}</span>
+                                </button>
+                              </div>
+                              <pre className="bg-surface-container-lowest border border-outline-variant rounded-lg p-3 font-mono text-[12.5px] text-on-surface whitespace-pre-wrap break-words">
+                                {cleanWhatsAppText(displayedRecord.whatsappLines || []) ||
+                                  'Tidak ada revisi, sudah sesuai semua kriteria.'}
+                              </pre>
+                            </article>
+
+                            {displayedRecord.rawMarkdown && (
+                              <details className="accordion-details border border-outline-variant rounded-lg p-3 bg-surface-container-low">
+                                <summary className="cursor-pointer font-label text-[12.5px] font-semibold text-on-surface-variant">
+                                  Lihat Laporan Lengkap Apa Adanya
+                                </summary>
+                                <pre className="mt-2 text-[12px] text-on-surface whitespace-pre-wrap break-words font-mono max-h-[45vh] overflow-y-auto pr-1">
+                                  {displayedRecord.rawMarkdown}
+                                </pre>
+                              </details>
+                            )}
+                          </div>
+                        )}
                       </>
                     )}
-                  </section>
+                  </>
                 )}
-              </motion.div>
-            )}
-            </AnimatePresence>
-            </>
+              </section>
+            </div>
             )}
         </motion.div>
 
@@ -5358,82 +5035,6 @@ export default function App() {
           </div>
         </motion.div>
       </main>
-
-      {/* Bottom Navigation Bar (Fixed Bottom Mobile-First) */}
-      <nav
-        aria-label="Navigasi bawah aplikasi"
-        className="fixed bottom-0 left-0 right-0 z-40 bg-surface-container-lowest/95 backdrop-blur border-t border-outline-variant shadow-[0_-4px_16px_rgba(15,23,42,0.06)]"
-      >
-        <div className="max-w-md mx-auto grid grid-cols-2 px-4 py-1.5">
-          <button
-            type="button"
-            onClick={() => setActiveBottomTab('evaluasi')}
-            aria-current={activeBottomTab === 'evaluasi' ? 'page' : undefined}
-            className="flex flex-col items-center justify-center gap-0.5 py-1 group"
-          >
-            <span
-              className={`relative inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
-                activeBottomTab === 'evaluasi'
-                  ? 'text-on-primary shadow-xs'
-                  : 'text-on-surface-variant group-hover:bg-surface-container'
-              }`}
-            >
-              {activeBottomTab === 'evaluasi' && (
-                <motion.span
-                  layoutId="bottom-nav-indicator"
-                  transition={{ duration: 0.18, ease: 'easeOut' }}
-                  className="absolute inset-0 rounded-full bg-primary"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="material-symbols-outlined text-[20px] relative" aria-hidden="true">
-                assignment
-              </span>
-            </span>
-            <span
-              className={`font-label text-[11px] transition-colors ${
-                activeBottomTab === 'evaluasi' ? 'text-primary font-semibold' : 'text-on-surface-variant'
-              }`}
-            >
-              Evaluasi
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveBottomTab('settings')}
-            aria-current={activeBottomTab === 'settings' ? 'page' : undefined}
-            className="flex flex-col items-center justify-center gap-0.5 py-1 group"
-          >
-            <span
-              className={`relative inline-flex items-center justify-center px-5 py-1 rounded-full transition-all duration-state-change ${
-                activeBottomTab === 'settings'
-                  ? 'text-on-primary shadow-xs'
-                  : 'text-on-surface-variant group-hover:bg-surface-container'
-              }`}
-            >
-              {activeBottomTab === 'settings' && (
-                <motion.span
-                  layoutId="bottom-nav-indicator"
-                  transition={{ duration: 0.18, ease: 'easeOut' }}
-                  className="absolute inset-0 rounded-full bg-primary"
-                  aria-hidden="true"
-                />
-              )}
-              <span className="material-symbols-outlined text-[20px] relative" aria-hidden="true">
-                settings
-              </span>
-            </span>
-            <span
-              className={`font-label text-[11px] transition-colors ${
-                activeBottomTab === 'settings' ? 'text-primary font-semibold' : 'text-on-surface-variant'
-              }`}
-            >
-              Settings
-            </span>
-          </button>
-        </div>
-      </nav>
 
       {/* Dialog Konfirmasi Hapus Cache / Reset State Lokal */}
       {confirmCacheResetOpen && (

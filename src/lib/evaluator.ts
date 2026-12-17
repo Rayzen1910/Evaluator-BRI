@@ -25,6 +25,8 @@ import {
   buildTargetedReverifyPrompt,
   classifyGuideAuditMode,
   extractScriptKeywords,
+  formatDuration,
+  resolveInitialModel,
   GUIDE_IMAGE_MIME_TYPES,
   maskApiKeyValues,
   mergePass2BranchResults,
@@ -47,6 +49,7 @@ import {
   detectSpeechSegments,
   extractAudioBlobFromVideo,
   extractConcatenatedSpeechWav,
+  preprocessVideoVocalFilter,
   remapConcatTimestamp,
   type ConcatSpeechMapEntry,
 } from './audioFilter';
@@ -538,11 +541,25 @@ export function getVideoDurationSeconds(file: File): Promise<number | null> {
   });
 }
 
-interface UploadedGeminiFile {
+export interface UploadedGeminiFile {
   name: string;
   uri?: string;
   mimeType?: string;
   state?: string;
+}
+
+/**
+ * Hasil prefetch single-slot untuk video antrean berikutnya: file sudah difilter
+ * (bila isolateVoice) dan sudah diunggah lebih awal saat video sebelumnya dianalisis.
+ */
+export interface PrefetchedVideoUpload {
+  sourceFile: File;
+  filteredFile: File;
+  durationSeconds: number | null;
+  initialFile?: UploadedGeminiFile;
+  uploadedFileName?: string;
+  directApiKey?: string;
+  consumed?: boolean;
 }
 
 class AnalyzeHttpError extends Error {
@@ -3300,6 +3317,7 @@ type EvaluateVideoDirectParams = {
   guides?: GuideItem[];
   guidesText?: string;
   auditorNotes?: string;
+  prefetchedUpload?: PrefetchedVideoUpload;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
@@ -3367,15 +3385,26 @@ async function evaluateVideoDirectWithKey(
   let uploadedAudioFileName: string | undefined;
 
   try {
-    // Stage 2a: unggah video (fileUri).
+    // Stage 2a: unggah video (fileUri). Pakai hasil prefetch bila tersedia untuk key & file yang sama.
     stage(2, 'Mengunggah video & audio', 'Mengunggah Video...');
-    const initialFile = await uploadDirectWithApiKey({
-      file,
-      apiKey,
-      onProgress: (pct) => onProgress(Math.round(4 + pct * 0.35)),
-      onStatus,
-      signal,
-    });
+    const prefetched = params.prefetchedUpload;
+    let initialFile: UploadedGeminiFile;
+    if (
+      prefetched?.initialFile &&
+      prefetched.directApiKey === apiKey &&
+      prefetched.filteredFile === file
+    ) {
+      initialFile = prefetched.initialFile;
+      prefetched.consumed = true;
+    } else {
+      initialFile = await uploadDirectWithApiKey({
+        file,
+        apiKey,
+        onProgress: (pct) => onProgress(Math.round(4 + pct * 0.35)),
+        onStatus,
+        signal,
+      });
+    }
     uploadedFileName = initialFile.name;
 
     const readyFile = await waitDirectFileReady({
@@ -3638,6 +3667,7 @@ export async function evaluateVideoViaServer(params: {
   guides?: GuideItem[];
   guidesText?: string;
   auditorNotes?: string;
+  prefetchedUpload?: PrefetchedVideoUpload;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
   onStageChange?: (stage: 'uploading' | 'analyzing' | 'fallback') => void;
@@ -3672,6 +3702,7 @@ export async function evaluateVideoViaServer(params: {
       guides,
       guidesText: params.guidesText,
       auditorNotes: params.auditorNotes,
+      prefetchedUpload: params.prefetchedUpload,
       onProgress,
       onStatus,
       onStageChange,
@@ -3687,12 +3718,23 @@ export async function evaluateVideoViaServer(params: {
   let uploadedFileName: string | undefined;
 
   try {
-    const initialFile = await uploadResumableToGemini({
-      file,
-      onProgress,
-      onStatus,
-      signal,
-    });
+    const prefetched = params.prefetchedUpload;
+    let initialFile: UploadedGeminiFile;
+    if (
+      prefetched?.initialFile &&
+      !prefetched.directApiKey &&
+      prefetched.filteredFile === file
+    ) {
+      initialFile = prefetched.initialFile;
+      prefetched.consumed = true;
+    } else {
+      initialFile = await uploadResumableToGemini({
+        file,
+        onProgress,
+        onStatus,
+        signal,
+      });
+    }
     uploadedFileName = initialFile.name;
 
     const readyFile = await waitForGeminiFileReady({
@@ -3842,6 +3884,342 @@ export async function evaluateVideoViaServer(params: {
         body: JSON.stringify({ name: uploadedFileName }),
         keepalive: true,
       }).catch(() => {});
+    }
+  }
+}
+
+type QueuePrefetchOutcome =
+  | { ok: true; upload: PrefetchedVideoUpload }
+  | { ok: false; error: unknown };
+
+/**
+ * Prefetch single-slot untuk video antrean berikutnya: baca durasi (bila belum),
+ * saring audio di browser, lalu unggah file (server resumable atau BYOK direct)
+ * selagi video aktif masih menjalani fase analisis. Melempar AbortError bila dibatalkan.
+ */
+async function buildPrefetchedVideoUpload(params: {
+  file: File;
+  durationSeconds: number | null;
+  isolateVoice: boolean;
+  alreadyFiltered?: boolean;
+  signal?: AbortSignal;
+  onStatus: (status: string) => void;
+  onDurationResolved?: (durationSeconds: number | null) => void;
+}): Promise<PrefetchedVideoUpload> {
+  const { file, isolateVoice, alreadyFiltered, signal, onStatus, onDurationResolved } = params;
+  let dur = params.durationSeconds;
+  if (dur === null) {
+    dur = await getVideoDurationSeconds(file);
+    onDurationResolved?.(dur);
+  }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  let filteredFile = file;
+  if (isolateVoice && !alreadyFiltered) {
+    filteredFile = await preprocessVideoVocalFilter(file, onStatus, signal, dur);
+  }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const customApiKey = getCustomStoredApiKey();
+  if (customApiKey) {
+    const keys = parseGeminiApiKeys(customApiKey);
+    if (keys.length === 0) {
+      return { sourceFile: file, filteredFile, durationSeconds: dur };
+    }
+    const apiKey = keys[0];
+    const initialFile = await uploadDirectWithApiKey({
+      file: filteredFile,
+      apiKey,
+      onProgress: () => {},
+      onStatus,
+      signal,
+    });
+    return {
+      sourceFile: file,
+      filteredFile,
+      durationSeconds: dur,
+      initialFile,
+      uploadedFileName: initialFile.name,
+      directApiKey: apiKey,
+    };
+  }
+
+  const initialFile = await uploadResumableToGemini({
+    file: filteredFile,
+    onProgress: () => {},
+    onStatus,
+    signal,
+  });
+  return {
+    sourceFile: file,
+    filteredFile,
+    durationSeconds: dur,
+    initialFile,
+    uploadedFileName: initialFile.name,
+  };
+}
+
+function cleanupUnusedPrefetchedUpload(upload: PrefetchedVideoUpload | null | undefined): void {
+  if (!upload || upload.consumed || !upload.uploadedFileName) return;
+  upload.consumed = true;
+  if (upload.directApiKey) {
+    deleteDirectFile(upload.directApiKey, upload.uploadedFileName);
+    return;
+  }
+  void fetch('/api/evaluate/file-delete', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getApiKeyHeaders() },
+    body: JSON.stringify({ name: upload.uploadedFileName }),
+    keepalive: true,
+  }).catch(() => {});
+}
+
+export interface EvaluatableQueueItem {
+  id: string;
+  file?: File;
+  name: string;
+  durationSeconds: number | null;
+  alreadyFiltered?: boolean;
+  status?: string;
+  statusDetail?: string;
+  progress?: number;
+  stage?: number;
+  auditMode?: string;
+  result?: unknown;
+  error?: string;
+}
+
+/**
+ * Runner antrean evaluasi dengan prefetch single-slot (maksimal 1 video di depan):
+ * saat video N masuk fase analisis (termasuk Pass 2), video N+1 mulai disaring audionya
+ * dan diunggah bersamaan. Upload hasil prefetch dipakai ulang saat giliran N+1 tiba,
+ * sehingga tidak ada upload ganda. Jeda antar-video tetap dipertahankan agar panggilan
+ * analyze Gemini tidak berdekatan (menghindari 429), dan error tiap video terisolasi.
+ */
+export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(params: {
+  items: T[];
+  selectedModel: string;
+  isolateVoice: boolean;
+  combinedGuidesText: string;
+  guides: GuideItem[];
+  staffUnit?: string;
+  selectedRole?: string;
+  auditorNotes?: string;
+  signal?: AbortSignal;
+  updateItem: (id: string, patch: Partial<T>) => void;
+  onActiveIndexChange?: (index: number) => void;
+  onItemDone?: (
+    index: number,
+    item: T,
+    result: { rawText: string; usedModel: string; didFallback: boolean }
+  ) => void;
+  onItemError?: (item: T, message: string) => void;
+  onItemAborted?: (item: T) => void;
+  interVideoDelayMs?: number;
+}): Promise<void> {
+  const {
+    items,
+    selectedModel,
+    isolateVoice,
+    combinedGuidesText,
+    guides,
+    staffUnit,
+    selectedRole,
+    auditorNotes,
+    signal,
+    updateItem,
+    onActiveIndexChange,
+    onItemDone,
+    onItemError,
+    onItemAborted,
+  } = params;
+  const interVideoDelayMs = params.interVideoDelayMs ?? 10_000;
+  const hintAuditMode = classifyGuideAuditMode(
+    combinedGuidesText,
+    guides.some((g) => buildGuideImageParts([g]).length > 0)
+  );
+
+  const isEligible = (item: T | undefined): item is T => {
+    if (!item || !item.file) return false;
+    return !(item.status === 'done' && item.result);
+  };
+
+  const patchItem = (id: string, patch: Partial<EvaluatableQueueItem>) => {
+    updateItem(id, patch as Partial<T>);
+  };
+
+  type PrefetchSlot = { itemId: string; outcome: Promise<QueuePrefetchOutcome> };
+  const prefetchRef: { current: PrefetchSlot | null } = { current: null };
+
+  const startPrefetch = (fromIndex: number) => {
+    if (prefetchRef.current || signal?.aborted) return;
+    let nextIndex = fromIndex;
+    while (nextIndex < items.length && !isEligible(items[nextIndex])) nextIndex++;
+    if (nextIndex >= items.length) return;
+    const nextItem = items[nextIndex];
+    const nextFile = nextItem.file;
+    if (!nextFile) return;
+    const itemId = nextItem.id;
+    const onStatus = (status: string) => patchItem(itemId, { statusDetail: status });
+    const outcome = buildPrefetchedVideoUpload({
+      file: nextFile,
+      durationSeconds: nextItem.durationSeconds,
+      isolateVoice,
+      alreadyFiltered: nextItem.alreadyFiltered,
+      signal,
+      onStatus,
+      onDurationResolved: (dur) => patchItem(itemId, { durationSeconds: dur }),
+    })
+      .then((upload): QueuePrefetchOutcome => ({ ok: true, upload }))
+      .catch((error): QueuePrefetchOutcome => ({ ok: false, error }));
+    prefetchRef.current = { itemId, outcome };
+  };
+
+  try {
+    for (let idx = 0; idx < items.length; idx++) {
+      if (signal?.aborted) break;
+      const item = items[idx];
+      if (!isEligible(item)) continue;
+      const itemFile = item.file!;
+      onActiveIndexChange?.(idx);
+
+      let currentPrefetched: PrefetchedVideoUpload | undefined;
+
+      try {
+        // Pastikan durasi sudah terbaca untuk routing Auto
+        let dur = item.durationSeconds;
+        if (dur === null) {
+          dur = await getVideoDurationSeconds(itemFile);
+          patchItem(item.id, { durationSeconds: dur });
+        }
+
+        // Reset model awal sesuai aturan Auto (atau pilihan manual user) untuk tiap video
+        const initialModel = resolveInitialModel(selectedModel, dur);
+
+        patchItem(item.id, {
+          status: 'uploading',
+          statusDetail:
+            isolateVoice && !item.alreadyFiltered ? 'Menyaring suara latar...' : 'Mengunggah Video...',
+          progress: 0,
+          stage: undefined,
+          auditMode: hintAuditMode,
+          error: undefined,
+        });
+
+        const onStatus = (detail: string) => patchItem(item.id, { statusDetail: detail });
+        const onProgress = (pct: number) => patchItem(item.id, { progress: pct });
+
+        // Ambil prefetch milik item ini bila ada; jika gagal, lanjutkan alur normal
+        // (error tetap terisolasi pada video ini saat gilirannya tiba).
+        const pendingSlot = prefetchRef.current;
+        if (pendingSlot && pendingSlot.itemId === item.id) {
+          prefetchRef.current = null;
+          const outcome = await pendingSlot.outcome;
+          if (outcome.ok) {
+            currentPrefetched = outcome.upload;
+          } else if (outcome.error instanceof DOMException && outcome.error.name === 'AbortError') {
+            throw outcome.error;
+          }
+        }
+
+        let fileForUpload: File;
+        if (currentPrefetched) {
+          fileForUpload = currentPrefetched.filteredFile;
+          if (dur === null && currentPrefetched.durationSeconds !== null) {
+            dur = currentPrefetched.durationSeconds;
+            patchItem(item.id, { durationSeconds: dur });
+          }
+        } else {
+          fileForUpload =
+            isolateVoice && !item.alreadyFiltered
+              ? await preprocessVideoVocalFilter(itemFile, onStatus, signal, dur)
+              : itemFile;
+        }
+        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+        const userPrompt = [
+          `File Video: ${item.name}`,
+          staffUnit?.trim() ? `Staff & Unit: ${staffUnit.trim()}` : '',
+          selectedRole && selectedRole !== 'Auto (Deteksi AI)' ? `Peran Roleplay: ${selectedRole}` : '',
+          dur ? `Durasi Video: ${formatDuration(dur)} (${Math.round(dur)} detik)` : '',
+          '',
+          'KUMPULAN PANDUAN / SKRIP ROLEPLAY MINGGU INI:',
+          combinedGuidesText,
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+        let prefetchStarted = false;
+        const maybeStartPrefetch = () => {
+          if (prefetchStarted) return;
+          prefetchStarted = true;
+          startPrefetch(idx + 1);
+        };
+
+        const evalResult = await evaluateVideoViaServer({
+          file: fileForUpload,
+          selectedModel,
+          initialModel,
+          userPrompt,
+          isolateVoice,
+          durationSeconds: dur,
+          guides,
+          auditorNotes: auditorNotes?.trim() || undefined,
+          prefetchedUpload: currentPrefetched,
+          onProgress,
+          onStatus,
+          onStageChange: (stage) => {
+            patchItem(item.id, {
+              status: stage === 'uploading' ? 'uploading' : stage === 'fallback' ? 'fallback' : 'analyzing',
+            });
+            if (stage !== 'uploading') maybeStartPrefetch();
+          },
+          onStageProgress: (stage) => patchItem(item.id, { stage }),
+          onFallback: () => patchItem(item.id, { status: 'fallback' }),
+          signal,
+        });
+
+        onItemDone?.(idx, item, evalResult);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          patchItem(item.id, {
+            status: 'error',
+            statusDetail: 'Dihentikan',
+            error: 'Analisis dihentikan oleh pengguna.',
+          });
+          onItemAborted?.(item);
+          break;
+        }
+        const msg = err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.';
+        patchItem(item.id, { status: 'error', statusDetail: 'Gagal', error: msg });
+        onItemError?.(item, msg);
+      } finally {
+        cleanupUnusedPrefetchedUpload(currentPrefetched);
+      }
+
+      // Jeda wajib antar-video agar panggilan analyze Gemini tidak berdekatan (cegah 429)
+      if (idx < items.length - 1 && !signal?.aborted && interVideoDelayMs > 0) {
+        const nextItem = items[idx + 1];
+        const waitSec = Math.max(1, Math.ceil(interVideoDelayMs / 1000));
+        try {
+          for (let sec = waitSec; sec > 0; sec--) {
+            if (signal?.aborted) break;
+            if (nextItem) patchItem(nextItem.id, { statusDetail: `Jeda antrean ${sec} dtk...` });
+            await abortableDelay(Math.min(1000, interVideoDelayMs), signal);
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') break;
+          throw err;
+        }
+      }
+    }
+  } finally {
+    const leftoverSlot = prefetchRef.current;
+    prefetchRef.current = null;
+    if (leftoverSlot) {
+      void leftoverSlot.outcome.then((outcome) => {
+        if (outcome.ok) cleanupUnusedPrefetchedUpload(outcome.upload);
+      });
     }
   }
 }
