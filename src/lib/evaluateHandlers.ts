@@ -16,6 +16,37 @@ import {
 
 export { SYSTEM_INSTRUCTION_V6, VOCAL_ISOLATION_INSTRUCTION };
 
+type ThinkingTask = "metadata" | "rubric";
+type VideoProcessingMode = "static" | "agentic";
+const LONG_CLIP_THRESHOLD_SEC = 300;
+
+function supportsVideoProcessing(apiModel: string): boolean {
+  return (
+    apiModel.startsWith("gemini-4") ||
+    apiModel === "gemini-3.8-flash" ||
+    apiModel === "gemini-3.6-flash"
+  );
+}
+
+function resolveVideoProcessingMode(durationSeconds?: number): VideoProcessingMode {
+  return durationSeconds !== undefined && durationSeconds >= LONG_CLIP_THRESHOLD_SEC
+    ? "agentic"
+    : "static";
+}
+
+// Routing thinking per tugas: metadata/SLA ringan -> LOW, rubrik inti -> HIGH pada
+// gemini-4-hydrogen (tidak pernah xhigh), model lain mengikuti plafon preset-nya.
+function resolveThinkingLevel(
+  modelSpec: { presetId: string; thinkingLevel?: ThinkingLevel },
+  task: ThinkingTask,
+  compactRetry = false
+): ThinkingLevel | undefined {
+  if (!modelSpec.thinkingLevel) return undefined;
+  if (compactRetry || task === "metadata") return ThinkingLevel.LOW;
+  if (modelSpec.presetId === "gemini-4-hydrogen") return ThinkingLevel.HIGH;
+  return modelSpec.thinkingLevel;
+}
+
 export const MODEL_CHAIN = [
   {
     presetId: "gemini-4-hydrogen",
@@ -178,6 +209,18 @@ function isMediaResolutionUnsupported(err: unknown): boolean {
   if (status !== 400 && status !== 404) return false;
   const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
   return msg.includes("media") || msg.includes("resolution") || msg.includes("invalid argument");
+}
+
+function isProcessingUnsupported(err: unknown): boolean {
+  const status = getHttpStatusFromError(err);
+  if (status !== 400 && status !== 404) return false;
+  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+  return (
+    msg.includes("processing") ||
+    msg.includes("agentic") ||
+    msg.includes("static") ||
+    msg.includes("invalid argument")
+  );
 }
 
 function isVideoMetadataUnsupported(err: unknown): boolean {
@@ -644,17 +687,18 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
 
       try {
         const ai = getGeminiClient(apiKey);
-        const requestedThinking: ThinkingLevel | undefined = modelSpec.thinkingLevel
-          ? compactRetry
-            ? ThinkingLevel.LOW
-            : modelSpec.thinkingLevel
-          : undefined;
+        const requestedThinking = resolveThinkingLevel(
+          modelSpec,
+          "rubric",
+          compactRetry
+        );
 
         const streamPass = async (options: {
           contents: ContentListUnion;
           systemInstruction?: string;
           mediaResolution?: MediaResolution;
           thinkingLevel?: ThinkingLevel;
+          processing?: VideoProcessingMode;
           responseMimeType?: string;
           responseJsonSchema?: unknown;
           temperature: number;
@@ -663,7 +707,8 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           const buildConfig = (
             mediaResolution: MediaResolution | undefined,
             thinkingLevel: ThinkingLevel | undefined,
-            responseJsonSchema: unknown
+            responseJsonSchema: unknown,
+            processing: VideoProcessingMode | undefined
           ) => {
             const config: Record<string, unknown> = {
               temperature: options.temperature,
@@ -681,6 +726,9 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             if (mediaResolution) {
               config.mediaResolution = mediaResolution;
             }
+            if (processing) {
+              config.processing = processing;
+            }
             if (thinkingLevel) {
               config.thinkingConfig = { thinkingLevel };
             }
@@ -691,27 +739,35 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             contents: ContentListUnion,
             mediaResolution: MediaResolution | undefined,
             thinkingLevel: ThinkingLevel | undefined,
-            responseJsonSchema: unknown
+            responseJsonSchema: unknown,
+            processing: VideoProcessingMode | undefined
           ) =>
             ai.models.generateContentStream({
               model: modelSpec.apiModel,
               contents,
-              config: buildConfig(mediaResolution, thinkingLevel, responseJsonSchema),
+              config: buildConfig(mediaResolution, thinkingLevel, responseJsonSchema, processing),
             });
 
           let streamResp;
           {
-            // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, mediaResolution
-            // (Pass 1 mulai HIGH) -> MEDIUM -> LOW, thinking -> (tanpa thinking),
+            // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, processing bila ditolak,
+            // mediaResolution (Pass 1 mulai HIGH) -> MEDIUM -> LOW, thinking -> (tanpa thinking),
             // dan responseJsonSchema dibuang bila ditolak model (prompt JSON tetap berlaku).
             let curContents: ContentListUnion = options.contents;
             let curHasVideoMetadata = containsVideoMetadata(curContents);
             let curMedia = options.mediaResolution;
             let curThinking = options.thinkingLevel ?? requestedThinking;
             let curSchema = options.responseJsonSchema;
+            let curProcessing = options.processing;
             for (let attempt = 0; ; attempt++) {
               try {
-                streamResp = await startStream(curContents, curMedia, curThinking, curSchema);
+                streamResp = await startStream(
+                  curContents,
+                  curMedia,
+                  curThinking,
+                  curSchema,
+                  curProcessing
+                );
                 break;
               } catch (err) {
                 let degraded = false;
@@ -721,6 +777,10 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
                   curHasVideoMetadata = false;
                   degraded = true;
                 } else {
+                  if (curProcessing && isProcessingUnsupported(err)) {
+                    curProcessing = undefined;
+                    degraded = true;
+                  }
                   if (curSchema && isResponseJsonSchemaUnsupported(err)) {
                     curSchema = undefined;
                     degraded = true;
@@ -747,7 +807,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
                     }
                   }
                 }
-                if (!degraded || attempt >= 5) throw err;
+                if (!degraded || attempt >= 7) throw err;
               }
             }
           }
@@ -770,8 +830,10 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           message: "Tahap 1/2: Menyusun transkrip audio & visual...",
           chars: 0,
         });
-        const pass1ThinkingLevel =
-          modelSpec.presetId === "gemini-4-hydrogen" ? ThinkingLevel.HIGH : ThinkingLevel.MEDIUM;
+        const pass1ThinkingLevel = resolveThinkingLevel(modelSpec, "rubric");
+        const pass1Processing = supportsVideoProcessing(modelSpec.apiModel)
+          ? resolveVideoProcessingMode(durationSeconds)
+          : undefined;
         const pass1VideoPartBase = createPartFromUri(fileUri, mimeType);
         const pass1VideoPart =
           durationSeconds !== undefined && durationSeconds <= 180
@@ -782,6 +844,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             contents: [pass1VideoPart, pass1Prompt],
             mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
             thinkingLevel: pass1ThinkingLevel,
+            processing: pass1Processing,
             temperature: 0.1,
           })
         ).trim();
@@ -807,6 +870,8 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
         const fullText = await streamPass({
           contents: [{ role: "user", parts: [{ text: pass2Prompt }] }],
           systemInstruction,
+          // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
+          thinkingLevel: resolveThinkingLevel(modelSpec, "rubric", compactRetry),
           responseMimeType: "application/json",
           responseJsonSchema: PASS2_RESPONSE_SCHEMA,
           temperature: 0.1,

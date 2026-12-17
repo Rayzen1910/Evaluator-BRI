@@ -43,7 +43,12 @@ import {
   type ConcatSpeechMapEntry,
 } from './audioFilter';
 import { extractVideoVisionTelemetry } from './visionTelemetry';
-import { getLearningContextForPrompt, getPersistentGlossary } from './learningStore';
+import {
+  buildCustomVocabulary,
+  getLearningContextForPrompt,
+  getPersistentGlossary,
+  getTopCorrectionsForRole,
+} from './learningStore';
 
 export * from './evaluatorCore';
 
@@ -1029,6 +1034,62 @@ const DIRECT_MODEL_MAP: Record<
   'gemini-3.6-flash': { apiModel: 'gemini-3.6-flash' },
 };
 
+type DirectThinkingTask = 'metadata' | 'rubric';
+type VideoProcessingMode = 'static' | 'agentic';
+const LONG_CLIP_THRESHOLD_SEC = 300;
+
+function getDirectModelSpec(modelPresetId: string): {
+  apiModel: string;
+  thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
+} {
+  return (
+    DIRECT_MODEL_MAP[modelPresetId] ||
+    (modelPresetId.startsWith('gemini-')
+      ? { apiModel: modelPresetId }
+      : DIRECT_MODEL_MAP['gemini-4-hydrogen'])
+  );
+}
+
+// Routing thinking per tugas: metadata/SLA ringan -> LOW, rubrik inti -> HIGH pada
+// gemini-4-hydrogen (tidak pernah xhigh), model lain mengikuti plafon preset-nya.
+function resolveDirectThinkingLevel(
+  modelPresetId: string,
+  task: DirectThinkingTask
+): 'HIGH' | 'MEDIUM' | 'LOW' | undefined {
+  const spec = getDirectModelSpec(modelPresetId);
+  if (!spec.thinkingLevel) return undefined;
+  if (task === 'metadata') return 'LOW';
+  if (modelPresetId === 'gemini-4-hydrogen') return 'HIGH';
+  return spec.thinkingLevel;
+}
+
+function supportsVideoProcessing(apiModel: string): boolean {
+  return (
+    apiModel.startsWith('gemini-4') ||
+    apiModel === 'gemini-3.8-flash' ||
+    apiModel === 'gemini-3.6-flash'
+  );
+}
+
+function resolveVideoProcessingMode(
+  durationSeconds?: number | null
+): VideoProcessingMode {
+  return durationSeconds != null &&
+    Number.isFinite(durationSeconds) &&
+    durationSeconds >= LONG_CLIP_THRESHOLD_SEC
+    ? 'agentic'
+    : 'static';
+}
+
+function getDirectProcessingConfig(
+  modelPresetId: string,
+  durationSeconds?: number | null
+): VideoProcessingMode | undefined {
+  const spec = getDirectModelSpec(modelPresetId);
+  if (!supportsVideoProcessing(spec.apiModel)) return undefined;
+  return resolveVideoProcessingMode(durationSeconds);
+}
+
 const UPLOAD_RETRY_DELAYS_SEC = [3, 6, 12] as const;
 
 class UploadHttpError extends Error {
@@ -1263,6 +1324,7 @@ async function callDirectGemini(params: {
   systemInstruction?: string;
   mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
   thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
+  processing?: VideoProcessingMode;
   responseMimeType?: string;
   responseJsonSchema?: unknown;
   temperature?: number;
@@ -1282,11 +1344,7 @@ async function callDirectGemini(params: {
     onWaitProgress,
   } = params;
 
-  const spec =
-    DIRECT_MODEL_MAP[modelPresetId] ||
-    (modelPresetId.startsWith('gemini-')
-      ? { apiModel: modelPresetId }
-      : DIRECT_MODEL_MAP['gemini-4-hydrogen']);
+  const spec = getDirectModelSpec(modelPresetId);
   const systemText = systemInstruction;
   const thinkingLevel: 'HIGH' | 'MEDIUM' | 'LOW' | undefined =
     params.thinkingLevel ??
@@ -1300,6 +1358,7 @@ async function callDirectGemini(params: {
     systemInstruction?: string;
     mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
     thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
+    processing?: VideoProcessingMode;
     responseMimeType?: string;
     responseJsonSchema?: unknown;
     temperature: number;
@@ -1308,7 +1367,8 @@ async function callDirectGemini(params: {
       contents: unknown[],
       mediaResolution: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
       thinking: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
-      responseJsonSchema: unknown
+      responseJsonSchema: unknown,
+      processing: VideoProcessingMode | undefined
     ) => {
       const generationConfig: Record<string, unknown> = {
         temperature: options.temperature,
@@ -1321,6 +1381,9 @@ async function callDirectGemini(params: {
       }
       if (mediaResolution) {
         generationConfig.mediaResolution = `MEDIA_RESOLUTION_${mediaResolution}`;
+      }
+      if (processing) {
+        generationConfig.processing = processing;
       }
       if (thinking) {
         generationConfig.thinkingConfig = { thinkingLevel: thinking };
@@ -1421,16 +1484,19 @@ async function callDirectGemini(params: {
       }
     };
 
-    // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, buang responseJsonSchema bila ditolak,
-    // mediaResolution (Pass 1 mulai HIGH) -> MEDIUM -> LOW, dan thinking -> (tanpa thinking).
+    // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, buang processing bila ditolak,
+    // buang responseJsonSchema bila ditolak, mediaResolution -> MEDIUM -> LOW, dan thinking -> (tanpa thinking).
     let curContents = options.contents;
     let curHasVideoMetadata = containsVideoMetadata(curContents);
     let curMedia = options.mediaResolution;
     let curThinking = options.thinkingLevel ?? thinkingLevel;
     let curSchema = options.responseJsonSchema;
+    let curProcessing = options.processing;
     for (let attempt = 0; ; attempt++) {
       try {
-        return await request(buildBody(curContents, curMedia, curThinking, curSchema));
+        return await request(
+          buildBody(curContents, curMedia, curThinking, curSchema, curProcessing)
+        );
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
         const status = getAnalyzeErrorStatus(err);
@@ -1449,6 +1515,16 @@ async function callDirectGemini(params: {
           curHasVideoMetadata = false;
           degraded = true;
         } else {
+          const processingIssue =
+            Boolean(curProcessing) &&
+            (msg.includes('processing') ||
+              msg.includes('agentic') ||
+              msg.includes('static') ||
+              msg.includes('invalid argument'));
+          if (processingIssue) {
+            curProcessing = undefined;
+            degraded = true;
+          }
           const schemaIssue =
             Boolean(curSchema) &&
             (msg.includes('responsejsonschema') ||
@@ -1487,7 +1563,7 @@ async function callDirectGemini(params: {
             }
           }
         }
-        if (!degraded || attempt >= 5) throw err;
+        if (!degraded || attempt >= 7) throw err;
       }
     }
   };
@@ -1498,6 +1574,7 @@ async function callDirectGemini(params: {
       systemInstruction: systemText,
       mediaResolution: params.mediaResolution,
       thinkingLevel,
+      processing: params.processing,
       responseMimeType: params.responseMimeType,
       responseJsonSchema: params.responseJsonSchema,
       temperature: params.temperature ?? 0.1,
@@ -1791,6 +1868,353 @@ async function transcribeWithGroqWhisper(params: {
   return lines.join('\n').trim();
 }
 
+const GEMINI_TRANSCRIBE_MAX_DIARIZATION_SEC = 15 * 60;
+const GEMINI_TRANSCRIBE_TIMEOUT_MS = 600_000;
+
+interface GeminiTranscribeWordInfo {
+  text: string;
+  speaker: string;
+  startSec: number | null;
+  endSec: number | null;
+}
+
+/** Parse offset kata Gemini Transcribe (`"12.340s"`, angka, atau `"MM:SS.sss"`) menjadi detik. */
+function parseGeminiTranscribeOffsetSec(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
+  if (typeof value !== 'string') return null;
+  const raw = value.trim();
+  if (!raw) return null;
+  if (raw.includes(':')) {
+    const parts = raw.split(':').map((part) => Number.parseFloat(part.trim()));
+    if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+    return parts.reduce((acc, n) => acc * 60 + n, 0);
+  }
+  const parsed = Number.parseFloat(raw.replace(/s$/i, '').trim());
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/** Normalisasi label pembicara Gemini (`spk:0`, `Speaker 1`, `0`) ke format `Speaker N`. */
+function normalizeGeminiSpeakerLabel(raw: unknown): string {
+  const label = String(raw ?? '').trim();
+  if (!label) return 'Speaker 0';
+  const numbered = label.match(/^(?:spk:?|speaker\s*)(\d+)$/i);
+  if (numbered) return `Speaker ${Number(numbered[1])}`;
+  return label.replace(/^spk:?\s*/i, '').trim() || 'Speaker 0';
+}
+
+function collectGeminiTranscribeWords(
+  data: Record<string, unknown>
+): GeminiTranscribeWordInfo[] {
+  const words: GeminiTranscribeWordInfo[] = [];
+  const steps = Array.isArray(data.steps) ? data.steps : [];
+  for (const step of steps) {
+    if (!step || typeof step !== 'object') continue;
+    const contents = Array.isArray((step as Record<string, unknown>).content)
+      ? ((step as Record<string, unknown>).content as unknown[])
+      : [];
+    for (const content of contents) {
+      if (!content || typeof content !== 'object') continue;
+      const annotations = Array.isArray((content as Record<string, unknown>).annotations)
+        ? ((content as Record<string, unknown>).annotations as unknown[])
+        : [];
+      for (const annotation of annotations) {
+        if (!annotation || typeof annotation !== 'object') continue;
+        const ann = annotation as Record<string, unknown>;
+        if (ann.type !== 'word_info') continue;
+        const text = typeof ann.text === 'string' ? ann.text : '';
+        if (!text.trim()) continue;
+        words.push({
+          text,
+          speaker: normalizeGeminiSpeakerLabel(ann.speaker),
+          startSec: parseGeminiTranscribeOffsetSec(ann.start_offset ?? ann.startOffset),
+          endSec: parseGeminiTranscribeOffsetSec(ann.end_offset ?? ann.endOffset),
+        });
+      }
+    }
+  }
+  return words;
+}
+
+function extractGeminiTranscribeOutputText(data: Record<string, unknown>): string {
+  const direct =
+    typeof data.output_text === 'string'
+      ? data.output_text
+      : typeof data.outputText === 'string'
+        ? data.outputText
+        : '';
+  if (direct.trim()) return direct;
+  const parts: string[] = [];
+  const steps = Array.isArray(data.steps) ? data.steps : [];
+  for (const step of steps) {
+    if (!step || typeof step !== 'object') continue;
+    const contents = Array.isArray((step as Record<string, unknown>).content)
+      ? ((step as Record<string, unknown>).content as unknown[])
+      : [];
+    for (const content of contents) {
+      if (!content || typeof content !== 'object') continue;
+      const text = (content as Record<string, unknown>).text;
+      if (typeof text === 'string' && text.trim()) parts.push(text);
+    }
+  }
+  return parts.join('\n');
+}
+
+/**
+ * Normalisasi respons Interactions API menjadi format transkrip `[MM:SS] Speaker N: teks`:
+ * kata-kata `word_info` dikelompokkan per pembicara berurutan (baris baru juga saat jeda >= 1,5 dtk),
+ * digeser dari offset rentang asal. Tanpa anotasi kata -> teks output apa adanya.
+ */
+function normalizeGeminiTranscribeResponse(
+  data: Record<string, unknown>,
+  offsetSec: number
+): string {
+  const words = collectGeminiTranscribeWords(data);
+  if (words.length > 0) {
+    if (!words.some((w) => w.startSec !== null)) {
+      // Anotasi rentang penuh per segmen (tanpa offset): satu baris per segmen.
+      return words
+        .map((w) => {
+          const text = w.text.trim();
+          return text ? `[${formatDeepgramTimestamp(offsetSec)}] ${w.speaker}: ${text}` : '';
+        })
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+    }
+    const sorted = [...words].sort(
+      (a, b) =>
+        (a.startSec ?? Number.MAX_SAFE_INTEGER) - (b.startSec ?? Number.MAX_SAFE_INTEGER)
+    );
+    const lines: string[] = [];
+    let currentSpeaker = '';
+    let currentStartSec = offsetSec;
+    let currentWords: string[] = [];
+    let prevEndSec: number | null = null;
+    const flush = () => {
+      if (currentWords.length === 0) return;
+      lines.push(
+        `[${formatDeepgramTimestamp(currentStartSec)}] ${currentSpeaker}: ${currentWords.join(' ')}`
+      );
+      currentWords = [];
+    };
+    for (const word of sorted) {
+      const text = word.text.trim();
+      if (!text) continue;
+      const speaker = word.speaker || 'Speaker 0';
+      const gapBreak =
+        prevEndSec !== null && word.startSec !== null && word.startSec - prevEndSec >= 1.5;
+      if (currentWords.length === 0) {
+        currentSpeaker = speaker;
+        currentStartSec = offsetSec + (word.startSec ?? 0);
+        currentWords = [text];
+      } else if (speaker !== currentSpeaker || gapBreak) {
+        flush();
+        currentSpeaker = speaker;
+        currentStartSec = offsetSec + (word.startSec ?? 0);
+        currentWords = [text];
+      } else {
+        currentWords.push(text);
+      }
+      prevEndSec = word.endSec ?? word.startSec ?? prevEndSec;
+    }
+    flush();
+    return lines.join('\n').trim();
+  }
+
+  const outputText = extractGeminiTranscribeOutputText(data);
+  if (!outputText.trim()) return '';
+  const paragraphs = outputText
+    .split(/\r?\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (paragraphs.every((line) => line.startsWith('['))) return paragraphs.join('\n').trim();
+  return paragraphs
+    .map((line) => `[${formatDeepgramTimestamp(offsetSec)}] Speaker 0: ${line}`)
+    .join('\n')
+    .trim();
+}
+
+/**
+ * Transkripsi utama Gemini Transcribe 1 via Interactions API (`v1beta/interactions`) untuk
+ * rentang [startSec, endSec]: audio difilter/diekstrak sebagai WAV 16 kHz mono, diunggah lewat
+ * Files API (direct), lalu ditranskripsikan verbatim dengan diarization + timestamp per kata
+ * untuk klip <= 15 menit (diarization dihilangkan bila lebih panjang; mode `smart` tidak dipakai).
+ * `custom_vocabulary` berasal dari `buildCustomVocabulary()` (glosarium persisten + istilah
+ * salah dengar dari koreksi auditor). Retry 3x exponential backoff (5/10/20 dtk) pada 503/429/500
+ * via `executeWithModelBackoffRetry`. Key Gemini kosong -> ''. Gagal -> throw (pemanggil
+ * fallback ke Deepgram/Groq); pesan error selalu di-mask, kunci mentah tidak pernah dicatat.
+ */
+async function transcribeWithGeminiTranscribe(params: {
+  sourceFile: File;
+  startSec: number;
+  endSec: number;
+  guidesText?: string;
+  apiKey: string;
+  signal?: AbortSignal;
+  onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
+  onStatus?: (status: string) => void;
+}): Promise<string> {
+  const { sourceFile, startSec, endSec, apiKey, signal } = params;
+  if (!apiKey.trim()) return '';
+  if (!(endSec > startSec)) return '';
+  const clipDurationSec = endSec - startSec;
+  const useDiarization = clipDurationSec <= GEMINI_TRANSCRIBE_MAX_DIARIZATION_SEC;
+  params.onChunk?.(1, 1, startSec, endSec);
+
+  const [glossary, correctionsByRole] = await Promise.all([
+    getPersistentGlossary().catch(() => [] as string[]),
+    Promise.all(
+      (['Satpam/GM', 'Teller', 'CS', 'UB'] as const).map((role) =>
+        getTopCorrectionsForRole(role, 25).catch(() => [])
+      )
+    ),
+  ]);
+  const customVocabulary = buildCustomVocabulary(glossary, correctionsByRole.flat());
+
+  const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
+  const slice = await extractAudioBlobFromVideo(decodedAudio, {
+    start: startSec,
+    end: endSec,
+  });
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  const uploaded = await uploadDirectWithApiKey({
+    file: toWavFile(slice, sourceFile.name, '_gemini-transcribe'),
+    apiKey,
+    onProgress: () => {},
+    onStatus: (status) => params.onStatus?.(status),
+    signal,
+  });
+  try {
+    const ready = await waitDirectFileReady({
+      initialFile: uploaded,
+      apiKey,
+      onProgress: () => {},
+      onStatus: (status) => params.onStatus?.(status),
+      signal,
+    });
+    const mode = useDiarization
+      ? {
+          type: 'verbatim',
+          diarization_mode: 'speaker',
+          timestamp_granularities: ['word'],
+        }
+      : { type: 'verbatim', timestamp_granularities: ['word'] };
+    const body = JSON.stringify({
+      model: 'gemini-transcribe-1',
+      store: false,
+      input: [
+        {
+          type: 'audio',
+          uri: ready.uri,
+          mime_type: ready.mimeType || 'audio/wav',
+        },
+      ],
+      generation_config: {
+        transcription_config: {
+          language_codes: ['id-ID', 'jv-ID'],
+          custom_vocabulary: customVocabulary,
+          mode,
+        },
+      },
+    });
+
+    return await executeWithModelBackoffRetry({
+      modelLabel: 'Gemini Transcribe 1',
+      onStatus: params.onStatus ?? (() => {}),
+      signal,
+      attemptFn: async () => {
+        const controller = new AbortController();
+        let timedOut = false;
+        const timeoutTimer = window.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, GEMINI_TRANSCRIBE_TIMEOUT_MS);
+        const onExternalAbort = () => controller.abort(signal?.reason);
+        if (signal?.aborted) {
+          controller.abort(signal.reason);
+        } else {
+          signal?.addEventListener('abort', onExternalAbort, { once: true });
+        }
+        try {
+          const res = await fetch(
+            'https://generativelanguage.googleapis.com/v1beta/interactions',
+            {
+              method: 'POST',
+              signal: controller.signal,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': apiKey,
+              },
+              body,
+            }
+          );
+          if (!res.ok) {
+            recordGeminiKeyError(apiKey, res.status);
+            const errBody = await res.text().catch(() => '');
+            throw new AnalyzeHttpError(
+              maskApiKeysInText(errBody.slice(0, 180), [apiKey]) ||
+                `Gemini Transcribe HTTP ${res.status}`,
+              res.status
+            );
+          }
+          const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+          if (!data || typeof data !== 'object') {
+            throw new AnalyzeHttpError(
+              'empty_response: Respons Gemini Transcribe tidak valid.',
+              502,
+              'empty_response'
+            );
+          }
+          const interactionStatus = String(data.status || '').trim().toLowerCase();
+          if (
+            interactionStatus &&
+            interactionStatus !== 'completed' &&
+            interactionStatus !== 'complete' &&
+            interactionStatus !== 'succeeded'
+          ) {
+            const rawErr = data.error;
+            const errText =
+              typeof rawErr === 'string'
+                ? rawErr
+                : rawErr && typeof rawErr === 'object' && typeof (rawErr as { message?: unknown }).message === 'string'
+                  ? ((rawErr as { message: string }).message as string)
+                  : '';
+            throw new AnalyzeHttpError(
+              maskApiKeysInText(errText.slice(0, 180), [apiKey]) ||
+                `Gemini Transcribe berstatus ${interactionStatus}.`,
+              502
+            );
+          }
+          const normalized = normalizeGeminiTranscribeResponse(data, startSec);
+          if (!normalized) {
+            throw new AnalyzeHttpError(
+              'empty_response: Gemini Transcribe tidak menghasilkan teks.',
+              502,
+              'empty_response'
+            );
+          }
+          recordGeminiKeySuccess(apiKey);
+          return normalized;
+        } catch (err) {
+          if (timedOut && !signal?.aborted) {
+            throw new AnalyzeHttpError(
+              `timeout: Respons Gemini Transcribe tidak selesai dalam ${Math.round(GEMINI_TRANSCRIBE_TIMEOUT_MS / 1000)} dtk.`,
+              408
+            );
+          }
+          throw err;
+        } finally {
+          window.clearTimeout(timeoutTimer);
+          signal?.removeEventListener('abort', onExternalAbort);
+        }
+      },
+    });
+  } finally {
+    deleteDirectFile(apiKey, uploaded.name);
+  }
+}
+
 const REVERIFY_STOPWORDS = new Set([
   'yang', 'dan', 'untuk', 'dengan', 'pada', 'adalah', 'tidak', 'atau', 'dari', 'dalam', 'poin',
   'gagal', 'terdeteksi', 'terdengar', 'jelas', 'salah', 'dengar',
@@ -1944,13 +2368,33 @@ async function generateDirectContent(params: {
     onStageProgress?.(n, label, detail);
     onStatus?.(detail);
   };
-  const passThinkingLevel: 'HIGH' | 'MEDIUM' =
-    modelPresetId === 'gemini-4-hydrogen' ? 'HIGH' : 'MEDIUM';
+  const hasStandaloneAudio = Boolean(
+    (audioFileUri && audioFileUri !== fileUri) || params.stageCheckpoint?.audioText
+  );
+  // Bila audio/transkrip berdiri sendiri, frames video boleh dihemat (resolusi LOW + fps rendah);
+  // audio tetap dari file WAV terpisah sehingga kualitas audio tidak berkurang.
+  const customVideoFps = hasStandaloneAudio
+    ? durationSeconds != null &&
+      Number.isFinite(durationSeconds) &&
+      durationSeconds >= LONG_CLIP_THRESHOLD_SEC
+      ? 0.5
+      : 1.0
+    : undefined;
   const useFps2 =
+    !hasStandaloneAudio &&
     durationSeconds != null &&
     Number.isFinite(durationSeconds) &&
     durationSeconds > 0 &&
     durationSeconds <= 180;
+  const videoMetadata = hasStandaloneAudio
+    ? { fps: customVideoFps as number }
+    : useFps2
+      ? { fps: 2 }
+      : undefined;
+  const stage34MediaResolution: 'HIGH' | 'LOW' = hasStandaloneAudio ? 'LOW' : 'HIGH';
+  const processing = getDirectProcessingConfig(modelPresetId, durationSeconds);
+  const coreThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'rubric');
+  const metadataThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'metadata');
 
   // Telemetri MediaPipe lokal berjalan paralel dengan Stage 3-4/5 (maks 20 dtk; gagal -> '').
   // Checkpoint: bila sudah tersimpan dari percobaan sebelumnya, jangan jalankan MediaPipe lagi.
@@ -1979,14 +2423,15 @@ async function generateDirectContent(params: {
             parts: [
               {
                 fileData: { fileUri, mimeType },
-                ...(useFps2 ? { videoMetadata: { fps: 2 } } : {}),
+                ...(videoMetadata ? { videoMetadata } : {}),
               },
               { text: buildVisualMovementPrompt({ durationSeconds, auditMode: params.auditMode }) },
             ],
           },
         ],
-        mediaResolution: 'HIGH',
-        thinkingLevel: passThinkingLevel,
+        mediaResolution: stage34MediaResolution,
+        thinkingLevel: coreThinkingLevel,
+        processing,
         temperature: 0.1,
         signal,
         onWaitProgress: (sec) =>
@@ -2032,13 +2477,42 @@ async function generateDirectContent(params: {
         // Abaikan kegagalan deteksi awal; ekstraksi audio menangani sendiri.
       }
     }
-    // Prioritas transkripsi audio-only: Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi,
-    // satu STT bila hanya satu kunci terisi, lalu Gemini 24 kHz bila semua STT gagal/tidak ada kunci.
+    // Prioritas transkripsi audio-only: Gemini Transcribe 1 sebagai transkripsi utama;
+    // bila gagal, Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi, satu STT bila
+    // hanya satu kunci terisi, lalu jalur transkripsi Gemini di bawah bila semua gagal.
     if (sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0) {
       let sttProviderLabel = '';
       const hasGroq = getCustomGroqKeys().length > 0;
       const hasDeepgram = getCustomDeepgramKeys().length > 0;
       const fullEndSec = Math.floor(durationSeconds);
+      try {
+        const primaryText = await transcribeWithGeminiTranscribe({
+          sourceFile,
+          startSec: 0,
+          endSec: fullEndSec,
+          guidesText,
+          apiKey,
+          signal,
+          onChunk: (i, n, s, e) =>
+            stage(
+              5,
+              'Transkripsi audio-only',
+              `Gemini Transcribe 1 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`
+            ),
+          onStatus: (msg) => stage(5, 'Transkripsi audio-only', msg),
+        });
+        if (primaryText) {
+          audioText = primaryText;
+          sttProviderLabel = 'Gemini Transcribe 1';
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        stage(
+          5,
+          'Transkripsi audio-only',
+          'Transkripsi Gemini Transcribe gagal; beralih ke Deepgram/Groq...'
+        );
+      }
       const runGroq = () =>
         transcribeWithGroqWhisper({
           sourceFile,
@@ -2059,7 +2533,7 @@ async function generateDirectContent(params: {
           onChunk: (i, n, s, e) =>
             stage(5, 'Transkripsi audio-only', `Deepgram Nova-3 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
         });
-      if (hasGroq && hasDeepgram) {
+      if (!audioText && hasGroq && hasDeepgram) {
         stage(
           5,
           'Transkripsi audio-only',
@@ -2095,7 +2569,7 @@ async function generateDirectContent(params: {
           stage(5, 'Transkripsi audio-only', 'Dual-STT gagal; beralih ke transkripsi Gemini...');
           audioText = '';
         }
-      } else if (hasGroq) {
+      } else if (!audioText && hasGroq) {
         try {
           audioText = await runGroq();
           if (audioText) sttProviderLabel = 'Groq Whisper';
@@ -2108,7 +2582,7 @@ async function generateDirectContent(params: {
           );
           audioText = '';
         }
-      } else if (hasDeepgram) {
+      } else if (!audioText && hasDeepgram) {
         try {
           audioText = await runDeepgram();
           if (audioText) sttProviderLabel = 'Deepgram';
@@ -2123,8 +2597,9 @@ async function generateDirectContent(params: {
         }
       }
       // STT = ground truth verbatim; Gemini hanya memoles ejaan/label peran (audio dilampirkan).
+      // Transkrip utama Gemini Transcribe sudah verbatim terformat -> tidak dipoles ulang (LLM).
       // Gagal/kosong -> audioText dikosongkan agar jalur transkripsi Gemini di bawah berjalan.
-      if (audioText) {
+      if (audioText && sttProviderLabel !== 'Gemini Transcribe 1') {
         const provider = sttProviderLabel || 'STT';
         try {
           stage(
@@ -2150,11 +2625,8 @@ async function generateDirectContent(params: {
                   ],
                 },
               ],
-              // Polish hanya perbaikan ejaan/label: batasi ke LOW agar selesai dalam beberapa detik.
-              thinkingLevel:
-                passThinkingLevel === 'HIGH' || passThinkingLevel === 'MEDIUM'
-                  ? 'LOW'
-                  : passThinkingLevel,
+              // Polish hanya perbaikan ejaan/label (metadata ringan): LOW agar selesai cepat & hemat.
+              thinkingLevel: metadataThinkingLevel,
               temperature: 0.1,
               signal,
               onWaitProgress: (sec) =>
@@ -2200,7 +2672,7 @@ async function generateDirectContent(params: {
               parts: [{ fileData: { fileUri: uri, mimeType: audioMime } }, { text: promptText }],
             },
           ],
-          thinkingLevel: passThinkingLevel,
+          thinkingLevel: coreThinkingLevel,
           temperature: 0.1,
           signal,
           onWaitProgress,
@@ -2380,8 +2852,8 @@ async function generateDirectContent(params: {
       systemInstruction: systemText,
       responseMimeType: 'application/json',
       responseJsonSchema: PASS2_RESPONSE_SCHEMA,
-      // Cap thinking Stage 6: HIGH pada gemini-4-hydrogen bisa >120 dtk sebelum JSON keluar.
-      thinkingLevel: compactRetry ? 'LOW' : 'MEDIUM',
+      // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
+      thinkingLevel: compactRetry ? metadataThinkingLevel : coreThinkingLevel,
       timeoutMs: 240_000,
       temperature: 0.1,
       signal,
@@ -2445,14 +2917,26 @@ async function generateDirectContent(params: {
                 mimeType: readySlice.mimeType || 'audio/wav',
               },
             },
-            { fileData: { fileUri, mimeType } },
+            {
+              fileData: { fileUri, mimeType },
+              videoMetadata: {
+                fps:
+                  durationSeconds != null &&
+                  Number.isFinite(durationSeconds) &&
+                  durationSeconds >= LONG_CLIP_THRESHOLD_SEC
+                    ? 0.5
+                    : 1.0,
+              },
+            },
             {
               text: buildTargetedReverifyPrompt(range, range.reason || '', guidesText),
             },
           ],
         },
       ],
-      thinkingLevel: passThinkingLevel,
+      mediaResolution: 'LOW',
+      thinkingLevel: coreThinkingLevel,
+      processing,
       temperature: 0.1,
       signal,
       onWaitProgress: (sec) =>
@@ -2500,9 +2984,23 @@ export async function recheckAudioSegment(
   const paddedStartSec = Math.max(0, startSec - 4);
   const paddedEndSec = dur && Number.isFinite(dur) && dur > 0 ? Math.min(dur, endSec + 4) : endSec + 4;
 
-  // Prioritas "Cek Audio": Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi,
-  // satu STT bila hanya satu kunci terisi, lalu Gemini audio-only bila semua gagal/tidak ada kunci;
+  // Prioritas "Cek Audio": Gemini Transcribe 1 sebagai transkripsi utama klip berpadding;
+  // bila gagal, Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi, satu STT bila
+  // hanya satu kunci terisi, lalu Gemini audio-only bila semua gagal/tidak ada kunci;
   // klip audio diberi padding +-4 dtk agar STT mendapat konteks sekitar tanpa halusinasi klip pendek.
+  try {
+    const primaryText = await transcribeWithGeminiTranscribe({
+      sourceFile: file,
+      startSec: paddedStartSec,
+      endSec: paddedEndSec,
+      guidesText,
+      apiKey,
+    });
+    if (primaryText) return `[Engine: Gemini Transcribe 1]\n${primaryText}`;
+  } catch {
+    // Transkripsi utama gagal -> lanjut ke fallback Deepgram/Groq/Gemini di bawah.
+  }
+
   let sttText = '';
   let engineTag: 'Dual-STT' | 'Groq Whisper' | 'Deepgram' | 'Gemini Audio' = 'Gemini Audio';
   const hasGroq = getCustomGroqKeys().length > 0;
