@@ -13,8 +13,10 @@ import {
   StoredGuidesPayload,
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
-  PASS2_RESPONSE_SCHEMA,
-  buildPass2AuditPrompt,
+  PASS2_TEXT_BRANCH_SCHEMA,
+  PASS2_VISUAL_BRANCH_SCHEMA,
+  buildPass2TextBranchPrompt,
+  buildPass2VisualBranchPrompt,
   buildVisualMovementPrompt,
   buildAudioTranscriptPrompt,
   buildTranscriptPolishPrompt,
@@ -25,11 +27,17 @@ import {
   extractScriptKeywords,
   GUIDE_IMAGE_MIME_TYPES,
   maskApiKeyValues,
+  mergePass2BranchResults,
   parseGeminiApiKeys,
   postValidateEvaluationResult,
   tryParseEvalJson,
+  tryParsePass2TextBranchJson,
+  tryParsePass2VisualBranchJson,
   type AuditMode,
   type GeminiEvalJson,
+  type Pass2BranchError,
+  type Pass2TextBranchJson,
+  type Pass2VisualBranchJson,
   type GuideImageMimeType,
   type ReverifyRange,
 } from './evaluatorCore';
@@ -2321,8 +2329,9 @@ function mergeReverifyIntoResult(
 
 /**
  * Pipeline direct 7 tahap per model: 3-4 Visual/Movement (fileUri, HIGH) -> 5 Audio-only
- * (audioFileUri) -> 6 Cross-check teks (buildPass2AuditPrompt) -> 7 maks 1x targeted re-verify.
- * Stage 1-2 ditangani evaluateVideoDirect. Retry 429/503/500 di lapisan pemanggil.
+ * (audioFileUri) -> 6 Cross-check paralel Cabang A teks-only dari transkrip + Cabang B video
+ * resolusi rendah via Promise.all lalu mergePass2BranchResults -> 7 maks 1x targeted re-verify.
+ * Stage 1-2 ditangani evaluateVideoDirect. Retry 429/503/500 di lapisan pemanggil & per cabang Stage 6.
  */
 async function generateDirectContent(params: {
   apiKey: string;
@@ -2820,51 +2829,198 @@ async function generateDirectContent(params: {
   if (params.stageCheckpoint) {
     params.stageCheckpoint.visionTelemetry = visionTelemetry;
   }
-  stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit checklist skrip terhadap observasi visual + audio...');
+  stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit paralel: Cabang A teks/transkrip + Cabang B visual video...');
   onProgress?.(86);
   const systemText = isolateVoice
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
     : SYSTEM_INSTRUCTION_V6;
-  const combinedObservation = `## OBSERVASI VISUAL/MOVEMENT (STAGE 3-4)\n${visualText}\n\n## TRANSKRIPSI AUDIO-ONLY (STAGE 5)\n${audioText}${visionTelemetry ? `\n\n## TELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
   const learningContext = await getLearningContextForPrompt().catch(() => '');
-  const rawText = (
-    await callDirectGemini({
-      apiKey,
-      modelPresetId,
-      contents: [
-        {
-          role: 'user',
-          // Panduan gambar dilampirkan sebagai inlineData pada Stage 6 agar foto checklist terbaca model.
-          parts: [
-            ...buildGuideImageParts(params.guideImages || []),
+  // Stage 6 diparalelkan menjadi dua cabang setelah transkripsi Stage 5 selesai:
+  // Cabang A teks-only dari transkrip (skrip, nominal/pecahan, honorifik, timing KTP/antrean, SLA)
+  // dan Cabang B video resolusi rendah (senyum, eye contact, namaste/berdiri, seragam, timer terlihat).
+  // Panduan gambar dilampirkan sebagai inlineData pada kedua cabang agar foto checklist terbaca model.
+  const guideImageParts = buildGuideImageParts(params.guideImages || []);
+  const modelLabel =
+    FREE_GEMINI_MODELS.find((m) => m.id === modelPresetId)?.label || modelPresetId;
+  type BranchOutcome<T> = { ok: true; value: T } | { ok: false; error: Pass2BranchError };
+  const toBranchError = (branch: 'A' | 'B', err: unknown): Pass2BranchError => {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err;
+    const rawMessage = err instanceof Error ? err.message : String(err || 'tidak diketahui');
+    return {
+      branch,
+      message: maskApiKeysInText(rawMessage, [apiKey]).slice(0, 300),
+      status: getAnalyzeErrorStatus(err),
+      code: err instanceof AnalyzeHttpError ? err.code : undefined,
+    };
+  };
+  const runTextBranch = async (): Promise<Pass2TextBranchJson> => {
+    const rawJson = await executeWithModelBackoffRetry({
+      attemptFn: async () => {
+        const raw = await callDirectGemini({
+          apiKey,
+          modelPresetId,
+          contents: [
             {
-              text: buildPass2AuditPrompt(combinedObservation, guidesText, {
-                durationSeconds,
-                compact: compactRetry,
-                auditorNotes: params.auditorNotes,
-                learningContext,
-                auditMode: params.auditMode,
-              }),
+              role: 'user',
+              parts: [
+                ...guideImageParts,
+                {
+                  text: buildPass2TextBranchPrompt(audioText, guidesText, {
+                    durationSeconds,
+                    compact: compactRetry,
+                    auditorNotes: params.auditorNotes,
+                    learningContext,
+                    auditMode: params.auditMode,
+                  }),
+                },
+              ],
             },
           ],
-        },
-      ],
-      systemInstruction: systemText,
-      responseMimeType: 'application/json',
-      responseJsonSchema: PASS2_RESPONSE_SCHEMA,
-      // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
-      thinkingLevel: compactRetry ? metadataThinkingLevel : coreThinkingLevel,
-      timeoutMs: 240_000,
-      temperature: 0.1,
+          systemInstruction: systemText,
+          responseMimeType: 'application/json',
+          responseJsonSchema: PASS2_TEXT_BRANCH_SCHEMA,
+          // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
+          thinkingLevel: compactRetry ? metadataThinkingLevel : coreThinkingLevel,
+          timeoutMs: 240_000,
+          temperature: 0.1,
+          signal,
+          onWaitProgress: (sec) =>
+            stage(
+              6,
+              'Cross-check kesesuaian skrip',
+              `Cabang A (teks/transkrip): mengaudit skrip, nominal, honorifik & timing KTP/antrean... menunggu respons Gemini ${sec} dtk (timeout 240 dtk)...`
+            ),
+        });
+        const parsed = tryParsePass2TextBranchJson(raw);
+        if (!parsed) {
+          throw new AnalyzeHttpError(
+            'truncated_json: JSON Cabang A (teks) tidak dapat diuraikan.',
+            502,
+            'truncated_json'
+          );
+        }
+        return JSON.stringify(parsed);
+      },
+      modelLabel,
+      onStatus: onStatus ?? (() => {}),
+      onStageProgress,
+      stage: { n: 6, label: 'Cross-check kesesuaian skrip' },
       signal,
-      onWaitProgress: (sec) =>
-        stage(
-          6,
-          'Cross-check kesesuaian skrip',
-          `Mengaudit checklist skrip terhadap observasi visual + audio... menunggu respons Gemini ${sec} dtk (timeout 240 dtk)...`
-        ),
-    })
-  ).trim();
+    });
+    return tryParsePass2TextBranchJson(rawJson) as Pass2TextBranchJson;
+  };
+  const runVisualBranch = async (): Promise<Pass2VisualBranchJson> => {
+    const visualObservation = `${visualText}${visionTelemetry ? `\n\nTELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
+    const rawJson = await executeWithModelBackoffRetry({
+      attemptFn: async () => {
+        const raw = await callDirectGemini({
+          apiKey,
+          modelPresetId,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  fileData: { fileUri, mimeType },
+                  ...(videoMetadata ? { videoMetadata } : {}),
+                },
+                ...guideImageParts,
+                {
+                  text: buildPass2VisualBranchPrompt(guidesText, {
+                    durationSeconds,
+                    compact: compactRetry,
+                    auditMode: params.auditMode,
+                    visualObservation,
+                  }),
+                },
+              ],
+            },
+          ],
+          // Video resolusi rendah khusus gestur/timer yang terlihat; observasi Stage 3-4 menjadi konteks pendukung di prompt.
+          mediaResolution: 'LOW',
+          thinkingLevel: metadataThinkingLevel,
+          processing,
+          responseMimeType: 'application/json',
+          responseJsonSchema: PASS2_VISUAL_BRANCH_SCHEMA,
+          timeoutMs: 240_000,
+          temperature: 0.1,
+          signal,
+          onWaitProgress: (sec) =>
+            stage(
+              6,
+              'Cross-check kesesuaian skrip',
+              `Cabang B (video resolusi rendah): mengamati senyum, eye contact, namaste/berdiri, seragam & timer... menunggu respons Gemini ${sec} dtk (timeout 240 dtk)...`
+            ),
+        });
+        const parsed = tryParsePass2VisualBranchJson(raw);
+        if (!parsed) {
+          throw new AnalyzeHttpError(
+            'truncated_json: JSON Cabang B (visual) tidak dapat diuraikan.',
+            502,
+            'truncated_json'
+          );
+        }
+        return JSON.stringify(parsed);
+      },
+      modelLabel,
+      onStatus: onStatus ?? (() => {}),
+      onStageProgress,
+      stage: { n: 6, label: 'Cross-check kesesuaian skrip' },
+      signal,
+    });
+    return tryParsePass2VisualBranchJson(rawJson) as Pass2VisualBranchJson;
+  };
+  // Kedua cabang berjalan bersamaan; kegagalan satu cabang (sesudah retry internalnya)
+  // dikembalikan sebagai error terstruktur ter-mask, bukan crash — AbortError tetap diteruskan.
+  const [textOutcome, visualOutcome] = await Promise.all([
+    runTextBranch()
+      .then((value): BranchOutcome<Pass2TextBranchJson> => ({ ok: true, value }))
+      .catch((err): BranchOutcome<Pass2TextBranchJson> => ({
+        ok: false,
+        error: toBranchError('A', err),
+      })),
+    runVisualBranch()
+      .then((value): BranchOutcome<Pass2VisualBranchJson> => ({ ok: true, value }))
+      .catch((err): BranchOutcome<Pass2VisualBranchJson> => ({
+        ok: false,
+        error: toBranchError('B', err),
+      })),
+  ]);
+  if (!textOutcome.ok) {
+    // Cabang A adalah pemilik transkrip/checklist/SLA: kegagalannya diteruskan sebagai
+    // error terstruktur (status/code asli dipertahankan) agar rantai fallback model/key existing menanganinya.
+    const aError = textOutcome.error;
+    const extra = !visualOutcome.ok
+      ? ` Cabang visual (Branch B) juga gagal: ${visualOutcome.error.message}`
+      : '';
+    throw new AnalyzeHttpError(
+      `pass2_branch_a_failed: Cabang teks (Branch A) gagal setelah percobaan ulang. ${aError.message}${extra}`,
+      aError.status,
+      aError.code
+    );
+  }
+  if (!visualOutcome.ok && (visualOutcome.error.status === 401 || visualOutcome.error.status === 403)) {
+    // Kegagalan kredensial bukan kegagalan cabang lokal: teruskan agar rotasi key existing berjalan.
+    throw new AnalyzeHttpError(
+      `pass2_branch_b_failed: Cabang visual (Branch B) gagal (${visualOutcome.error.status}). ${visualOutcome.error.message}`,
+      visualOutcome.error.status,
+      visualOutcome.error.code
+    );
+  }
+  const visualBranchError = visualOutcome.ok ? undefined : visualOutcome.error;
+  if (visualBranchError) {
+    stage(
+      6,
+      'Cross-check kesesuaian skrip',
+      `Cabang visual (Branch B) gagal: ${visualBranchError.message} Hasil cabang teks tetap dipakai.`
+    );
+  }
+  const merged = mergePass2BranchResults(
+    textOutcome.value,
+    visualOutcome.ok ? visualOutcome.value : null,
+    { visualBranchError, durationSeconds }
+  );
+  const rawText = JSON.stringify(merged);
   onProgress?.(94);
   const validatedText = postValidateRawText(rawText, durationSeconds);
 

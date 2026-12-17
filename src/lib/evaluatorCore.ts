@@ -95,7 +95,9 @@ export interface TranscriptRow {
 }
 
 export interface FindingItem {
+  quote_verbatim?: string;
   time: string;
+  speaker?: string;
   wrong: string;
   shouldBe: string;
   confidence?: 'verified' | 'uncertain';
@@ -171,11 +173,11 @@ LANGKAH 1 — EKSTRAKSI SKRIP PENUH (WAJIB SELESAI SEBELUM MENONTON/MENILAI VIDE
    - KLASIFIKASI MODE AUDIT (SEBELUM CHECKLIST): Tentukan "auditMode" dari isi SETIAP panduan yang diunggah (teks maupun gambar/foto checklist yang dilampirkan sebagai gambar): "roleplay" bila panduan terutama berisi skrip dialog/layanan, "visual_inspection" bila terutama berisi inspeksi fisik/objek/kondisi yang dapat dilihat (mis. ATM, ruangan, perangkat), "hybrid" bila unsur dialog dan inspeksi fisik sama-sama substantif. Mode ini hanya mengubah bukti yang dituntut dan prioritas pemeriksaan; DILARANG mengarang checklist khusus di luar isi panduan. "auditMode" adalah field JSON PERTAMA, sebelum "scriptChecklist".
    - Baca SETIAP file panduan yang diunggah dari awal sampai akhir: seluruh baris sheet (termasuk baris tengah dan baris paling bawah) serta seluruh halaman PDF (termasuk halaman-halaman terakhir). DILARANG berhenti di baris/halaman awal, melompati bagian tengah, atau melewatkan bagian akhir file. Panduan gambar/foto checklist WAJIB dibaca seluruh isinya apa adanya dari gambar yang dilampirkan.
    - Tentukan peran/skenario yang paling cocok (Satpam/GM, Teller, Customer Service, atau Universal Banker) beserta nama file dan sheet/halaman persisnya.
-   - Susun checklist internal berisi SELURUH poin skrip: setiap langkah wajib, setiap detail wajib (mis. nama nasabah, KTP/IKD, info antrean/produk, SLA, gestur), dan setiap larangan. DILARANG menghilangkan satu pun item, sekecil apa pun; checklist ini WAJIB ditulis sebagai field JSON berikutnya "scriptChecklist" (setelah "auditMode") sebelum kesimpulan apa pun. Tag SETIAP poin checklist dengan "evidenceType" yang benar-benar dibutuhkan untuk membuktikannya: "VISUAL" (cukup terlihat di frame), "AUDIO" (cukup terdengar), "VISUAL+AUDIO" (perlu keduanya), atau "NON_VIDEO" untuk hal yang prinsipnya tidak dapat dibuktikan dari audio/video (mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik) bila hal itu tidak ditunjukkan/didengar secara eksplisit pada video. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah dalam tiga kelompok: (1) Opening/Pembuka — sapaan/greeting awal dan perkenalan, (2) Core Transaction/Transaksi Inti — seluruh langkah, detail, nominal, dan gestur wajib di tengah, dan (3) Closing/Farewell/Penutup-Perpisahan — frasa penutup dari baris PALING BAWAH skrip/panduan (mis. "terima kasih", "ada lagi yang bisa dibantu", dan "hati-hati di jalan" bila tercantum di baris bawah panduan). Kelompok Closing/Farewell WAJIB menjadi item "scriptChecklist" tersendiri (tidak boleh digabung atau dilewatkan); bila baris penutup wajib itu tidak terucap di video, tandai "met": false.
+   - Susun checklist internal berisi SELURUH poin skrip: setiap langkah wajib, setiap detail wajib (mis. nama nasabah, KTP/IKD, info antrean/produk, SLA, gestur), dan setiap larangan. DILARANG menghilangkan satu pun item, sekecil apa pun; checklist ini WAJIB ditulis sebagai field JSON berikutnya "scriptChecklist" (setelah "auditMode") sebelum kesimpulan apa pun. Tag SETIAP poin checklist dengan "evidenceType" yang benar-benar dibutuhkan untuk membuktikannya: "VISUAL" (cukup terlihat di frame), "AUDIO" (cukup terdengar), "VISUAL+AUDIO" (perlu keduanya), atau "NON_VIDEO" untuk hal yang prinsipnya tidak dapat dibuktikan dari audio/video (mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik) bila hal itu tidak ditunjukkan/didengar secara eksplisit pada video. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah dalam tiga kelompok: (1) Opening/Pembuka — sapaan/greeting awal dan perkenalan, (2) Core Transaction/Transaksi Inti — seluruh langkah, detail, nominal, dan gestur wajib di tengah, dan (3) Closing/Farewell/Penutup-Perpisahan — frasa penutup dari baris PALING BAWAH skrip/panduan (mis. "terima kasih", "ada lagi yang bisa dibantu", dan "hati-hati di jalan" bila tercantum di baris bawah panduan). Kelompok Closing/Farewell WAJIB menjadi item "scriptChecklist" tersendiri (tidak boleh digabung atau dilewatkan); bila baris penutup wajib itu tidak terucap di video, tandai "met": false. Setiap item "scriptChecklist" WAJIB memakai urutan Quote-Then-Score persis "quote_verbatim" -> "timestamp" -> "speaker" -> "reasoning" -> "met" (setelah label "point"): kutip ucapan/bukti persis dari observasi/transkrip TERLEBIH DAHULU pada "quote_verbatim" (bukti visual murni: observasi visual persis; poin tidak muncul atau NON_VIDEO tidak ditunjukkan: "" — DILARANG mengarang kutipan), lalu "timestamp" dan "speaker" (pembicara/pelaku kutipan, termasuk honorifik dinamis Bapak/Ibu/Mas/Mbak bila terdengar; "" untuk visual murni/NON_VIDEO), barulah "reasoning" (alasan substantif) dan terakhir status "met". DILARANG menentukan "met" sebelum "quote_verbatim" diisi jujur.
 LANGKAH 2 — CROSS-CHECK VIDEO TITIK PER TITIK (BARU BOLEH DIMULAI SETELAH LANGKAH 1 TUNTAS):
    - Audit audio "transcript" [MM:SS] dan visual video terhadap SETIAP poin checklist hasil Langkah 1 — termasuk setiap poin wajib produk, syarat/ketentuan, nominal/biaya/fitur, dan prosedur SOP dari panduan mingguan — dari 00:00 hingga akhir video, satu per satu tanpa menggabung atau melompati poin. Setiap item "scriptChecklist" dan "findings" WAJIB menyertakan bukti timestamp persis [MM:SS] dari "transcript" atau frame video (kosongkan timestamp hanya jika poin benar-benar tidak muncul atau berstatus NON_VIDEO). Khususnya pada detik-detik akhir, verifikasi frasa Closing/Farewell dari baris paling bawah skrip (mis. "hati-hati di jalan" bila ada di panduan) benar-benar terucap dan tertranskrip, bukan diasumsikan ada hanya karena transaksi inti selesai.
-   - Bedakan secara tegas antara "tidak diucapkan petugas" vs "audio tidak jelas": (a) bila audio jernih dan momennya terlewati tanpa ucapan maupun gerak bibir yang sesuai, catat sebagai "tidak diucapkan petugas" ("met": false, masuk "findings" & "whatsappLines"); (b) bila segmen tertutupi bising/adzan/terputus ("[tidak terdengar jelas]"), periksa gerak bibir/konteks terlebih dahulu — bila tetap tidak dapat dipastikan, nyatakan eksplisit "audio tidak jelas" pada "evidence"/"aiAccuracyReason" (gunakan confidence "uncertain" bila dicatat di "findings"), dan DILARANG memasukkan masalah audio/artikulasi ke "whatsappLines".
-   - Mode "visual_inspection" (dan porsi inspeksi pada "hybrid"): prioritaskan bukti visual frame-demi-frame (kondisi/posisi/label/indikator/tindakan pada objek dan hasil uji yang terlihat di kamera). Poin dialog dan SLA HANYA dinilai bila panduan memang memuatnya; bila observasi audio (Stage 5) hanya berisi musik latar tanpa narasi/dialog, JANGAN menilai dialog/SLA hilang — narasi yang benar-benar ada tetap ditranskripsikan dan dinilai bila relevan. Poin "NON_VIDEO" yang tidak ditunjukkan pada video ditandai jujur: "met": false, "timestamp": "", "evidence": "Tidak dapat diverifikasi dari video"; poin seperti itu DILARANG dijadikan "findings"/"whatsappLines" dan TIDAK menurunkan "aiAccuracyScore". Bila poin NON_VIDEO ternyata ditunjukkan secara eksplisit di kamera (mis. uji kunci terlihat), nilai dari bukti visual itu apa adanya.
+   - Bedakan secara tegas antara "tidak diucapkan petugas" vs "audio tidak jelas": (a) bila audio jernih dan momennya terlewati tanpa ucapan maupun gerak bibir yang sesuai, catat sebagai "tidak diucapkan petugas" ("met": false, masuk "findings" & "whatsappLines"); (b) bila segmen tertutupi bising/adzan/terputus ("[tidak terdengar jelas]"), periksa gerak bibir/konteks terlebih dahulu — bila tetap tidak dapat dipastikan, nyatakan eksplisit "audio tidak jelas" pada "reasoning"/"aiAccuracyReason" (gunakan confidence "uncertain" bila dicatat di "findings"), dan DILARANG memasukkan masalah audio/artikulasi ke "whatsappLines".
+   - Mode "visual_inspection" (dan porsi inspeksi pada "hybrid"): prioritaskan bukti visual frame-demi-frame (kondisi/posisi/label/indikator/tindakan pada objek dan hasil uji yang terlihat di kamera). Poin dialog dan SLA HANYA dinilai bila panduan memang memuatnya; bila observasi audio (Stage 5) hanya berisi musik latar tanpa narasi/dialog, JANGAN menilai dialog/SLA hilang — narasi yang benar-benar ada tetap ditranskripsikan dan dinilai bila relevan. Poin "NON_VIDEO" yang tidak ditunjukkan pada video ditandai jujur: "met": false, "timestamp": "", "reasoning": "Tidak dapat diverifikasi dari video"; poin seperti itu DILARANG dijadikan "findings"/"whatsappLines" dan TIDAK menurunkan "aiAccuracyScore". Bila poin NON_VIDEO ternyata ditunjukkan secara eksplisit di kamera (mis. uji kunci terlihat), nilai dari bukti visual itu apa adanya.
    - Tetap terapkan penilaian substantif/anti-nitpicking (poin 2): poin skrip yang terpenuhi dengan diksi/urutan berbeda tetap dianggap SESUAI.
    - DILARANG menyimpulkan "Tidak ada revisi, sudah sesuai semua kriteria." sebelum seluruh poin checklist Langkah 1 diverifikasi terhadap video.
 
@@ -224,7 +226,7 @@ Kembalikan SATU objek JSON dengan struktur persis berikut:
 {
   "auditMode": "roleplay | visual_inspection | hybrid",
   "scriptChecklist": [
-    { "point": "Poin wajib skrip", "evidenceType": "VISUAL | AUDIO | VISUAL+AUDIO | NON_VIDEO", "met": true, "timestamp": "MM:SS", "evidence": "Bukti singkat dari observasi/transkrip; untuk NON_VIDEO yang tidak ditunjukkan tulis persis: Tidak dapat diverifikasi dari video" }
+    { "point": "Poin wajib skrip", "quote_verbatim": "Kutipan persis ucapan/bukti observasi (kosong bila poin tidak muncul/NON_VIDEO tidak ditunjukkan)", "timestamp": "MM:SS", "speaker": "Teller | CS | Satpam/GM | Universal Banker | Nasabah", "reasoning": "Alasan substantif terpenuhi/tidak berdasarkan kutipan di atas; untuk NON_VIDEO yang tidak ditunjukkan tulis persis: Tidak dapat diverifikasi dari video", "met": true, "evidenceType": "VISUAL | AUDIO | VISUAL+AUDIO | NON_VIDEO" }
   ],
   "isMismatch": false,
   "mismatchReason": "",
@@ -236,7 +238,7 @@ Kembalikan SATU objek JSON dengan struktur persis berikut:
     { "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "(Catatan gestur singkat jika ada) \\"Isi ucapan lengkap sesuai dialog\\"" }
   ],
   "findings": [
-    { "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah", "confidence": "verified | uncertain" }
+    { "quote_verbatim": "Kutipan persis ucapan/bukti yang salah/hilang (kosong bila poin benar-benar tidak muncul)", "time": "MM:SS", "speaker": "Teller | CS | Satpam/GM | Universal Banker | Nasabah", "wrong": "Penjelasan singkat (reasoning)", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah", "confidence": "verified | uncertain" }
   ],
   "aiAccuracyScore": 85,
   "aiAccuracyReason": "Alasan konkret pengurangan skor akurasi AI (sebutkan poin SOP/produk atau segmen [MM:SS] spesifik yang audio/visualnya tidak jelas, temuan uncertain, selisih timestamp/SLA, atau mismatch re-verify; jika 100 atau tanpa kendala, jelaskan dasar kepastiannya)",
@@ -433,7 +435,7 @@ ${(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}${glo
 OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON):
 
 ## TRANSKRIP AUDIO VERBATIM (KRONOLOGIS)
-- Tulis SELURUH ucapan yang benar-benar terdengar dari [${offsetLabel}] sampai detik terakhir audio, berurutan, setiap baris diawali timestamp [MM:SS] pada timeline audio/video asli (tambah offset chunk di bawah bila ada).${offsetNote}
+- Tulis SELURUH ucapan yang benar-benar terdengar dari awal audio sampai detik terakhir audio, berurutan, setiap baris diawali timestamp [MM:SS] pada timeline audio/video asli (offset chunk konkret, bila audio ini potongan video, dicantumkan pada DATA DINAMIS di akhir prompt).
 - DENGARKAN SAMPAI DETIK TERAKHIR: tetap transkripsikan kata-per-kata baris penutup/perpisahan yang terdengar (mis. "terima kasih", "ada lagi yang bisa dibantu", "hati-hati di jalan", salam penutup) pada timestamp-nya; jangan mengarang baris penutup yang tidak terdengar.
 - Format tiap baris: [MM:SS] Peran: "isi ucapan persis yang terdengar". Label peran pembicara: Satpam/GM, Teller, CS, Universal Banker, atau Nasabah (sertakan sapaan Bapak/Ibu/Mas/Mbak bila terdengar).
 - Transkripsikan PERSIS kata, angka, nama, nominal rupiah, dan digit yang terdengar. DILARANG KERAS mengautokoreksi angka/nama dari skrip di atas, judul, atau ekspektasi alur. Dengarkan ekstra teliti akhiran angka bahasa Indonesia seperti "lima puluh", "dua puluh", "lima ratus", dan "lima ribu", dan tulis nominal apa adanya (mis. audio menyebut "enam belas juta tiga ratus lima puluh ribu" -> '16.350.000').
@@ -444,10 +446,10 @@ OUTPUT WAJIB berupa teks terstruktur (BUKAN JSON):
   - Nama nasabah (dan nama pegawai): eja per bunyi/suku kata persis seperti yang terucap; dilarang mengganti nama nasabah dengan nama dari skrip/nametag bila nama itu tidak benar-benar terdengar.
   - Bila nominal rupiah, gram/rate, tanggal, atau nama nasabah tidak terdengar jelas karena bising, tulis persis "[tidak terdengar jelas]" pada bagian/ts tersebut — JANGAN menebak angka/nama pengganti.
 - Jika suatu segmen benar-benar tidak dapat didengar (tertutup bising/adzan/terputus), tulis "(tidak terdengar jelas)" pada timestamp tersebut. Jangan mengarang kata/kalimat. Khusus untuk bunyi yang tertutup bising, output persis "[tidak terdengar jelas]" — dilarang mengarang isi segmen tersebut.
-- Istilah khas BRI (BRImo, IKD, Form WIC, Simpedes, BritAma, QRIS, KUR, Kupedes, Satpam/GM, Teller, CS, Universal Banker) hanya untuk memetakan kata yang memang terdengar jelas, BUKAN untuk menambah kata yang tidak diucapkan.${vocalNote}${auditMode === 'visual_inspection' ? `\n- MODE VISUAL_INSPECTION: bila audio HANYA berisi musik latar tanpa narasi/dialog, tulis tepat satu baris [${offsetLabel}] Peserta: "(hanya musik latar, tanpa narasi/dialog)" dan jangan mentranskripsikan musik atau mengarang dialog; bila ada narasi/dialog/penjelasan yang terdengar, transkripsikan verbatim seperti biasa.` : ''}
+- Istilah khas BRI (BRImo, IKD, Form WIC, Simpedes, BritAma, QRIS, KUR, Kupedes, Satpam/GM, Teller, CS, Universal Banker) hanya untuk memetakan kata yang memang terdengar jelas, BUKAN untuk menambah kata yang tidak diucapkan.${vocalNote}${auditMode === 'visual_inspection' ? `\n- MODE VISUAL_INSPECTION: bila audio HANYA berisi musik latar tanpa narasi/dialog, tulis tepat satu baris [MM:SS] Peserta: "(hanya musik latar, tanpa narasi/dialog)" dan jangan mentranskripsikan musik atau mengarang dialog; bila ada narasi/dialog/penjelasan yang terdengar, transkripsikan verbatim seperti biasa.` : ''}
 
 ATURAN AUDIO-ONLY PASS:
-- Jangan melaporkan gestur/postur/objek, jangan menilai benar/salah terhadap skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terdengar, verbatim [MM:SS], dari awal sampai akhir audio.${longNote}`;
+- Jangan melaporkan gestur/postur/objek, jangan menilai benar/salah terhadap skrip, dan jangan membuat temuan (findings). Cukup laporkan apa yang terdengar, verbatim [MM:SS], dari awal sampai akhir audio.${offsetSec > 0 ? `\n\n[DATA DINAMIS CHUNK — per-potongan, BUKAN bagian transkrip statis]${offsetNote}` : ''}${longNote}`;
 }
 
 export interface TranscriptPolishOptions {
@@ -555,7 +557,7 @@ ATURAN KETAT — ANTI-HALUSINASI (WAJIB):
 - Bila bunyi/ejaan meragukan, pertahankan kata dari teks STT apa adanya atau tulis "[tidak terdengar jelas]" pada bagian itu — jangan menebak pengganti.
 
 PENGISIAN GAP PANJANG >8 DETIK (WAJIB DIPERIKSA — SATU-SATUNYA IZIN MENAMBAH BARIS):
-- Periksa setiap gap > 8 detik (lebih dari 8 detik): (a) antara dua timestamp Deepgram berurutan yang selisihnya >8 detik, (b) di awal chunk — dari awal audio/rentang segmen sampai timestamp Deepgram pertama, dan (c) di akhir chunk — dari timestamp Deepgram terakhir sampai akhir audio/rentang segmen.${gapNote}
+- Periksa setiap gap > 8 detik (lebih dari 8 detik): (a) antara dua timestamp Deepgram berurutan yang selisihnya >8 detik, (b) di awal chunk — dari awal audio/rentang segmen sampai timestamp Deepgram pertama, dan (c) di akhir chunk — dari timestamp Deepgram terakhir sampai akhir audio/rentang segmen. Daftar gap terdeteksi pada segmen ini dicantumkan pada DATA DINAMIS di akhir prompt (setelah teks STT) agar prefix statis prompt tetap identik untuk cache.
 - Pada setiap gap tersebut, dengarkan audio pada intervalnya. Bila ada ucapan yang JELAS terdengar dan terlewat oleh Deepgram, transkripsikan kata demi kata dari audio, tentukan Petugas vs Nasabah dari suara aktual dan konteks percakapan, lalu sisipkan sebagai baris baru berformat [MM:SS] Petugas: "..." atau [MM:SS] Nasabah: "..." pada posisi urutan kronologis yang benar (di antara baris skeleton di sekitarnya, atau sebelum baris pertama / sesudah baris terakhir). Timestamp baris sisipan adalah waktu mulai ucapan itu pada timeline absolut — perkirakan dari posisi bunyinya di antara timestamp Deepgram di sekitarnya (atau dari rentang segmen bila diketahui); jangan menghitung ulang dari 00:00 bila rentang segmen diketahui.
 - Bila dalam satu gap ada dua pembicara atau beberapa giliran bicara, pisahkan menjadi satu baris per giliran bicara, masing-masing dengan timestamp dan label Petugas/Nasabah sendiri, tetap dalam urutan kronologis.
 - Bila pada gap terdengar ada ucapan tetapi teredam/bising sehingga kata-katanya tidak jelas, sisipkan tepat satu baris [MM:SS] Petugas: "[tidak terdengar jelas]" atau [MM:SS] Nasabah: "[tidak terdengar jelas]" (label peran ditentukan dari suara/konteks bila dapat ditentukan) — jangan menebak isi kata yang teredam itu.
@@ -572,10 +574,10 @@ FORMAT OUTPUT (WAJIB):
 - Keluarkan HANYA baris transkrip yang sudah dipoles — tanpa penjelasan, tanpa JSON, tanpa temuan/findings, tanpa mengulang teks ALL-CAPS mentah Deepgram.
 - Satu baris per giliran bicara dengan format: [MM:SS] Peran: "isi ucapan dengan ejaan & tanda baca bersih". Pertahankan timestamp [MM:SS] dari teks Deepgram; bila satu baris Speaker N Deepgram menggabungkan dua pembicara (mis. petugas bertanya lalu nasabah menjawab dalam satu baris yang sama), pisahkan menjadi entri Petugas dan Nasabah terpisah dengan timestamp [MM:SS] yang akurat sesuai audio. Baris sisipan gap >8 detik memakai format yang sama ([MM:SS] Petugas/Nasabah: "...") dan ditempatkan dalam urutan kronologis di antara baris Deepgram di sekitarnya.
 - Jangan mengunci satu nomor Speaker N ke satu peran saja di seluruh output (diarisasi Deepgram sering menggabungkan kedua pembicara ke nomor Speaker yang sama). Tentukan Petugas vs Nasabah untuk setiap ucapan — termasuk ucapan pada baris sisipan gap — berdasarkan suara aktual di audio dan konteks percakapan: Petugas = pegawai BRI yang melayani; Nasabah = pihak yang dilayani (termasuk respons singkat seperti "Ada, Mbak", "Sudah cukup, Mbak", atau pertanyaan/konfirmasi dari nasabah wajib dilabeli Nasabah). Jangan menciptakan label peran ketiga dan jangan mengganti nama orang dengan nama dari skrip.
-- Ubah seluruh teks ALL-CAPS menjadi kalimat Bahasa Indonesia normal (huruf kapital hanya di awal kalimat dan nama/istilah khusus seperti Bank BRI, BRImo), tambahkan tanda baca yang wajar, dan jangan menerjemahkan/menulis ulang makna ucapan.${rangeNote}
+- Ubah seluruh teks ALL-CAPS menjadi kalimat Bahasa Indonesia normal (huruf kapital hanya di awal kalimat dan nama/istilah khusus seperti Bank BRI, BRImo), tambahkan tanda baca yang wajar, dan jangan menerjemahkan/menulis ulang makna ucapan.
 
 [B] TEKS VERBATIM STT (GROUND TRUTH — JANGAN DITIMPA TEKS MENTAH/ALL-CAPS INI PADA OUTPUT):
-${deepgramText || '(teks STT kosong)'}`;
+${deepgramText || '(teks STT kosong)'}${gapNote || rangeNote ? `\n\n[DATA DINAMIS SEGMEN — rentang/gap segmen ini, BUKAN bagian transkrip]${gapNote}${rangeNote}` : ''}`;
 }
 
 /**
@@ -589,8 +591,8 @@ export function buildPass2AuditPrompt(
 ): string {
   const { durationSeconds, compact = false, auditorNotes, learningContext, auditMode: auditModeHint } = options;
   const auditModeNote = auditModeHint
-    ? `\n- MODE AUDIT (Stage 1): Petunjuk klasifikasi awal panduan ini adalah "${auditModeHint}". Putuskan "auditMode" final dari isi panduan teks dan gambar yang dilampirkan (roleplay = terutama dialog/layanan; visual_inspection = terutama inspeksi fisik/objek/kondisi; hybrid = keduanya substantif) dan tulis sebagai field JSON PERTAMA. Tag setiap poin "scriptChecklist" dengan "evidenceType": "VISUAL", "AUDIO", "VISUAL+AUDIO", atau "NON_VIDEO" (hal yang tidak dapat dibuktikan dari audio/video, mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik bila tidak ditunjukkan pada video). Pada visual_inspection (dan porsi inspeksi hybrid), prioritaskan bukti visual frame-demi-frame; poin dialog/SLA hanya dinilai bila panduan memuatnya, dan bila Stage 5 hanya berisi musik latar tanpa narasi/dialog JANGAN menilai dialog/SLA hilang. Poin NON_VIDEO yang tidak ditunjukkan video: "met": false, "timestamp": "", "evidence": "Tidak dapat diverifikasi dari video" — tanpa findings/whatsappLines untuk poin itu dan tanpa menurunkan aiAccuracyScore; bila poin NON_VIDEO ditunjukkan eksplisit di kamera (mis. uji kunci terlihat), nilai dari bukti visual tersebut.`
-    : `\n- MODE AUDIT (Stage 1): Klasifikasikan panduan ini ke dalam "auditMode" (field JSON PERTAMA): "roleplay" (terutama dialog/layanan), "visual_inspection" (terutama inspeksi fisik/objek/kondisi), atau "hybrid" (keduanya substantif). Tag setiap poin "scriptChecklist" dengan "evidenceType": "VISUAL", "AUDIO", "VISUAL+AUDIO", atau "NON_VIDEO" (mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik bila tidak ditunjukkan pada video). Pada visual_inspection, prioritaskan bukti visual; hanya nilai dialog/SLA bila panduan memuatnya, dan musik latar saja pada Stage 5 bukan kegagalan dialog/SLA. Poin NON_VIDEO yang tidak ditunjukkan video: "met": false, "timestamp": "", "evidence": "Tidak dapat diverifikasi dari video", tanpa findings/whatsappLines dan tanpa menurunkan aiAccuracyScore.`;
+    ? `\n- MODE AUDIT (Stage 1): Petunjuk klasifikasi awal panduan ini adalah "${auditModeHint}". Putuskan "auditMode" final dari isi panduan teks dan gambar yang dilampirkan (roleplay = terutama dialog/layanan; visual_inspection = terutama inspeksi fisik/objek/kondisi; hybrid = keduanya substantif) dan tulis sebagai field JSON PERTAMA. Tag setiap poin "scriptChecklist" dengan "evidenceType": "VISUAL", "AUDIO", "VISUAL+AUDIO", atau "NON_VIDEO" (hal yang tidak dapat dibuktikan dari audio/video, mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik bila tidak ditunjukkan pada video). Pada visual_inspection (dan porsi inspeksi hybrid), prioritaskan bukti visual frame-demi-frame; poin dialog/SLA hanya dinilai bila panduan memuatnya, dan bila Stage 5 hanya berisi musik latar tanpa narasi/dialog JANGAN menilai dialog/SLA hilang. Poin NON_VIDEO yang tidak ditunjukkan video: "met": false, "timestamp": "", "reasoning": "Tidak dapat diverifikasi dari video" — tanpa findings/whatsappLines untuk poin itu dan tanpa menurunkan aiAccuracyScore; bila poin NON_VIDEO ditunjukkan eksplisit di kamera (mis. uji kunci terlihat), nilai dari bukti visual tersebut.`
+    : `\n- MODE AUDIT (Stage 1): Klasifikasikan panduan ini ke dalam "auditMode" (field JSON PERTAMA): "roleplay" (terutama dialog/layanan), "visual_inspection" (terutama inspeksi fisik/objek/kondisi), atau "hybrid" (keduanya substantif). Tag setiap poin "scriptChecklist" dengan "evidenceType": "VISUAL", "AUDIO", "VISUAL+AUDIO", atau "NON_VIDEO" (mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik bila tidak ditunjukkan pada video). Pada visual_inspection, prioritaskan bukti visual; hanya nilai dialog/SLA bila panduan memuatnya, dan musik latar saja pada Stage 5 bukan kegagalan dialog/SLA. Poin NON_VIDEO yang tidak ditunjukkan video: "met": false, "timestamp": "", "reasoning": "Tidak dapat diverifikasi dari video", tanpa findings/whatsappLines dan tanpa menurunkan aiAccuracyScore.`;
   const auditorNote = String(auditorNotes || '').trim().slice(0, 4000);
   const auditorNoteSection = auditorNote
     ? `\n\n[CATATAN KHUSUS AUDITOR — ATURAN PENILAIAN WAJIB (MANDATORY GRADING RULES)]\nAuditor menetapkan aturan berikut dan Anda WAJIB menerapkannya pada grading (scriptChecklist, findings, slaStatus, whatsappLines) di atas toleransi default bila dinyatakan eksplisit di sini. Catatan ini TIDAK boleh membuat Anda mengarang dialog/bukti yang tidak ada pada observasi Tahap 1:\n${auditorNote}`
@@ -608,8 +610,21 @@ export function buildPass2AuditPrompt(
     ? `\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin, "findings" to the point, dan "fullReport" maksimal 3 paragraf agar JSON tidak terpotong; "scriptChecklist" tetap wajib lengkap untuk seluruh poin skrip; dalam mode ringkas pun baris Closing/Farewell di detik terakhir (mis. "hati-hati di jalan" bila wajib di skrip) tetap wajib dipertahankan di dalam batas itu pada "transcript" dan "scriptChecklist", jangan dibuang.]`
     : '';
 
+  const durationNote =
+    durationSeconds && Number.isFinite(durationSeconds)
+      ? `\n\n[DATA DINAMIS VIDEO — metadata per-video, BUKAN bagian observasi] Durasi total video: ${formatDuration(durationSeconds)} (${Math.round(durationSeconds)} detik); seluruh timestamp tidak boleh melebihi durasi ini dan "total MM:SS" pada slaStatus memakai angka ini.`
+      : '';
+
+  // Urutan cache Gemini: prefix STATIS (panduan [B] + glosarium + aturan rubrik + few-shot koreksi)
+  // selalu mendahului data dinamis per-video (observasi [A] + metadata durasi di akhir).
   return `TAHAP 2 DARI 2 — AUDIT KESESUAIAN SKRIP (TEKS SAJA, TANPA VIDEO).
-Anda menerima (A) hasil observasi video murni dari Tahap 1 (Visual/Movement Pass + Audio-Only Pass) dan (B) kumpulan file panduan/skrip resmi. Lakukan audit skrip HANYA berdasarkan kedua bahan ini, dengan mengikuti SELURUH aturan evaluasi pada system instruction.
+Anda menerima (B) kumpulan file panduan/skrip resmi dan (A) hasil observasi video murni dari Tahap 1 (Visual/Movement Pass + Audio-Only Pass). Lakukan audit skrip HANYA berdasarkan kedua bahan ini, dengan mengikuti SELURUH aturan evaluasi pada system instruction. Bagian [B] panduan berikut adalah bahan statis yang sama untuk semua video pada kumpulan panduan yang sama; observasi per-video [A] ditempatkan PALING AKHIR pada prompt ini bersama metadata dinamisnya.
+
+[B] KUMPULAN FILE PANDUAN / SKRIP RESMI (statis per kumpulan panduan; panduan gambar/foto checklist, bila ada, dilampirkan sebagai bagian gambar pada prompt ini dan WAJIB dibaca sebagai bagian dari [B]):
+${guidesText.trim() || '(tidak ada file panduan teks yang dilampirkan)'}
+
+GLOSARIUM BRI (statis — alat bantu dengar/istilah saja, BUKAN sumber dialog/angka; transkrip dan bukti tetap literal dari observasi [A]):
+${BRI_GLOSSARY_HINTS}
 
 ATURAN WAJIB TAHAP 2:
 - SCENARIO LOCK (WAJIB, sebelum mengisi "scriptChecklist"): Identifikasi dan kunci TEPAT SATU peran + skenario/sheet persis dari [B] yang cocok dengan observasi [A], lalu tulis persis pada "guideFile". "scriptChecklist", "findings", "slaStatus", dan "whatsappLines" HANYA dari peran+skenario/sheet terkunci itu — abaikan sepenuhnya (strictly ignore) poin checklist milik sheet/skenario/peran lain di [B]; dilarang mencampur/menggabungkan skenario atau menuntut poin skenario lain. Bila tidak ada skenario yang cocok di [B], set "isMismatch": true, jangan memilih skenario terdekat.
@@ -620,17 +635,18 @@ ATURAN WAJIB TAHAP 2:
 - Terapkan penilaian substantif/anti-nitpicking sesuai aturan: toleransi diksi/sinonim/urutan selama poin wajib tersampaikan, dan toleransi audio kurang jelas/aksen daerah.
 - Jika video/roleplay tidak cocok dengan panduan yang diunggah, set "isMismatch": true dan isi "mismatchReason".
 - JANGAN mengembalikan "Tidak ada revisi, sudah sesuai semua kriteria." bila masih ada nama/nominal/langkah wajib yang terlewat atau salah.
-- TARGETED RE-VERIFY (Stage 7, maks 1x): Setelah "scriptChecklist" dan "findings" selesai, tentukan "needsReverify" dan "reverifyRanges". Set "needsReverify": true bila ada poin scriptChecklist yang "met": false ATAU bukti suatu poin terasa salah dengar (misheard) / meragukan dari transkrip audio — misalnya evidence "(tidak terdengar jelas)", nominal/nama yang bertentangan antarbaris, atau angka yang mirip bunyinya — sehingga perlu didengarkan ulang sekali pada rentangnya. Untuk setiap kasus seperti itu isi "reverifyRanges" dengan { "startSec": detikMulai, "endSec": detikSelesai, "reason": "poin/nominal/nama yang gagal atau terasa salah dengar" } memakai detik pada timeline video asli (startSec < endSec; sertakan konteks secukupnya di sekeliling bukti, mis. beberapa detik sebelum-sesudah). Set "needsReverify": false dan "reverifyRanges": [] bila semua poin terverifikasi jelas. "reverifyRanges" adalah sinyal audit internal untuk satu kali pengecekan ulang audio terarget — DILARANG memasukkan alasan reverify/artikulasi/audio kurang jelas ke "whatsappLines", dan diagnosis akhir tetap dari hasil cross-check ini.
+- TARGETED RE-VERIFY (Stage 7, maks 1x): Setelah "scriptChecklist" dan "findings" selesai, tentukan "needsReverify" dan "reverifyRanges". Set "needsReverify": true bila ada poin scriptChecklist yang "met": false ATAU bukti suatu poin terasa salah dengar (misheard) / meragukan dari transkrip audio — misalnya reasoning "(tidak terdengar jelas)", nominal/nama yang bertentangan antarbaris, atau angka yang mirip bunyinya — sehingga perlu didengarkan ulang sekali pada rentangnya. Untuk setiap kasus seperti itu isi "reverifyRanges" dengan { "startSec": detikMulai, "endSec": detikSelesai, "reason": "poin/nominal/nama yang gagal atau terasa salah dengar" } memakai detik pada timeline video asli (startSec < endSec; sertakan konteks secukupnya di sekeliling bukti, mis. beberapa detik sebelum-sesudah). Set "needsReverify": false dan "reverifyRanges": [] bila semua poin terverifikasi jelas. "reverifyRanges" adalah sinyal audit internal untuk satu kali pengecekan ulang audio terarget — DILARANG memasukkan alasan reverify/artikulasi/audio kurang jelas ke "whatsappLines", dan diagnosis akhir tetap dari hasil cross-check ini.
 - CONFIDENCE PER TEMUAN (WAJIB): Setiap item "findings" WAJIB menyertakan "confidence": "verified" hanya bila didukung kutipan transkrip audio yang jelas atau bukti visual yang jelas pada timestamp itu; "uncertain" bila bersumber dari audio kurang jelas/"(tidak terdengar jelas)", visual terhalang/oklusi, lip-sync tanpa bunyi jelas, atau bukti meragukan. Jangan menandai "verified" untuk temuan yang buktinya ragu.
 - SLA MATEMATIKA KETAT: Hitung durasi inti secara matematis: core = total durasi video − detik idle sebelum greeting − durasi segmen edukasi produk; 0 ≤ core ≤ total. Seluruh timestamp [MM:SS] pada "transcript", "findings", dan "scriptChecklist" DILARANG melebihi total durasi video. Tulis slaStatus sebagai "LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)" dengan verdict sesuai perbandingan core terhadap batas maksimal. Pengecualian mode visual_inspection (dan hybrid untuk porsi inspeksi): bila panduan tidak memuat batas SLA, JANGAN mengarang batas — tulis slaStatus sebagai "TIDAK ADA BATAS SLA DI PANDUAN (total MM:SS)".
 - AI ACCURACY SCORE JUJUR (1-100): Isi "aiAccuracyScore" (integer 1-100) dan "aiAccuracyReason" TEPAT SATU KALIMAT. Skor HARUS diturunkan secara jujur bila ada segmen audio/visual tidak jelas, proporsi temuan "uncertain" yang besar, koreksi timestamp/SLA, atau mismatch pada re-verify Stage 7; jangan beri 100 bila ada keraguan bukti. Skor akhir akan dihitung ulang secara deterministik pada post-validasi.
-- REASONING-FIRST: Setelah "auditMode", field "scriptChecklist" WAJIB diisi lebih dulu dengan mengaudit SETIAP poin wajib skrip satu per satu — { "point": poin skrip, "evidenceType": "VISUAL|AUDIO|VISUAL+AUDIO|NON_VIDEO", "met": true/false, "timestamp": "MM:SS bukti terpenuhi (atau \"\" bila tidak terpenuhi)", "evidence": "kutipan/bukti observasi" } — SEBELUM menulis "transcript", "findings", "slaStatus", "whatsappLines", dan "fullReport". Turunkan "findings" dari poin yang "met": false; poin yang "met": true tidak boleh menjadi temuan. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah ketiga kelompok Opening (sapaan/greeting awal), Core Transaction (langkah/detail/gestur inti), dan Closing/Farewell (frasa penutup dari baris PALING BAWAH skrip/panduan — khususnya baris wajib seperti "hati-hati di jalan", "terima kasih", atau "ada lagi yang bisa dibantu" bila tercantum di panduan). Item Closing/Farewell WAJIB ada sebagai poin tersendiri; bila frasa penutup wajib dari baris bawah itu tidak terucap/terbukti di observasi Tahap 1, tandai "met": false (sehingga turun menjadi temuan) dan DILARANG menyatakan sudah sesuai semua kriteria.
+- QUOTE-THEN-SCORE: Setelah "auditMode", field "scriptChecklist" WAJIB diisi lebih dulu dengan mengaudit SETIAP poin wajib skrip satu per satu — SEBELUM menulis "transcript", "findings", "slaStatus", "whatsappLines", dan "fullReport". Setiap item WAJIB memakai urutan field persis { "point": poin skrip, "quote_verbatim": kutipan persis ucapan/bukti dari observasi [A], "timestamp": "MM:SS", "speaker": pembicara/pelaku kutipan, "reasoning": alasan substantif terpenuhi/tidak, "met": true/false, "evidenceType": "VISUAL|AUDIO|VISUAL+AUDIO|NON_VIDEO" }: kutip DULU pada "quote_verbatim" (verbatim dari [A]; bukti visual murni: observasi visual persis; poin tidak muncul/NON_VIDEO tak ditunjukkan: "" — jangan mengarang kutipan), lalu "timestamp" dan "speaker" (Satpam/GM | Teller | CS | Universal Banker | Nasabah, termasuk honorifik dinamis Bapak/Ibu/Mas/Mbak sesuai sosok nasabah bila terdengar; "" untuk visual murni/NON_VIDEO), barulah "reasoning" dan terakhir status "met" — DILARANG menentukan "met" sebelum "quote_verbatim" diisi jujur. Turunkan "findings" hanya dari poin yang "met": false, dengan urutan yang sama: "quote_verbatim" -> "time" -> "speaker" -> "wrong" -> "shouldBe" -> "confidence"; poin yang "met": true tidak boleh menjadi temuan. Dalam "scriptChecklist" WAJIB ekstrak dan verifikasi secara eksplisit dan terpisah ketiga kelompok Opening (sapaan/greeting awal), Core Transaction (langkah/detail/gestur inti), dan Closing/Farewell (frasa penutup dari baris PALING BAWAH skrip/panduan — khususnya baris wajib seperti "hati-hati di jalan", "terima kasih", atau "ada lagi yang bisa dibantu" bila tercantum di panduan). Item Closing/Farewell WAJIB ada sebagai poin tersendiri; bila frasa penutup wajib dari baris bawah itu tidak terucap/terbukti di observasi Tahap 1, tandai "met": false (sehingga turun menjadi temuan) dan DILARANG menyatakan sudah sesuai semua kriteria.
+${auditorNoteSection}${learningContextSection}
 
 FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field persis berikut:
 {
   "auditMode": "roleplay | visual_inspection | hybrid",
   "scriptChecklist": [
-    { "point": "Poin wajib skrip", "evidenceType": "VISUAL | AUDIO | VISUAL+AUDIO | NON_VIDEO", "met": true, "timestamp": "MM:SS", "evidence": "Bukti singkat dari observasi/transkrip; untuk NON_VIDEO yang tidak ditunjukkan tulis persis: Tidak dapat diverifikasi dari video" }
+    { "point": "Poin wajib skrip", "quote_verbatim": "Kutipan persis ucapan/bukti dari observasi [A] (kosong bila poin tidak muncul/NON_VIDEO tidak ditunjukkan)", "timestamp": "MM:SS", "speaker": "Teller | CS | Satpam/GM | Universal Banker | Nasabah", "reasoning": "Alasan substantif terpenuhi/tidak berdasarkan kutipan di atas; untuk NON_VIDEO yang tidak ditunjukkan tulis persis: Tidak dapat diverifikasi dari video", "met": true, "evidenceType": "VISUAL | AUDIO | VISUAL+AUDIO | NON_VIDEO" }
   ],
   "isMismatch": false,
   "mismatchReason": "",
@@ -639,7 +655,7 @@ FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field pers
   "slaStatus": "LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)",
   "technicalStatus": "Ringkasan gestur wajib, full-body, eye contact, tanpa cut/membaca skrip",
   "transcript": [{ "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "Isi ucapan lengkap sesuai observasi" }],
-  "findings": [{ "time": "MM:SS", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah", "confidence": "verified | uncertain" }],
+  "findings": [{ "quote_verbatim": "Kutipan persis ucapan/bukti yang salah/hilang (kosong bila poin benar-benar tidak muncul)", "time": "MM:SS", "speaker": "Teller | CS | Satpam/GM | Universal Banker | Nasabah", "wrong": "Penjelasan singkat (reasoning)", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah", "confidence": "verified | uncertain" }],
   "needsReverify": false,
   "reverifyRanges": [],
   "whatsappLines": ["Nama Peserta / Cabang / Unit Kerja", "MM:SS - Inti kesalahan/perbaikan"],
@@ -648,11 +664,145 @@ FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field pers
   "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia"
 }
 
-[A] HASIL OBSERVASI VIDEO TAHAP 1 (SUMBER KEBENARAN AUDIO/VISUAL):
-${observation.trim() || '(observasi kosong)'}
+[A] HASIL OBSERVASI VIDEO TAHAP 1 (SUMBER KEBENARAN AUDIO/VISUAL — data dinamis per-video, SELALU ditempatkan terakhir setelah prefix statis di atas):
+${observation.trim() || '(observasi kosong)'}${durationNote}${longNote}${compactNote}`;
+}
 
-[B] KUMPULAN FILE PANDUAN / SKRIP RESMI (panduan gambar/foto checklist, bila ada, dilampirkan sebagai bagian gambar pada prompt ini dan WAJIB dibaca sebagai bagian dari [B]):
-${guidesText.trim() || '(tidak ada file panduan teks yang dilampirkan)'}${auditorNoteSection}${learningContextSection}${longNote}${compactNote}`;
+/** Penanda reasoning poin visual-murni pada Cabang A; mergePass2BranchResults menggantinya dengan bukti Cabang B (atau membuangnya bila B gagal). */
+export const PASS2_VISUAL_PLACEHOLDER_REASONING = 'Menunggu bukti visual Branch B';
+
+export interface Pass2VisualBranchOptions extends Pass2AuditOptions {
+  /** Observasi visual Stage 3-4 (+ telemetri) sebagai bukti pendukung teks bagi Cabang B yang menonton video. */
+  visualObservation?: string;
+}
+
+/**
+ * PASS 2 CABANG A — Audit teks-only dari transkrip Stage 5 (utama gemini-transcribe-1):
+ * kepatuhan skrip dialog, nominal/pecahan, honorifik dinamis, serta timing KTP/antrean/SLA
+ * dari timestamp transkrip. Tanpa part video; poin visual-murni menjadi placeholder Branch B.
+ */
+export function buildPass2TextBranchPrompt(
+  transcriptText: string,
+  guidesText: string,
+  options: Pass2AuditOptions = {}
+): string {
+  const { durationSeconds, compact = false, auditorNotes, learningContext, auditMode: auditModeHint } = options;
+  const auditorNote = String(auditorNotes || '').trim().slice(0, 4000);
+  const auditorNoteSection = auditorNote
+    ? `\n\n[CATATAN KHUSUS AUDITOR — ATURAN PENILAIAN WAJIB (MANDATORY GRADING RULES)]\n${auditorNote}`
+    : '';
+  const learning = String(learningContext || '').trim().slice(0, 4000);
+  const learningContextSection = learning
+    ? `\n\n[MEMORI KOREKSI AUDITOR — FEW-SHOT & POLA TIM]\nTerapkan sebagai preseden penilaian yang konsisten; memori ini TIDAK boleh membuat Anda mengarang dialog yang tidak ada pada transkrip:\n${learning}`
+    : '';
+  const durationNote =
+    durationSeconds && Number.isFinite(durationSeconds)
+      ? `\n\n[DATA DINAMIS VIDEO] Durasi total video: ${formatDuration(durationSeconds)} (${Math.round(durationSeconds)} detik); seluruh timestamp tidak boleh melebihi durasi ini dan "total MM:SS" pada slaStatus memakai angka ini.`
+      : '';
+  const longNote =
+    durationSeconds && durationSeconds >= 180
+      ? `\n[CATATAN VIDEO PANJANG (${Math.round(durationSeconds / 60)} menit): Jaga seluruh dialog penting pada "transcript" tetap utuh dari awal sampai akhir; ringkas hanya catatan gestur agar JSON selesai dan tidak terpotong.]`
+      : '';
+  const compactNote = compact
+    ? `\n[PENTING: Buat "transcript" sangat ringkas maksimal 15 poin, "findings" to the point, dan "fullReport" maksimal 3 paragraf agar JSON tidak terpotong; "scriptChecklist" tetap wajib lengkap; baris Closing/Farewell di detik terakhir wajib dipertahankan pada "transcript" dan "scriptChecklist".]`
+    : '';
+
+  return `TAHAP 2 CABANG A DARI 2 — AUDIT TEKS-ONLY DARI TRANSKRIP (TANPA VIDEO).
+Anda menerima (B) kumpulan file panduan/skrip resmi dan (A) transkrip Stage 5 (jalur utama gemini-transcribe-1, atau STT/Gemini audio-only sebagai fallback). Pada cabang ini Anda HANYA menilai bukti audio/transkrip: kepatuhan skrip dialog, nominal & pecahan uang, sapaan/honorifik dinamis, timing KTP/IKD dan info antrean, serta matematika SLA dari timestamp transkrip. Anda TIDAK menonton video: DILARANG menilai senyum, eye contact, namaste/berdiri, seragam, atau timer yang terlihat — poin visual-murni pada "scriptChecklist" WAJIB diisi sebagai placeholder persis dengan "reasoning": "${PASS2_VISUAL_PLACEHOLDER_REASONING}", "met": false, "quote_verbatim": "", "timestamp": "", "speaker": "" (merge hasil akan menggantinya dengan bukti Cabang B), dan DILARANG membuat "findings" untuk poin placeholder tersebut. Bila system instruction mewajibkan penilaian visual video, kewajiban itu TIDAK berlaku pada cabang teks ini untuk poin visual-murni.
+
+[B] KUMPULAN FILE PANDUAN / SKRIP RESMI (statis per kumpulan panduan; panduan gambar/foto checklist, bila ada, dilampirkan sebagai bagian gambar pada prompt ini dan WAJIB dibaca sebagai bagian dari [B]):
+${guidesText.trim() || '(tidak ada file panduan teks yang dilampirkan)'}
+
+GLOSARIUM BRI (statis — alat bantu dengar/istilah saja, BUKAN sumber dialog/angka):
+${BRI_GLOSSARY_HINTS}
+
+ATURAN WAJIB CABANG A:
+- SCENARIO LOCK + SUBSTANTIVE MATCHING: Kunci TEPAT SATU peran+skenario/sheet dari [B] yang cocok dengan [A] (abaikan skenario lain sepenuhnya); nilai poin dari maksud/substansi (diksi/sinonim/urutan berbeda dengan makna & fakta wajib sama = met: true). Bila tidak ada skenario cocok, set "isMismatch": true. Petunjuk awal mode audit Stage 1: "${auditModeHint || 'tidak ada — klasifikasikan dari [B]'}"; tulis "auditMode" final sebagai field JSON PERTAMA dan tag setiap poin dengan "evidenceType" (AUDIO untuk poin yang dinilai dari transkrip ini; VISUAL hanya untuk placeholder di atas; NON_VIDEO untuk hal yang prinsipnya tidak dapat dibuktikan dari audio/video).
+- NOMINAL & PECAHAN (WAJIB TELITI): Cross-check setiap nominal rupiah yang terucap antara permintaan nasabah, konfirmasi/readback petugas, dan skrip [B]; hitung ulang matematika pecahan yang terucap (lembar x pecahan = total) dari angka literal transkrip. Dengarkan akhiran angka ("lima puluh", "dua puluh", "lima ratus", "lima ribu") tanpa membulatkan (mis. enam belas juta tiga ratus lima puluh ribu = 16.350.000, bukan 16.300.000). Selisih sekecil apa pun = temuan ber-timestamp dengan nominal salah vs benar; DILARANG menyatakan sesuai semua kriteria bila ada selisih.
+- HONORIFIK DINAMIS: Sapaan Bapak/Ibu/Mas/Mbak dinilai sesuai sosok nasabah yang tersirat dari sapaan/dialog pada transkrip; greeting awal tanpa honorifik tetap sah bila honorifik sesuai sosok disebut pada dialog berikutnya. Saran perbaikan ("shouldBe") WAJIB memakai honorifik yang benar untuk sosok itu.
+- TIMING KTP & ANTREAN: Catat timestamp [MM:SS] kapan KTP/IKD diminta/disebut petugas dan kapan info antrean (sisa antrean, tiket, QMS vs Non-QMS) disampaikan; poin wajib itu terpenuhi bila terucap pada momen mana saja selama alur transaksi pokok tidak terbalik. Penyebutan "KTP"/"KTP asli" sah untuk kewajiban KTP Fisik/IKD.
+- TRANSCRIPT: Satu-satunya sumber kebenaran adalah transkrip [A]. Rapikan menjadi array "transcript" [MM:SS]+peran dari [A] apa adanya (buang tajuk pembungkus seperti "[TRANSKRIP A/B]"), termasuk baris penutup/perpisahan di akhir; DILARANG menambah/mengoreksi dialog, nama, atau nominal dari skrip/judul video.
+- SLA MATEMATIKA KETAT: core = total durasi video - idle sebelum greeting - segmen edukasi produk (baca batasnya dari timestamp transkrip); 0 <= core <= total. Tulis slaStatus sebagai "LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)"; bila panduan mode visual_inspection tidak memuat batas SLA, tulis "TIDAK ADA BATAS SLA DI PANDUAN (total MM:SS)".
+- QUOTE-THEN-SCORE: "scriptChecklist" WAJIB diisi lebih dulu (setelah "auditMode") untuk SETIAP poin skrip dalam kelompok Opening, Core Transaction, dan Closing/Farewell (frasa penutup baris paling bawah panduan sebagai poin tersendiri), dengan urutan field persis "point" -> "quote_verbatim" -> "timestamp" -> "speaker" -> "reasoning" -> "met" -> "evidenceType". "findings" hanya dari poin met:false yang dinilai dari transkrip (bukan placeholder visual), berurutan "quote_verbatim" -> "time" -> "speaker" -> "wrong" -> "shouldBe" -> "confidence" ("verified" hanya bila transkrip jelas; "uncertain" bila "(tidak terdengar jelas)"/meragukan). Dilarang memasukkan artikulasi/audio kurang jelas ke "whatsappLines".
+- TARGETED RE-VERIFY: Set "needsReverify"/"reverifyRanges" untuk poin yang met:false atau terasa salah dengar (nominal/nama bertentangan, "(tidak terdengar jelas)") memakai detik timeline asli; selain itu false/[]. Isi "aiAccuracyScore" (integer 1-100) + "aiAccuracyReason" tepat satu kalimat secara jujur; skor akhir dihitung ulang deterministik pada post-validasi.
+${auditorNoteSection}${learningContextSection}
+
+FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field berikut (TANPA "technicalStatus" — itu milik Cabang B):
+{
+  "auditMode": "roleplay | visual_inspection | hybrid",
+  "scriptChecklist": [{ "point": "Poin wajib skrip", "quote_verbatim": "Kutipan persis dari transkrip [A] (kosong untuk placeholder visual/NON_VIDEO)", "timestamp": "MM:SS", "speaker": "Teller | CS | Satpam/GM | Universal Banker | Nasabah", "reasoning": "Alasan substantif; placeholder visual persis: ${PASS2_VISUAL_PLACEHOLDER_REASONING}", "met": true, "evidenceType": "AUDIO | VISUAL | VISUAL+AUDIO | NON_VIDEO" }],
+  "isMismatch": false,
+  "mismatchReason": "",
+  "role": "Satpam/GM | Teller | Customer Service | Universal Banker",
+  "guideFile": "Nama file & sheet/halaman acuan",
+  "transcript": [{ "time": "[MM:SS]", "role": "Satpam/GM | Teller | CS | Nasabah", "text": "Isi ucapan lengkap sesuai transkrip [A]" }],
+  "findings": [{ "quote_verbatim": "Kutipan persis yang salah/hilang", "time": "MM:SS", "speaker": "Teller | CS | Satpam/GM | Universal Banker | Nasabah", "wrong": "Penjelasan singkat", "shouldBe": "Saran perbaikan sesuai skrip & sosok nasabah", "confidence": "verified | uncertain" }],
+  "needsReverify": false,
+  "reverifyRanges": [],
+  "slaStatus": "LULUS SLA / MELEBIHI SLA (core MM:SS, total MM:SS / batas maksimal MM:SS)",
+  "whatsappLines": ["Nama Peserta / Cabang / Unit Kerja", "MM:SS - Inti kesalahan/perbaikan"],
+  "aiAccuracyScore": 85,
+  "aiAccuracyReason": "Satu kalimat alasan skor akurasi AI",
+  "fullReport": "Ringkasan laporan lengkap evaluasi dalam Bahasa Indonesia (fokus bukti transkrip: skrip, nominal, honorifik, timing KTP/antrean, SLA)"
+}
+
+[A] TRANSKRIP STAGE 5 (SUMBER KEBENARAN AUDIO — data dinamis per-video, SELALU ditempatkan terakhir):
+${transcriptText.trim() || '(transkrip kosong)'}${durationNote}${longNote}${compactNote}`;
+}
+
+/**
+ * PASS 2 CABANG B — Audit visual dari video resolusi rendah (mediaResolution LOW):
+ * senyum, eye contact, namaste/berdiri, seragam/nametag, timer SLA yang terlihat pada
+ * pemutar video, full-body, dan kepatuhan teknis visual. Tanpa penilaian dialog/nominal.
+ */
+export function buildPass2VisualBranchPrompt(
+  guidesText: string,
+  options: Pass2VisualBranchOptions = {}
+): string {
+  const { durationSeconds, compact = false, auditMode: auditModeHint, visualObservation = '' } = options;
+  const durationNote =
+    durationSeconds && Number.isFinite(durationSeconds)
+      ? `\n\n[DATA DINAMIS VIDEO] Durasi total video: ${formatDuration(durationSeconds)} (${Math.round(durationSeconds)} detik); seluruh timestamp visual tidak boleh melebihi durasi ini.`
+      : '';
+  const compactNote = compact
+    ? `\n[Mode ringkas: "technicalStatus" maksimal 2 kalimat, "findings" hanya kegagalan visual nyata yang jelas terlihat.]`
+    : '';
+
+  return `PASS 2 CABANG B — AUDIT VISUAL SAJA DARI VIDEO RESOLUSI RENDAH.
+Anda menonton video yang dilampirkan pada resolusi rendah. Pada cabang ini Anda HANYA menilai bukti yang TERLIHAT pada frame: senyum, eye contact, gestur namaste/berdiri, seragam, dan timer SLA yang terlihat pada pemutar video (plus full-body dan kepatuhan teknis visual). DILARANG menilai isi dialog, nominal, atau kepatuhan ucapan skrip — itu domain Cabang A dari transkrip. Panduan [B] di bawah hanya dipakai untuk mengetahui poin visual/fisik mana yang diwajibkan skrip.
+
+[B] KUMPULAN FILE PANDUAN / SKRIP RESMI (acuan poin visual/fisik wajib saja):
+${guidesText.trim() || '(tidak ada file panduan teks yang dilampirkan)'}
+
+POIN VISUAL WAJIB — nilai SATU item "scriptChecklist" untuk SETIAP label persis berikut bila relevan dengan peran pada video (mode petunjuk Stage 1: "${auditModeHint || 'roleplay'}"; pada visual_inspection/hybrid tambahkan juga item untuk setiap poin inspeksi fisik dari [B] yang terlihat di kamera):
+1. "Senyum saat greeting/closing" — ekspresi senyum/ramah terlihat jelas pada sapaan awal dan/atau penutup.
+2. "Eye contact ke nasabah" — arah tatapan/pandangan jelas tertuju ke nasabah (bukan ke layar/skrip/tempat lain) pada momen interaksi utama.
+3. "Salam namaste" — kedua telapak tangan menyatu di depan dada sebagai salam pada greeting/closing bila diwajibkan.
+4. "Berdiri/postur berdiri" — postur berdiri terlihat atau terinferensi aman dari tubuh atas yang tegak normal.
+5. "Seragam & nametag" — seragam BRI tampak sesuai peran dan nametag terlihat (nama terbaca bila jelas, jangan mengarang isi yang buram).
+6. "Timer SLA terlihat di pemutar video" — timer/progress bar pemutar rekaman layar terlihat; met hanya bila angka timer terbaca cukup jelas.
+7. "Full body terlihat" — seluruh badan tampak pada frame utama bila diwajibkan panduan.
+8. "Tanpa cut/membaca skrip" — tidak ada lompatan adegan/postur/timer yang jelas (cut-edit) dan tidak terlihat membaca teks/skrip.
+
+ATURAN ANTI-HALUSINASI VISUAL (WAJIB):
+- JANGAN PERNAH menandai "duduk" bila tubuh bawah/kursi tertutup meja counter tanpa bukti frame yang jelas; tubuh atas tampak normal/tegak = postur berdiri SUDAH SESUAI.
+- JANGAN PERNAH menandai gestur/namaste/eye contact hilang bila terhalang tubuh nasabah (oklusi) — catat "terhalang/oklusi" pada "reasoning" dengan confidence "uncertain" bila dijadikan temuan.
+- Frame drop/buffering singkat pada rekaman layar BUKAN "cut" kecuali ada lompatan jelas pada adegan, jam/timer, atau postur.
+- Pada resolusi rendah, bila senyum/eye-contact/nametag tidak dapat dipastikan, tulis apa adanya pada "reasoning" (mis. "tidak terlihat jelas pada resolusi rendah") dan jangan menebak hadir/hilang.
+- "quote_verbatim" poin visual = observasi visual persis yang terlihat (mis. "[MM:SS] kedua tangan terangkat namaste, tersenyum ke nasabah"); kosong bila poin tidak muncul. "speaker" selalu "" untuk bukti visual murni; "evidenceType" selalu "VISUAL".
+- "slaTimerVisible": isi teks timer persis yang terbaca (mis. "0:18 / 2:16") bila terlihat, atau "" bila tidak ada timer pemutar yang terlihat. Jangan menghitung SLA dari timer ini.
+- "findings" HANYA untuk kegagalan visual nyata poin di atas yang jelas terlihat hilang/salah; tanpa temuan bila semua sesuai.
+
+FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) persis:
+{
+  "technicalStatus": "Satu-dua kalimat ringkasan gestur wajib (senyum, eye contact, namaste/berdiri, seragam), full-body, timer SLA terlihat, tanpa cut/membaca skrip",
+  "scriptChecklist": [{ "point": "Label persis dari daftar poin visual wajib", "quote_verbatim": "Observasi visual persis dari frame", "timestamp": "MM:SS", "speaker": "", "reasoning": "Alasan substantif berdasarkan frame", "met": true, "evidenceType": "VISUAL" }],
+  "findings": [{ "quote_verbatim": "Observasi visual yang menunjukkan kegagalan", "time": "MM:SS", "speaker": "", "wrong": "Penjelasan singkat kegagalan visual", "shouldBe": "Saran perbaikan gestur sesuai skrip", "confidence": "verified | uncertain" }],
+  "slaTimerVisible": "0:18 / 2:16"
+}
+
+[DATA DINAMIS — observasi visual Stage 3-4 pendahulu sebagai bukti pendukung teks (video yang dilampirkan tetap sumber kebenaran visual cabang ini; bila bertentangan, ikuti frame video)]:
+${visualObservation.trim() || '(tidak ada observasi visual pendahulu)'}${durationNote}${compactNote}`;
 }
 
 /**
@@ -673,13 +823,17 @@ export function buildTargetedReverifyPrompt(
   const effectiveReason = (reason || '').trim() || (range.reason || '').trim() ||
     '(tidak disebutkan — dengarkan rentang ini secara verbatim apa adanya)';
 
+  // Urutan cache Gemini: panduan statis dulu, rentang/alasan dinamis per-potongan di akhir.
   return `TAHAP 7 — TARGETED RE-VERIFY (MAKSIMAL 1x, AUDIO-ONLY).
-Anda menerima SATU potongan audio murni dari rentang detik ${startSec} sampai ${endSec} pada timeline video asli (${formatDuration(startSec)}–${formatDuration(endSec)}), tanpa frame video. Ini adalah satu-satunya pengecekan ulang terarget atas temuan cross-check berikut — jangan memeriksa bagian video lain dan jangan mengulang re-verify ini.
-ALASAN RE-VERIFY (poin/nominal/nama yang gagal atau terasa salah dengar): ${effectiveReason}
+Anda menerima SATU potongan audio murni dari video asli, tanpa frame video. Ini adalah satu-satunya pengecekan ulang terarget atas temuan cross-check — jangan memeriksa bagian video lain dan jangan mengulang re-verify ini. Rentang detik dan alasan spesifiknya dicantumkan pada DATA DINAMIS di akhir bagian panduan statis berikut.
 
 KOSAKATA SKRIP SEBAGAI ALAT BANTU DENGAR (SEEDED TERMS — BUKAN SUMBER DIALOG):
 ${(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}
 Istilah di atas hanya untuk mengenali bunyi yang memang terdengar (produk BRI, nama, nominal khas, frasa wajib). DILARANG menyalin baris skrip yang tidak terdengar ke transkrip dan DILARANG mengautokoreksi angka/nama dari teks ini.
+
+[DATA DINAMIS RE-VERIFY — per-potongan, BUKAN bagian panduan]
+Rentang audio ini: detik ${startSec} sampai ${endSec} pada timeline video asli (${formatDuration(startSec)}–${formatDuration(endSec)}).
+ALASAN RE-VERIFY (poin/nominal/nama yang gagal atau terasa salah dengar): ${effectiveReason}
 
 TUGAS ANDA:
 - Dengarkan berulang rentang ${startSec}–${endSec} detik ini secara ketat, lalu transkripsikan verbatim HANYA ucapan yang benar-benar terdengar di dalamnya. Tulis timestamp dengan timeline video ASLI (bukan mulai dari 00:00 pada potongan): timestamp potongan ditambah ${startSec} detik, dalam format [MM:SS].
@@ -1031,12 +1185,16 @@ export function cleanWhatsAppText(lines: string[]): string {
 
 export interface GeminiEvalJson {
   auditMode?: AuditMode;
+  // Quote-Then-Score per item: quote_verbatim -> timestamp -> speaker -> reasoning -> met (status). "evidence" tetap diterima/disinkronkan sebagai alias legacy dari "reasoning" untuk parser lama.
   scriptChecklist?: Array<{
     point?: string;
-    evidenceType?: EvidenceType;
-    met?: boolean;
+    quote_verbatim?: string;
     timestamp?: string;
+    speaker?: string;
+    reasoning?: string;
     evidence?: string;
+    met?: boolean;
+    evidenceType?: EvidenceType;
   }>;
   isMismatch?: boolean;
   mismatchReason?: string;
@@ -1045,19 +1203,52 @@ export interface GeminiEvalJson {
   slaStatus?: string;
   technicalStatus?: string;
   transcript?: Array<{ time?: string; role?: string; text?: string }>;
-  findings?: Array<{ time?: string; wrong?: string; shouldBe?: string; confidence?: 'verified' | 'uncertain' }>;
+  findings?: Array<{
+    quote_verbatim?: string;
+    time?: string;
+    speaker?: string;
+    wrong?: string;
+    shouldBe?: string;
+    confidence?: 'verified' | 'uncertain';
+  }>;
   aiAccuracyScore?: number;
   aiAccuracyReason?: string;
   needsReverify?: boolean;
   reverifyRanges?: ReverifyRange[];
   whatsappLines?: string[];
   fullReport?: string;
+  /** Error terstruktur cabang Pass 2 yang gagal (internal, tidak diminta dari model); field lain tetap utuh agar UI hasil tidak crash. */
+  branchErrors?: Pass2BranchError[];
+}
+
+/** Error terstruktur satu cabang Pass 2 (A=teks/transkrip, B=visual/video) setelah percobaan ulang habis; pesan selalu ter-mask dari API key. */
+export interface Pass2BranchError {
+  branch: 'A' | 'B';
+  message: string;
+  status?: number;
+  code?: string;
+}
+
+export type Pass2ScriptChecklistItem = NonNullable<GeminiEvalJson['scriptChecklist']>[number];
+
+/** Hasil Cabang A Pass 2 (teks-only dari transkrip): subset GeminiEvalJson tanpa technicalStatus (milik Cabang B). */
+export type Pass2TextBranchJson = GeminiEvalJson;
+
+/** Hasil Cabang B Pass 2 (video resolusi rendah): hanya bukti visual + timer pemutar yang terlihat. */
+export interface Pass2VisualBranchJson {
+  technicalStatus?: string;
+  scriptChecklist?: Pass2ScriptChecklistItem[];
+  findings?: GeminiEvalJson['findings'];
+  /** Teks timer/progress bar pemutar video yang terlihat persis (mis. "0:18 / 2:16"); "" bila tidak terlihat. */
+  slaTimerVisible?: string;
 }
 
 /**
  * Reasoning-first JSON Schema untuk Pass 2: "scriptChecklist" WAJIB menjadi
  * properti pertama (juga ditegaskan via propertyOrdering) agar model mengaudit
  * setiap poin skrip sebelum menulis transkrip, temuan, SLA, WhatsApp, dan laporan.
+ * Per item rubric, urutan field Quote-Then-Score: quote_verbatim -> timestamp ->
+ * speaker -> reasoning -> met, agar bukti dikutip sebelum status diputuskan.
  */
 export const PASS2_RESPONSE_SCHEMA = {
   type: 'object',
@@ -1108,26 +1299,40 @@ export const PASS2_RESPONSE_SCHEMA = {
     scriptChecklist: {
       type: 'array',
       description:
-        'WAJIB diisi setelah auditMode, sebelum field lain: audit SETIAP poin wajib skrip satu per satu berdasarkan observasi Tahap 1.',
+        'WAJIB diisi setelah auditMode, sebelum field lain: audit SETIAP poin wajib skrip satu per satu berdasarkan observasi Tahap 1 dengan urutan Quote-Then-Score: quote_verbatim -> timestamp -> speaker -> reasoning -> met.',
       items: {
         type: 'object',
-        propertyOrdering: ['point', 'evidenceType', 'met', 'timestamp', 'evidence'],
-        required: ['point', 'evidenceType', 'met', 'timestamp', 'evidence'],
+        propertyOrdering: ['point', 'quote_verbatim', 'timestamp', 'speaker', 'reasoning', 'met', 'evidenceType'],
+        required: ['point', 'quote_verbatim', 'timestamp', 'speaker', 'reasoning', 'met', 'evidenceType'],
         additionalProperties: false,
         properties: {
-          point: { type: 'string', description: 'Poin wajib skrip yang diaudit' },
+          point: { type: 'string', description: 'Poin wajib skrip yang diaudit (label item; bukti Quote-Then-Score mengikuti setelahnya)' },
+          quote_verbatim: {
+            type: 'string',
+            description:
+              'Kutipan persis ucapan yang terdengar pada transkrip/observasi Tahap 1 (atau observasi visual persis untuk bukti visual murni); string kosong bila poin benar-benar tidak muncul atau poin NON_VIDEO tidak ditunjukkan pada video. DILARANG mengarang kutipan.',
+          },
+          timestamp: { type: 'string', description: 'Timestamp [MM:SS] dari quote_verbatim; string kosong bila quote_verbatim kosong/NON_VIDEO tidak ditunjukkan' },
+          speaker: {
+            type: 'string',
+            description:
+              'Pembicara/pelaku pada quote_verbatim: Satpam/GM | Teller | CS | Universal Banker | Nasabah (sertakan honorifik dinamis Bapak/Ibu/Mas/Mbak bila terdengar); string kosong untuk bukti visual murni atau NON_VIDEO',
+          },
+          reasoning: {
+            type: 'string',
+            description:
+              'Alasan penilaian SETELAH quote_verbatim/timestamp/speaker: mengapa poin terpenuhi atau tidak berdasarkan kutipan itu (penilaian substantif, toleransi diksi/urutan); untuk poin NON_VIDEO yang tidak ditunjukkan pada video tulis persis: Tidak dapat diverifikasi dari video',
+          },
+          met: {
+            type: 'boolean',
+            description:
+              'Status: true bila poin terpenuhi di video, false bila terlewat/salah atau (khusus NON_VIDEO) tidak ditunjukkan pada video. HANYA diisi setelah quote_verbatim, timestamp, speaker, dan reasoning.',
+          },
           evidenceType: {
             type: 'string',
             enum: ['VISUAL', 'AUDIO', 'VISUAL+AUDIO', 'NON_VIDEO'],
             description:
               'Bukti yang dibutuhkan poin ini: VISUAL, AUDIO, VISUAL+AUDIO, atau NON_VIDEO untuk hal yang tidak dapat dibuktikan dari audio/video (mis. bau/aroma, suhu AC ruangan, uji kunci/kekencangan fisik bila tidak ditunjukkan pada video).',
-          },
-          met: { type: 'boolean', description: 'true bila poin terpenuhi di video, false bila terlewat/salah atau (khusus NON_VIDEO) tidak ditunjukkan pada video' },
-          timestamp: { type: 'string', description: 'Timestamp bukti MM:SS bila terpenuhi, string kosong bila tidak' },
-          evidence: {
-            type: 'string',
-            description:
-              'Kutipan/bukti singkat dari observasi atau transkrip; untuk poin NON_VIDEO yang tidak ditunjukkan pada video tulis persis: Tidak dapat diverifikasi dari video',
           },
         },
       },
@@ -1152,15 +1357,26 @@ export const PASS2_RESPONSE_SCHEMA = {
     },
     findings: {
       type: 'array',
-      description: 'Hanya poin scriptChecklist dengan met=false (atau kegagalan teknis nyata), ber-timestamp.',
+      description:
+        'Hanya poin scriptChecklist dengan met=false (atau kegagalan teknis nyata), ber-timestamp, dengan urutan Quote-Then-Score: quote_verbatim -> time -> speaker -> wrong (reasoning) -> shouldBe -> confidence (status).',
       items: {
         type: 'object',
-        propertyOrdering: ['time', 'wrong', 'shouldBe', 'confidence'],
-        required: ['time', 'wrong', 'shouldBe', 'confidence'],
+        propertyOrdering: ['quote_verbatim', 'time', 'speaker', 'wrong', 'shouldBe', 'confidence'],
+        required: ['quote_verbatim', 'time', 'speaker', 'wrong', 'shouldBe', 'confidence'],
         additionalProperties: false,
         properties: {
-          time: { type: 'string', description: 'Timestamp MM:SS tidak boleh melebihi total durasi video' },
-          wrong: { type: 'string' },
+          quote_verbatim: {
+            type: 'string',
+            description:
+              'Kutipan persis ucapan/bukti observasi yang salah atau yang menunjukkan poin hilang; string kosong bila poin benar-benar tidak muncul. DILARANG mengarang kutipan.',
+          },
+          time: { type: 'string', description: 'Timestamp MM:SS dari quote_verbatim; tidak boleh melebihi total durasi video' },
+          speaker: {
+            type: 'string',
+            description:
+              'Pembicara/pelaku pada quote_verbatim: Satpam/GM | Teller | CS | Universal Banker | Nasabah (sertakan honorifik dinamis Bapak/Ibu/Mas/Mbak bila terdengar); string kosong untuk bukti visual murni',
+          },
+          wrong: { type: 'string', description: 'Reasoning: penjelasan singkat kesalahan berdasarkan quote_verbatim di atas' },
           shouldBe: { type: 'string' },
           confidence: {
             type: 'string',
@@ -1228,6 +1444,274 @@ const ARTICULATION_NOTE_REGEX =
 
 function isArticulationNote(text: string): boolean {
   return ARTICULATION_NOTE_REGEX.test(text || '');
+}
+
+/**
+ * JSON Schema Cabang A (teks-only): skema Pass 2 penuh tanpa "technicalStatus"
+ * (milik Cabang B) agar seluruh field GeminiEvalJson lain tetap terproduksi.
+ */
+export const PASS2_TEXT_BRANCH_SCHEMA = {
+  type: 'object',
+  propertyOrdering: PASS2_RESPONSE_SCHEMA.propertyOrdering.filter((k) => k !== 'technicalStatus'),
+  required: PASS2_RESPONSE_SCHEMA.required.filter((k) => k !== 'technicalStatus'),
+  additionalProperties: false,
+  properties: Object.fromEntries(
+    Object.entries(PASS2_RESPONSE_SCHEMA.properties).filter(([k]) => k !== 'technicalStatus')
+  ),
+};
+
+/** JSON Schema Cabang B (visual video resolusi rendah): hanya bukti visual fokus + timer pemutar terlihat. */
+export const PASS2_VISUAL_BRANCH_SCHEMA = {
+  type: 'object',
+  propertyOrdering: ['technicalStatus', 'scriptChecklist', 'findings', 'slaTimerVisible'],
+  required: ['technicalStatus', 'scriptChecklist', 'findings', 'slaTimerVisible'],
+  additionalProperties: false,
+  properties: {
+    technicalStatus: {
+      type: 'string',
+      description: 'Ringkasan gestur visual wajib (senyum, eye contact, namaste/berdiri, seragam), full-body, timer SLA terlihat, tanpa cut/membaca skrip',
+    },
+    scriptChecklist: {
+      type: 'array',
+      description: 'Satu item per label poin visual wajib Cabang B dengan Quote-Then-Score visual (quote_verbatim -> timestamp -> speaker "" -> reasoning -> met)',
+      items: {
+        type: 'object',
+        propertyOrdering: ['point', 'quote_verbatim', 'timestamp', 'speaker', 'reasoning', 'met', 'evidenceType'],
+        required: ['point', 'quote_verbatim', 'timestamp', 'speaker', 'reasoning', 'met', 'evidenceType'],
+        additionalProperties: false,
+        properties: {
+          point: { type: 'string' },
+          quote_verbatim: { type: 'string', description: 'Observasi visual persis dari frame; kosong bila poin tidak muncul' },
+          timestamp: { type: 'string' },
+          speaker: { type: 'string', description: 'Selalu string kosong untuk bukti visual murni' },
+          reasoning: { type: 'string' },
+          met: { type: 'boolean' },
+          evidenceType: { type: 'string', enum: ['VISUAL', 'VISUAL+AUDIO'] },
+        },
+      },
+    },
+    findings: {
+      type: 'array',
+      description: 'Hanya kegagalan visual nyata dari poin scriptChecklist Cabang B dengan met=false',
+      items: {
+        type: 'object',
+        propertyOrdering: ['quote_verbatim', 'time', 'speaker', 'wrong', 'shouldBe', 'confidence'],
+        required: ['quote_verbatim', 'time', 'speaker', 'wrong', 'shouldBe', 'confidence'],
+        additionalProperties: false,
+        properties: {
+          quote_verbatim: { type: 'string' },
+          time: { type: 'string' },
+          speaker: { type: 'string', description: 'Selalu string kosong untuk bukti visual murni' },
+          wrong: { type: 'string' },
+          shouldBe: { type: 'string' },
+          confidence: { type: 'string', enum: ['verified', 'uncertain'] },
+        },
+      },
+    },
+    slaTimerVisible: {
+      type: 'string',
+      description: 'Teks timer/progress bar pemutar video yang terlihat persis (mis. "0:18 / 2:16"); string kosong bila tidak terlihat',
+    },
+  },
+} as const;
+
+/** Parser hasil Cabang A: JSON valid dengan bukti minimal penilaian teks (checklist/transkrip/temuan/peran). */
+export function tryParsePass2TextBranchJson(rawText: string): Pass2TextBranchJson | null {
+  const parsed = tryParseEvalJson(rawText);
+  if (!parsed) return null;
+  const hasEvidence =
+    parsed.auditMode ||
+    (Array.isArray(parsed.scriptChecklist) && parsed.scriptChecklist.length > 0) ||
+    (Array.isArray(parsed.transcript) && parsed.transcript.length > 0) ||
+    (Array.isArray(parsed.findings) && parsed.findings.length > 0) ||
+    parsed.role ||
+    parsed.guideFile;
+  return hasEvidence ? parsed : null;
+}
+
+/** Parser hasil Cabang B: JSON valid dengan technicalStatus/checklist visual/temuan visual/timer terlihat. */
+export function tryParsePass2VisualBranchJson(rawText: string): Pass2VisualBranchJson | null {
+  const parsed = tryParseEvalJson(rawText) as
+    | (GeminiEvalJson & { slaTimerVisible?: string })
+    | null;
+  if (!parsed) return null;
+  const technicalStatus = typeof parsed.technicalStatus === 'string' ? parsed.technicalStatus : '';
+  const scriptChecklist = Array.isArray(parsed.scriptChecklist) ? parsed.scriptChecklist : undefined;
+  const findings = Array.isArray(parsed.findings) ? parsed.findings : undefined;
+  const slaTimerVisible = typeof parsed.slaTimerVisible === 'string' ? parsed.slaTimerVisible : '';
+  if (
+    !technicalStatus.trim() &&
+    !(scriptChecklist && scriptChecklist.length > 0) &&
+    !(findings && findings.length > 0) &&
+    !slaTimerVisible.trim()
+  ) {
+    return null;
+  }
+  return { technicalStatus, scriptChecklist, findings, slaTimerVisible };
+}
+
+const VISUAL_POINT_KEYS: Array<{ key: string; terms: string[] }> = [
+  { key: 'senyum', terms: ['senyum', 'smile'] },
+  { key: 'eye-contact', terms: ['eye contact', 'kontak mata', 'tatapan'] },
+  { key: 'namaste', terms: ['namaste'] },
+  { key: 'berdiri', terms: ['berdiri', 'standing', 'postur'] },
+  { key: 'seragam', terms: ['seragam', 'uniform', 'nametag'] },
+  { key: 'timer-sla', terms: ['timer'] },
+  { key: 'full-body', terms: ['full body', 'full-body'] },
+  { key: 'tanpa-cut', terms: ['membaca skrip', 'baca skrip', 'cut'] },
+];
+
+function visualPointKey(point: string): string | null {
+  const p = String(point || '').toLowerCase();
+  for (const { key, terms } of VISUAL_POINT_KEYS) {
+    if (terms.some((t) => p.includes(t))) return key;
+  }
+  return null;
+}
+
+function isVisualPlaceholder(item: Pass2ScriptChecklistItem): boolean {
+  return `${item.reasoning || ''} ${item.evidence || ''}`.includes(PASS2_VISUAL_PLACEHOLDER_REASONING);
+}
+
+/**
+ * Gabungkan hasil Cabang A (teks/transkrip) + Cabang B (visual) menjadi satu
+ * GeminiEvalJson utuh tanpa membuang field: Cabang B menang untuk poin VISUAL /
+ * VISUAL+AUDIO (placeholder Cabang A diganti item/cocokannya, yang tak cocok
+ * dibuang agar tidak menjadi temuan palsu), findings digabung deduplikasi,
+ * whatsappLines dibangun ulang persis dari findings gabungan (header peserta
+ * dari Cabang A), technicalStatus + timer terlihat dari Cabang B, dan error
+ * Cabang B yang gagal dicatat terstruktur di branchErrors/fullReport.
+ * Post-validasi deterministik (postValidateEvaluationResult) tetap diterapkan pemanggil sesudah merge.
+ */
+export function mergePass2BranchResults(
+  textBranch: Pass2TextBranchJson,
+  visualBranch: Pass2VisualBranchJson | null,
+  options: { visualBranchError?: Pass2BranchError | null; durationSeconds?: number | null } = {}
+): GeminiEvalJson {
+  const out: GeminiEvalJson = { ...textBranch };
+  const normalizePoint = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .replace(/\s+/g, ' ');
+
+  const aItems = Array.isArray(textBranch.scriptChecklist) ? textBranch.scriptChecklist : [];
+  const bItems =
+    visualBranch && Array.isArray(visualBranch.scriptChecklist) ? visualBranch.scriptChecklist : [];
+  const usedB = new Set<number>();
+  const mergedItems: Pass2ScriptChecklistItem[] = [];
+  for (const a of aItems) {
+    const aNorm = normalizePoint(String(a.point || ''));
+    const aKey = visualPointKey(String(a.point || ''));
+    const aIsVisual = a.evidenceType === 'VISUAL' || a.evidenceType === 'VISUAL+AUDIO' || isVisualPlaceholder(a);
+    const bIdx = aIsVisual
+      ? bItems.findIndex((b, i) => {
+          if (usedB.has(i)) return false;
+          const bNorm = normalizePoint(String(b.point || ''));
+          return (
+            (!!aNorm && aNorm === bNorm) ||
+            (!!aNorm && !!bNorm && (aNorm.includes(bNorm) || bNorm.includes(aNorm))) ||
+            (aKey !== null && aKey === visualPointKey(String(b.point || '')))
+          );
+        })
+      : -1;
+    if (bIdx >= 0) {
+      usedB.add(bIdx);
+      const b = bItems[bIdx];
+      mergedItems.push({
+        ...a,
+        point: a.point || b.point,
+        quote_verbatim: b.quote_verbatim || a.quote_verbatim || '',
+        timestamp: b.timestamp || a.timestamp || '',
+        speaker: b.speaker ?? a.speaker ?? '',
+        reasoning: b.reasoning || b.evidence || a.reasoning || a.evidence || '',
+        evidence: b.evidence || b.reasoning || a.evidence || a.reasoning || '',
+        met: typeof b.met === 'boolean' ? b.met : a.met,
+        evidenceType: b.evidenceType || a.evidenceType,
+      });
+    } else if (!isVisualPlaceholder(a)) {
+      mergedItems.push(a);
+    }
+    // Placeholder visual tanpa padanan Cabang B: dibuang (B adalah otoritas visual; bila B gagal, bukan kesalahan peserta).
+  }
+  bItems.forEach((b, i) => {
+    if (!usedB.has(i)) mergedItems.push(b);
+  });
+  if (aItems.length > 0 || bItems.length > 0) out.scriptChecklist = mergedItems;
+
+  const findingKey = (f: NonNullable<GeminiEvalJson['findings']>[number]) =>
+    `${String(f.time || '').trim()}|${normalizePoint(String(f.wrong || f.shouldBe || '')).slice(0, 80)}`;
+  const seenFindings = new Set<string>();
+  const mergedFindings: NonNullable<GeminiEvalJson['findings']> = [];
+  for (const f of [
+    ...(Array.isArray(textBranch.findings) ? textBranch.findings : []),
+    ...(visualBranch && Array.isArray(visualBranch.findings) ? visualBranch.findings : []),
+  ]) {
+    if (!f || (!String(f.wrong || '').trim() && !String(f.shouldBe || '').trim())) continue;
+    const k = findingKey(f);
+    if (seenFindings.has(k)) continue;
+    seenFindings.add(k);
+    mergedFindings.push(f);
+  }
+  out.findings = mergedFindings;
+
+  const visualError = options.visualBranchError || null;
+  const visualTech = String(visualBranch?.technicalStatus || '').trim();
+  out.technicalStatus =
+    visualTech ||
+    String(textBranch.technicalStatus || '').trim() ||
+    (visualError
+      ? `Cabang visual (Branch B) gagal (${visualError.message}); senyum, eye contact, namaste/berdiri, dan seragam tidak terverifikasi pada cabang ini.`
+      : '');
+
+  const timerVisible = String(visualBranch?.slaTimerVisible || '').trim();
+  if (!String(out.slaStatus || '').trim() && timerVisible) {
+    const dur = options.durationSeconds;
+    out.slaStatus =
+      typeof dur === 'number' && Number.isFinite(dur) && dur > 0
+        ? `TOTAL ${formatDuration(dur)} (timer pemutar terlihat: ${timerVisible})`
+        : `Timer pemutar terlihat: ${timerVisible}`;
+  }
+
+  if (visualError) {
+    out.branchErrors = [visualError];
+  } else {
+    delete out.branchErrors;
+  }
+
+  const rawWa = Array.isArray(textBranch.whatsappLines)
+    ? textBranch.whatsappLines.map((l) => String(l).trim()).filter(Boolean)
+    : [];
+  const isTimestampedLine = (l: string) => /^\[?\d{1,3}:\d{2}(?::\d{2})?\]?\b/.test(l);
+  const header =
+    rawWa.length > 0 && !isTimestampedLine(rawWa[0]) && !/^tidak ada revisi/i.test(rawWa[0])
+      ? rawWa[0]
+      : undefined;
+  const cleanTime = (t: string) => String(t || '').replace(/^\[|\]$/g, '').trim() || '00:00';
+  const waBody: string[] = [];
+  for (const f of mergedFindings) {
+    const wrong = String(f.wrong || '').trim();
+    const shouldBe = String(f.shouldBe || '').trim();
+    if (isArticulationNote(`${wrong} ${shouldBe}`)) continue;
+    const line = `${cleanTime(String(f.time || ''))} - ${wrong || shouldBe}`;
+    if (line.trim() && !waBody.includes(line)) waBody.push(line);
+  }
+  out.whatsappLines = [...(header ? [header] : []), ...(waBody.length > 0 ? waBody : [NO_REVISION_LINE])];
+
+  let fullReport = String(textBranch.fullReport || '').trim();
+  if (visualTech && !fullReport.includes(visualTech.slice(0, 48))) {
+    fullReport = `${fullReport}${fullReport ? '\n\n' : ''}Evaluasi visual (Branch B): ${visualTech}`;
+  }
+  if (timerVisible && !fullReport.includes(timerVisible)) {
+    fullReport = `${fullReport}${fullReport ? '\n' : ''}Timer SLA yang terlihat pada pemutar video: ${timerVisible}.`;
+  }
+  if (visualError) {
+    fullReport = `${fullReport}${fullReport ? '\n\n' : ''}[Cabang visual (Branch B) gagal] ${visualError.message} — hasil cabang teks tetap dipakai; gestur visual tidak terverifikasi dari cabang ini.`;
+  }
+  out.fullReport = fullReport;
+
+  return out;
 }
 
 function parseDurationToken(token: string): number | null {
@@ -1322,6 +1806,22 @@ function sanitizeSlaStatus(slaStatus: string, sourceVideoDuration: number): stri
   return result;
 }
 
+/** Nama kanonis Quote-Then-Score adalah "reasoning"; "evidence" adalah alias legacy yang masih dibaca/ditulis parser lama (re-verify di evaluator.ts). Sinkronkan keduanya. */
+function syncChecklistReasoningEvidence(
+  item: NonNullable<GeminiEvalJson['scriptChecklist']>[number]
+): void {
+  const reasoning = String(item.reasoning || '').trim();
+  const evidence = String(item.evidence || '').trim();
+  const synced =
+    reasoning && evidence && evidence.startsWith(reasoning) && evidence.length > reasoning.length
+      ? evidence
+      : reasoning || evidence;
+  if (synced) {
+    item.reasoning = synced;
+    item.evidence = synced;
+  }
+}
+
 /**
  * Post-validasi deterministik hasil Pass 2:
  * - Temuan substantif tidak boleh hilang menjadi ringkasan "Tidak ada revisi..."
@@ -1380,9 +1880,23 @@ export function postValidateEvaluationResult(
       const evidenceType: EvidenceType = validEvidence
         ? (c.evidenceType as EvidenceType)
         : inferEvidenceType(String(c.point || ''), out.auditMode);
-      const tagged = { ...c, evidenceType };
+      const tagged = {
+        ...c,
+        evidenceType,
+        quote_verbatim: String(c.quote_verbatim ?? ''),
+        timestamp: String(c.timestamp ?? ''),
+        speaker: String(c.speaker ?? ''),
+      };
+      syncChecklistReasoningEvidence(tagged);
       return isUnverifiableNonVideo(tagged)
-        ? { ...tagged, evidence: NON_VIDEO_EVIDENCE, timestamp: '' }
+        ? {
+            ...tagged,
+            quote_verbatim: '',
+            speaker: '',
+            reasoning: NON_VIDEO_EVIDENCE,
+            evidence: NON_VIDEO_EVIDENCE,
+            timestamp: '',
+          }
         : tagged;
     });
   }
@@ -1431,10 +1945,16 @@ export function postValidateEvaluationResult(
       const weak =
         clamped ||
         transcriptUnclearAt(time) ||
-        UNCLEAR_EVIDENCE_REGEX.test(`${f.wrong || ''} ${f.shouldBe || ''}`);
+        UNCLEAR_EVIDENCE_REGEX.test(`${f.quote_verbatim || ''} ${f.wrong || ''} ${f.shouldBe || ''}`);
       const confidence: 'verified' | 'uncertain' =
         f.confidence === 'verified' && !weak ? 'verified' : 'uncertain';
-      return { ...f, time, confidence };
+      return {
+        ...f,
+        quote_verbatim: String(f.quote_verbatim ?? ''),
+        speaker: String(f.speaker ?? ''),
+        time,
+        confidence,
+      };
     });
   // Findings untuk poin NON_VIDEO yang tidak dapat diverifikasi dibuang: bukan kesalahan peserta, tanpa penalti skor.
   out.findings = normalizedFindings.filter(
@@ -1613,7 +2133,13 @@ export function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
     try {
       const parsed = JSON.parse(candidate);
       if (parsed && typeof parsed === 'object') {
-        return parsed as GeminiEvalJson;
+        const result = parsed as GeminiEvalJson;
+        if (Array.isArray(result.scriptChecklist)) {
+          for (const item of result.scriptChecklist) {
+            if (item && typeof item === 'object') syncChecklistReasoningEvidence(item);
+          }
+        }
+        return result;
       }
     } catch {
       // try next candidate
@@ -1714,7 +2240,9 @@ export function parseEvaluationMarkdown(
       ? json.findings
           .filter((f) => f && (f.wrong || f.shouldBe))
           .map((f) => ({
+            quote_verbatim: String(f.quote_verbatim || '').trim(),
             time: String(f.time || '00:00').replace(/^\[|\]$/g, '').trim(),
+            speaker: String(f.speaker || '').trim(),
             wrong: String(f.wrong || '').trim(),
             shouldBe: String(f.shouldBe || '').trim(),
             confidence: f.confidence === 'verified' ? ('verified' as const) : ('uncertain' as const),
@@ -1773,10 +2301,13 @@ export function parseEvaluationMarkdown(
           ? json.scriptChecklist
               .map((c) => ({
                 point: String(c?.point || '').trim(),
+                quote_verbatim: String(c?.quote_verbatim || ''),
+                timestamp: String(c?.timestamp || ''),
+                speaker: String(c?.speaker || ''),
+                reasoning: String(c?.reasoning || c?.evidence || ''),
                 evidenceType: c?.evidenceType,
                 met: c?.met,
-                timestamp: String(c?.timestamp || ''),
-                evidence: String(c?.evidence || ''),
+                evidence: String(c?.evidence || c?.reasoning || ''),
               }))
               .filter((c) => c.point)
           : undefined,
