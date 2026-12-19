@@ -630,7 +630,9 @@ class AnalyzeHttpError extends Error {
   }
 }
 
-const BACKOFF_DELAYS_SEC = [5, 10, 20] as const;
+const BACKOFF_DELAYS_SEC = [2, 5] as const;
+
+const rejectedApiFeatures = new Set<string>();
 
 function getAnalyzeErrorStatus(err: unknown): number | undefined {
   if (err instanceof AnalyzeHttpError && typeof err.status === 'number') {
@@ -647,8 +649,9 @@ function isDailyQuotaError(err: unknown): boolean {
 }
 
 /**
- * Menjalankan permintaan analisis dengan retry exponential backoff (5s, 10s, 20s)
- * maksimal 3x pada model yang sama saat terjadi error HTTP 503, 429, atau 500.
+ * Menjalankan permintaan analisis dengan retry exponential backoff (2s, 5s)
+ * maksimal 2x pada model yang sama saat terjadi error HTTP 503 atau 500;
+ * pada 429 langsung rotasi (maks 1x tunggu 2s bila hanya 1 key).
  */
 async function executeWithModelBackoffRetry(params: {
   attemptFn: () => Promise<string>;
@@ -657,8 +660,9 @@ async function executeWithModelBackoffRetry(params: {
   onStageProgress?: StageProgressCallback;
   stage?: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string };
   signal?: AbortSignal;
+  rotateImmediatelyOn429?: boolean;
 }): Promise<string> {
-  const { attemptFn, modelLabel, onStatus, onStageProgress, stage, signal } = params;
+  const { attemptFn, modelLabel, onStatus, onStageProgress, stage, signal, rotateImmediatelyOn429 } = params;
   const emitRetryStatus = (msg: string) => {
     onStatus(msg);
     if (stage) onStageProgress?.(stage.n, stage.label, msg);
@@ -682,24 +686,32 @@ async function executeWithModelBackoffRetry(params: {
         throw err;
       }
 
+      if (status === 429) {
+        if (rotateImmediatelyOn429 || attempt >= 1) {
+          throw err;
+        }
+        for (let sec = 2; sec >= 1; sec--) {
+          if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+          emitRetryStatus(`Kuota penuh (429), coba ulang singkat dalam ${sec} dtk...`);
+          await abortableDelay(1000, signal);
+        }
+        emitRetryStatus(`Mencoba ulang ${modelLabel}...`);
+        continue;
+      }
+
       if (
-        (status === 503 || status === 429 || status === 500) &&
+        (status === 503 || status === 500) &&
         attempt < BACKOFF_DELAYS_SEC.length
       ) {
         const waitSec = BACKOFF_DELAYS_SEC[attempt];
-        const reason =
-          status === 429
-            ? 'Kuota penuh (429)'
-            : status === 500
-              ? 'Gangguan server (500)'
-              : 'Server sibuk (503)';
+        const reason = status === 500 ? 'Gangguan server (500)' : 'Server sibuk (503)';
 
         for (let sec = waitSec; sec >= 1; sec--) {
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-          emitRetryStatus(`${reason}, coba ulang ${attempt + 1}/3 dalam ${sec} dtk...`);
+          emitRetryStatus(`${reason}, coba ulang ${attempt + 1}/${BACKOFF_DELAYS_SEC.length} dalam ${sec} dtk...`);
           await abortableDelay(1000, signal);
         }
-        emitRetryStatus(`Mencoba ulang ${modelLabel} (${attempt + 1}/3)...`);
+        emitRetryStatus(`Mencoba ulang ${modelLabel} (${attempt + 1}/${BACKOFF_DELAYS_SEC.length})...`);
         continue;
       }
 
@@ -1594,10 +1606,22 @@ async function callDirectGemini(params: {
     // buang responseJsonSchema bila ditolak, mediaResolution -> MEDIUM -> LOW, dan thinking -> (tanpa thinking).
     let curContents = options.contents;
     let curHasVideoMetadata = containsVideoMetadata(curContents);
+    if (curHasVideoMetadata && rejectedApiFeatures.has(`${spec.apiModel}:fps`)) {
+      curContents = stripVideoMetadata(curContents);
+      curHasVideoMetadata = false;
+    }
     let curMedia = options.mediaResolution;
     let curThinking = options.thinkingLevel ?? thinkingLevel;
+    if (curThinking === 'XHIGH' && rejectedApiFeatures.has(`${spec.apiModel}:thinking:XHIGH`)) {
+      curThinking = 'HIGH';
+    } else if (curThinking === 'MINIMAL' && rejectedApiFeatures.has(`${spec.apiModel}:thinking:MINIMAL`)) {
+      curThinking = undefined;
+    }
     let curSchema = options.responseJsonSchema;
-    let curProcessing = options.processing;
+    let curProcessing =
+      options.processing && !rejectedApiFeatures.has(`${spec.apiModel}:processing`)
+        ? options.processing
+        : undefined;
     for (let attempt = 0; ; attempt++) {
       try {
         return await request(
@@ -1617,6 +1641,7 @@ async function callDirectGemini(params: {
             msg.includes('invalid argument'));
         if (videoMetadataIssue) {
           // fps ditolak model/tier ini: coba lagi tanpa videoMetadata, kualitas lain tetap.
+          rejectedApiFeatures.add(`${spec.apiModel}:fps`);
           curContents = stripVideoMetadata(curContents);
           curHasVideoMetadata = false;
           degraded = true;
@@ -1628,6 +1653,7 @@ async function callDirectGemini(params: {
               msg.includes('static') ||
               msg.includes('invalid argument'));
           if (processingIssue) {
+            rejectedApiFeatures.add(`${spec.apiModel}:processing`);
             curProcessing = undefined;
             degraded = true;
           }
@@ -1658,6 +1684,7 @@ async function callDirectGemini(params: {
             (msg.includes('thinking') || msg.includes('invalid argument'));
           if (thinkingIssue) {
             if (curThinking === 'XHIGH') {
+              rejectedApiFeatures.add(`${spec.apiModel}:thinking:XHIGH`);
               curThinking = 'HIGH';
               degraded = true;
             } else if (curThinking === 'HIGH') {
@@ -1670,6 +1697,7 @@ async function callDirectGemini(params: {
               curThinking = undefined;
               degraded = true;
             } else if (curThinking === 'MINIMAL') {
+              rejectedApiFeatures.add(`${spec.apiModel}:thinking:MINIMAL`);
               curThinking = undefined;
               degraded = true;
             }
@@ -2167,6 +2195,9 @@ async function transcribeWithGeminiTranscribe(params: {
   onStatus?: (status: string) => void;
 }): Promise<string> {
   const { sourceFile, startSec, endSec, apiKey, signal } = params;
+  if (rejectedApiFeatures.has('gemini-transcribe-1')) {
+    throw new AnalyzeHttpError('gemini-transcribe-1 skipped (cached 400/404 in session)', 404);
+  }
   if (!apiKey.trim()) return '';
   if (!(endSec > startSec)) return '';
   const clipDurationSec = endSec - startSec;
@@ -2265,6 +2296,9 @@ async function transcribeWithGeminiTranscribe(params: {
             }
           );
           if (!res.ok) {
+            if (res.status === 400 || res.status === 404) {
+              rejectedApiFeatures.add('gemini-transcribe-1');
+            }
             recordGeminiKeyError(apiKey, res.status);
             const errBody = await res.text().catch(() => '');
             throw new AnalyzeHttpError(
@@ -2549,7 +2583,7 @@ async function generateDirectContent(params: {
           },
         ],
         mediaResolution: stage34MediaResolution,
-        thinkingLevel: coreThinkingLevel,
+        thinkingLevel: metadataThinkingLevel,
         processing,
         temperature: 0.1,
         signal,
@@ -3174,7 +3208,11 @@ async function generateDirectContent(params: {
   // Stage 7: maks 1x targeted re-verify — irisan WAV + fileUri; gagal di sini tidak membuang hasil Stage 6.
   const parsed: GeminiEvalJson | null = tryParseEvalJson(validatedText);
   const range = parsed?.reverifyRanges?.[0];
-  if (!parsed?.needsReverify || !range || !sourceFile || signal?.aborted) {
+  const hasTranscriptGaps =
+    /\[(?:tidak jelas|inaudible|unintelligible|nominal[^\]]*|angka[^\]]*)\]|\?\?\?|rp\s*\.\.\./i.test(
+      audioText
+    );
+  if (!parsed?.needsReverify || !range || !sourceFile || signal?.aborted || !hasTranscriptGaps) {
     return validatedText;
   }
 
