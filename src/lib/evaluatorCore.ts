@@ -1596,9 +1596,12 @@ export function mergePass2BranchResults(
       .trim()
       .replace(/\s+/g, ' ');
 
-  const aItems = Array.isArray(textBranch.scriptChecklist) ? textBranch.scriptChecklist : [];
-  const bItems =
-    visualBranch && Array.isArray(visualBranch.scriptChecklist) ? visualBranch.scriptChecklist : [];
+  const aItems = (Array.isArray(textBranch.scriptChecklist) ? textBranch.scriptChecklist : []).filter(
+    (item): item is Pass2ScriptChecklistItem => Boolean(item && typeof item === 'object')
+  );
+  const bItems = (
+    visualBranch && Array.isArray(visualBranch.scriptChecklist) ? visualBranch.scriptChecklist : []
+  ).filter((item): item is Pass2ScriptChecklistItem => Boolean(item && typeof item === 'object'));
   const usedB = new Set<number>();
   const mergedItems: Pass2ScriptChecklistItem[] = [];
   for (const a of aItems) {
@@ -1681,7 +1684,7 @@ export function mergePass2BranchResults(
   }
 
   const rawWa = Array.isArray(textBranch.whatsappLines)
-    ? textBranch.whatsappLines.map((l) => String(l).trim()).filter(Boolean)
+    ? textBranch.whatsappLines.map((l) => String(l ?? '').trim()).filter(Boolean)
     : [];
   const isTimestampedLine = (l: string) => /^\[?\d{1,3}:\d{2}(?::\d{2})?\]?\b/.test(l);
   const header =

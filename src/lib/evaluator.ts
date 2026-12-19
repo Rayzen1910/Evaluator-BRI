@@ -842,7 +842,7 @@ async function uploadResumableToGemini(params: {
 
           const errText = await directRes.text().catch(() => '');
           lastErr = new Error(
-            `Gagal mengirim potongan video ke Gemini (${directRes.status}): ${errText.slice(0, 140)}`
+            `Gagal mengirim potongan video ke Gemini (${directRes.status}): ${maskApiKeysInText(errText.slice(0, 140))}`
           );
           if (
             directRes.status >= 400 &&
@@ -1058,6 +1058,45 @@ async function streamModelAnalysis(params: {
   let buffer = '';
   let resultText: string | null = null;
 
+  const processSseEvent = (rawEvent: string) => {
+    const dataLines = rawEvent
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith('data:'))
+      .map((line) => line.slice(5).trim());
+    if (dataLines.length === 0) return;
+
+    let parsed: {
+      type?: string;
+      chars?: number;
+      rawText?: string;
+      error?: string;
+      status?: number;
+      code?: string;
+      stage?: string;
+      message?: string;
+    };
+    try {
+      parsed = JSON.parse(dataLines.join('\n')) as typeof parsed;
+    } catch {
+      return;
+    }
+
+    if (parsed.type === 'progress') {
+      if (parsed.message) onStatus?.(parsed.message);
+      const chars = Number(parsed.chars ?? 0);
+      const pct = Math.min(98, 90 + Math.floor(chars / 700));
+      onProgress(pct);
+    } else if (parsed.type === 'result' && parsed.rawText) {
+      resultText = parsed.rawText;
+    } else if (parsed.type === 'error') {
+      throw new AnalyzeHttpError(
+        maskApiKeysInText(parsed.error || 'Terjadi kesalahan saat menganalisis video.'),
+        parsed.status,
+        parsed.code
+      );
+    }
+  };
+
   while (true) {
     if (signal?.aborted) {
       await reader.cancel().catch(() => {});
@@ -1065,49 +1104,20 @@ async function streamModelAnalysis(params: {
     }
 
     const { done, value } = await reader.read();
-    if (done) break;
+    if (done) {
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processSseEvent(buffer);
+      }
+      break;
+    }
 
     buffer += decoder.decode(value, { stream: true });
     const events = buffer.split(/\r?\n\r?\n/);
     buffer = events.pop() || '';
 
     for (const rawEvent of events) {
-      const dataLines = rawEvent
-        .split(/\r?\n/)
-        .filter((line) => line.startsWith('data:'))
-        .map((line) => line.slice(5).trim());
-      if (dataLines.length === 0) continue;
-
-      let parsed: {
-        type?: string;
-        chars?: number;
-        rawText?: string;
-        error?: string;
-        status?: number;
-        code?: string;
-        stage?: string;
-        message?: string;
-      };
-      try {
-        parsed = JSON.parse(dataLines.join('\n')) as typeof parsed;
-      } catch {
-        continue;
-      }
-
-      if (parsed.type === 'progress') {
-        if (parsed.message) onStatus?.(parsed.message);
-        const chars = Number(parsed.chars ?? 0);
-        const pct = Math.min(98, 90 + Math.floor(chars / 700));
-        onProgress(pct);
-      } else if (parsed.type === 'result' && parsed.rawText) {
-        resultText = parsed.rawText;
-      } else if (parsed.type === 'error') {
-        throw new AnalyzeHttpError(
-          parsed.error || 'Terjadi kesalahan saat menganalisis video.',
-          parsed.status,
-          parsed.code
-        );
-      }
+      processSseEvent(rawEvent);
     }
   }
 
@@ -1790,7 +1800,7 @@ async function transcribeWithDeepgram(params: {
     if (seenKeyterms.size >= 100) break;
   }
   const qs = keytermParams.toString();
-  const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
+  const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
   // Maksimal 3 chunk bersamaan; hasil disimpan per indeks rentang agar urutan kronologis tetap
   // terjaga saat baris dirakit dan dideduplikasi di bawah, walau chunk selesai tidak berurutan.
   const chunkResults: Array<{ utterances: DeepgramUtterance[]; fullText: string } | undefined> =
@@ -1904,7 +1914,7 @@ async function transcribeWithGroqWhisper(params: {
   }
   const seen = new Set<string>();
   const lines: string[] = [];
-  const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
+  const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
   let processed = 0;
 
   // Satu irisan -> /api/groq/transcribe; timestamp utterance digeser dari offsetSec irisan itu.
@@ -2618,7 +2628,7 @@ async function generateDirectContent(params: {
     onProgress?.(72);
     if (sourceFile) {
       try {
-        const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
+        const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
         if (detectIsNoisyAudio(decodedAudio)) {
           stage(
             5,
@@ -2859,7 +2869,7 @@ async function generateDirectContent(params: {
         }
         const seen = new Set<string>();
         const merged: string[] = [];
-        const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
+        const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
         for (let i = 0; i < ranges.length; i++) {
           const { startSec, endSec } = ranges[i];
           stage(
@@ -3305,7 +3315,8 @@ export async function recheckAudioSegment(
 
   let sliceFileName: string | undefined;
   try {
-    const slice = await extractAudioBlobFromVideo(file, { start: paddedStartSec, end: paddedEndSec });
+    const decodedAudio = await getCachedDecodedAudioBuffer(file);
+    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: paddedStartSec, end: paddedEndSec });
     const sliceFile = toWavFile(slice, file.name, '_recheck');
     const uploaded = await uploadDirectWithApiKey({
       file: sliceFile,
@@ -3584,9 +3595,22 @@ async function evaluateVideoDirectWithKey(
         const status = getAnalyzeErrorStatus(err);
         const code = err instanceof AnalyzeHttpError ? err.code : undefined;
 
-        if (status === 400 || status === 401 || status === 403) {
-          throw new Error(
-            `API Key tidak valid atau akses ditolak (Error ${status}). Periksa Gemini API Key Anda di menu Settings > Konfigurasi API Key.`
+        if (status === 401 || status === 403) {
+          throw new AnalyzeHttpError(
+            `API Key tidak valid atau akses ditolak (Error ${status}). Periksa Gemini API Key Anda di menu Settings > Konfigurasi API Key.`,
+            status,
+            code
+          );
+        }
+        if (status === 400) {
+          const detail = maskApiKeysInText(
+            err instanceof Error ? err.message : String(err || ''),
+            [apiKey]
+          );
+          throw new AnalyzeHttpError(
+            detail || `Permintaan ditolak oleh Gemini (Error 400).`,
+            400,
+            code
           );
         }
 
@@ -3872,9 +3896,19 @@ export async function evaluateVideoViaServer(params: {
         const status = getAnalyzeErrorStatus(err);
         const code = err instanceof AnalyzeHttpError ? err.code : undefined;
 
-        if (status === 400 || status === 401 || status === 403) {
-          throw new Error(
-            `API Key tidak valid atau akses ditolak (Error ${status}). Periksa Gemini API Key Anda di menu Settings > Konfigurasi API Key.`
+        if (status === 401 || status === 403) {
+          throw new AnalyzeHttpError(
+            `API Key tidak valid atau akses ditolak (Error ${status}). Periksa Gemini API Key Anda di menu Settings > Konfigurasi API Key.`,
+            status,
+            code
+          );
+        }
+        if (status === 400) {
+          const detail = maskApiKeysInText(err instanceof Error ? err.message : String(err || ''));
+          throw new AnalyzeHttpError(
+            detail || `Permintaan ditolak oleh Gemini (Error 400).`,
+            400,
+            code
           );
         }
 

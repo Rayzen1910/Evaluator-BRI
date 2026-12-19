@@ -957,9 +957,14 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
         }
       } catch (err) {
         const status = getHttpStatusFromError(err) || 500;
+        const errCode =
+          err && typeof err === "object" && typeof (err as Record<string, unknown>).code === "string"
+            ? ((err as Record<string, unknown>).code as string)
+            : undefined;
         safeSend({
           type: "error",
           status,
+          ...(errCode ? { code: errCode } : {}),
           error: maskServerError(err, "Kesalahan analisis AI.", apiKey),
         });
       } finally {
