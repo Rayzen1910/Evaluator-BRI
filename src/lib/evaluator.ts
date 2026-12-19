@@ -63,6 +63,30 @@ import {
 
 export * from './evaluatorCore';
 
+const HELIUM_MODEL_ID = 'gemini-helium';
+const HELIUM_DISPLAY_LABEL = 'Gemini Helium';
+const LEGACY_GEMINI_FALLBACK_IDS = [
+  'gemini-4-hydrogen',
+  'gemini-4-hydrogen-fast',
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+] as const;
+
+/** Rantai fallback direct: gemini-helium utama dan langsung diikuti gemini-4-hydrogen. */
+function getDirectFallbackChain(initialModel: string): string[] {
+  const legacy = getModelFallbackChain(initialModel);
+  if (initialModel === HELIUM_MODEL_ID) {
+    const rest = legacy.filter((id) => id !== HELIUM_MODEL_ID);
+    return [HELIUM_MODEL_ID, ...(rest.length > 0 ? rest : LEGACY_GEMINI_FALLBACK_IDS)];
+  }
+  return legacy;
+}
+
+function getDirectModelLabel(modelId: string): string {
+  if (modelId === HELIUM_MODEL_ID) return HELIUM_DISPLAY_LABEL;
+  return FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
+}
+
 /** Callback progres 7 tahap pipeline direct: stage 1..7, label tahap, detail live. */
 export type StageProgressCallback = (
   stage: 1 | 2 | 3 | 4 | 5 | 6 | 7,
@@ -1049,10 +1073,13 @@ async function streamModelAnalysis(params: {
   return postValidateRawText(resultText, durationSeconds);
 }
 
+type DirectThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+
 const DIRECT_MODEL_MAP: Record<
   string,
-  { apiModel: string; thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW' }
+  { apiModel: string; thinkingLevel?: DirectThinkingLevel }
 > = {
+  'gemini-helium': { apiModel: 'gemini-helium', thinkingLevel: 'HIGH' },
   'gemini-4-hydrogen': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'HIGH' },
   'gemini-4-hydrogen-fast': { apiModel: 'gemini-4-hydrogen', thinkingLevel: 'MEDIUM' },
   'gemini-3.8-flash': { apiModel: 'gemini-3.8-flash', thinkingLevel: 'LOW' },
@@ -1065,23 +1092,27 @@ const LONG_CLIP_THRESHOLD_SEC = 300;
 
 function getDirectModelSpec(modelPresetId: string): {
   apiModel: string;
-  thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
+  thinkingLevel?: DirectThinkingLevel;
 } {
   return (
     DIRECT_MODEL_MAP[modelPresetId] ||
     (modelPresetId.startsWith('gemini-')
       ? { apiModel: modelPresetId }
-      : DIRECT_MODEL_MAP['gemini-4-hydrogen'])
+      : DIRECT_MODEL_MAP[HELIUM_MODEL_ID])
   );
 }
 
-// Routing thinking per tugas: metadata/SLA ringan -> LOW, rubrik inti -> HIGH pada
-// gemini-4-hydrogen (tidak pernah xhigh), model lain mengikuti plafon preset-nya.
+// Routing thinking per tugas: metadata/transcript polish ringan -> MINIMAL pada
+// gemini-helium (LOW pada gemini-4-hydrogen), rubrik inti -> HIGH (tidak pernah xhigh),
+// model lain mengikuti plafon preset-nya.
 function resolveDirectThinkingLevel(
   modelPresetId: string,
   task: DirectThinkingTask
-): 'HIGH' | 'MEDIUM' | 'LOW' | undefined {
+): DirectThinkingLevel | undefined {
   const spec = getDirectModelSpec(modelPresetId);
+  if (modelPresetId === HELIUM_MODEL_ID || spec.apiModel === HELIUM_MODEL_ID) {
+    return task === 'metadata' ? 'MINIMAL' : 'HIGH';
+  }
   if (!spec.thinkingLevel) return undefined;
   if (task === 'metadata') return 'LOW';
   if (modelPresetId === 'gemini-4-hydrogen') return 'HIGH';
@@ -1090,6 +1121,7 @@ function resolveDirectThinkingLevel(
 
 function supportsVideoProcessing(apiModel: string): boolean {
   return (
+    apiModel === HELIUM_MODEL_ID ||
     apiModel.startsWith('gemini-4') ||
     apiModel === 'gemini-3.8-flash' ||
     apiModel === 'gemini-3.6-flash'
@@ -1348,7 +1380,7 @@ async function callDirectGemini(params: {
   contents: unknown[];
   systemInstruction?: string;
   mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
-  thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
+  thinkingLevel?: DirectThinkingLevel;
   processing?: VideoProcessingMode;
   responseMimeType?: string;
   responseJsonSchema?: unknown;
@@ -1370,10 +1402,17 @@ async function callDirectGemini(params: {
   } = params;
 
   const spec = getDirectModelSpec(modelPresetId);
+  const isHeliumModel = modelPresetId === HELIUM_MODEL_ID || spec.apiModel === HELIUM_MODEL_ID;
   const systemText = systemInstruction;
-  const thinkingLevel: 'HIGH' | 'MEDIUM' | 'LOW' | undefined =
+  const thinkingLevel: DirectThinkingLevel | undefined =
     params.thinkingLevel ??
-    (spec.thinkingLevel ? (compactRetry ? 'LOW' : spec.thinkingLevel) : undefined);
+    (spec.thinkingLevel
+      ? compactRetry
+        ? isHeliumModel
+          ? 'MINIMAL'
+          : 'LOW'
+        : spec.thinkingLevel
+      : undefined);
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
     spec.apiModel
   )}:generateContent`;
@@ -1382,7 +1421,7 @@ async function callDirectGemini(params: {
     contents: unknown[];
     systemInstruction?: string;
     mediaResolution?: 'HIGH' | 'MEDIUM' | 'LOW';
-    thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW';
+    thinkingLevel?: DirectThinkingLevel;
     processing?: VideoProcessingMode;
     responseMimeType?: string;
     responseJsonSchema?: unknown;
@@ -1391,13 +1430,15 @@ async function callDirectGemini(params: {
     const buildBody = (
       contents: unknown[],
       mediaResolution: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
-      thinking: 'HIGH' | 'MEDIUM' | 'LOW' | undefined,
+      thinking: DirectThinkingLevel | undefined,
       responseJsonSchema: unknown,
       processing: VideoProcessingMode | undefined
     ) => {
-      const generationConfig: Record<string, unknown> = {
-        temperature: options.temperature,
-      };
+      // Helium: temperature/topP/topK dibiarkan kosong (fixed server-side).
+      const generationConfig: Record<string, unknown> = {};
+      if (!isHeliumModel) {
+        generationConfig.temperature = options.temperature;
+      }
       if (options.responseMimeType) {
         generationConfig.responseMimeType = options.responseMimeType;
       }
@@ -1583,6 +1624,9 @@ async function callDirectGemini(params: {
               curThinking = undefined;
               degraded = true;
             } else if (curThinking === 'LOW') {
+              curThinking = undefined;
+              degraded = true;
+            } else if (curThinking === 'MINIMAL') {
               curThinking = undefined;
               degraded = true;
             }
@@ -2857,8 +2901,7 @@ async function generateDirectContent(params: {
   // dan Cabang B video resolusi rendah (senyum, eye contact, namaste/berdiri, seragam, timer terlihat).
   // Panduan gambar dilampirkan sebagai inlineData pada kedua cabang agar foto checklist terbaca model.
   const guideImageParts = buildGuideImageParts(params.guideImages || []);
-  const modelLabel =
-    FREE_GEMINI_MODELS.find((m) => m.id === modelPresetId)?.label || modelPresetId;
+  const modelLabel = getDirectModelLabel(modelPresetId);
   type BranchOutcome<T> = { ok: true; value: T } | { ok: false; error: Pass2BranchError };
   const toBranchError = (branch: 'A' | 'B', err: unknown): Pass2BranchError => {
     if (err instanceof DOMException && err.name === 'AbortError') throw err;
@@ -3241,8 +3284,7 @@ export async function recheckAudioSegment(
       onProgress: () => {},
       onStatus: () => {},
     });
-    const modelLabel =
-      FREE_GEMINI_MODELS.find((m) => m.id === model)?.label || model || 'Gemini';
+    const modelLabel = getDirectModelLabel(model) || 'Gemini';
     const callGeminiText = (promptText: string) =>
       callDirectGemini({
         apiKey,
@@ -3449,12 +3491,12 @@ async function evaluateVideoDirectWithKey(
     }
     onProgress(54);
 
-    const chain = getModelFallbackChain(initialModel);
+    const chain = getDirectFallbackChain(initialModel);
 
     for (let i = 0; i < chain.length; i++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       const modelId = chain[i];
-      const modelLabel = FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
+      const modelLabel = getDirectModelLabel(modelId);
       const isFallbackStep = i > 0;
 
       onStageChange?.(isFallbackStep ? 'fallback' : 'analyzing');
@@ -3569,7 +3611,7 @@ async function evaluateVideoDirectWithKey(
     }
 
     const lowestModelId = chain[chain.length - 1] || 'gemini-3.6-flash';
-    const lowestLabel = FREE_GEMINI_MODELS.find((m) => m.id === lowestModelId)?.label || lowestModelId;
+    const lowestLabel = getDirectModelLabel(lowestModelId);
     onStageChange?.('fallback');
     onFallback?.(lowestModelId);
 
@@ -3744,13 +3786,13 @@ export async function evaluateVideoViaServer(params: {
       signal,
     });
 
-    const chain = getModelFallbackChain(initialModel);
+    const chain = getDirectFallbackChain(initialModel);
     let lastErrorMessage = '';
 
     for (let i = 0; i < chain.length; i++) {
       if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
       const modelId = chain[i];
-      const modelLabel = FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
+      const modelLabel = getDirectModelLabel(modelId);
       const isFallbackStep = i > 0;
 
       onStageChange?.(isFallbackStep ? 'fallback' : 'analyzing');

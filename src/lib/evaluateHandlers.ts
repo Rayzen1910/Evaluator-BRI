@@ -22,6 +22,7 @@ const LONG_CLIP_THRESHOLD_SEC = 300;
 
 function supportsVideoProcessing(apiModel: string): boolean {
   return (
+    apiModel === "gemini-helium" ||
     apiModel.startsWith("gemini-4") ||
     apiModel === "gemini-3.8-flash" ||
     apiModel === "gemini-3.6-flash"
@@ -34,13 +35,18 @@ function resolveVideoProcessingMode(durationSeconds?: number): VideoProcessingMo
     : "static";
 }
 
-// Routing thinking per tugas: metadata/SLA ringan -> LOW, rubrik inti -> HIGH pada
-// gemini-4-hydrogen (tidak pernah xhigh), model lain mengikuti plafon preset-nya.
+// Routing thinking per tugas: metadata/SLA ringan -> MINIMAL pada gemini-helium (LOW pada
+// gemini-4-hydrogen), rubrik inti -> HIGH (tidak pernah xhigh), model lain mengikuti plafon preset-nya.
 function resolveThinkingLevel(
   modelSpec: { presetId: string; thinkingLevel?: ThinkingLevel },
   task: ThinkingTask,
   compactRetry = false
 ): ThinkingLevel | undefined {
+  if (modelSpec.presetId === "gemini-helium") {
+    return compactRetry || task === "metadata"
+      ? ThinkingLevel.MINIMAL
+      : ThinkingLevel.HIGH;
+  }
   if (!modelSpec.thinkingLevel) return undefined;
   if (compactRetry || task === "metadata") return ThinkingLevel.LOW;
   if (modelSpec.presetId === "gemini-4-hydrogen") return ThinkingLevel.HIGH;
@@ -48,6 +54,12 @@ function resolveThinkingLevel(
 }
 
 export const MODEL_CHAIN = [
+  {
+    presetId: "gemini-helium",
+    apiModel: "gemini-helium",
+    label: "Gemini Helium",
+    thinkingLevel: ThinkingLevel.HIGH,
+  },
   {
     presetId: "gemini-4-hydrogen",
     apiModel: "gemini-4-hydrogen",
@@ -635,7 +647,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
   const fileUri = typeof body.fileUri === "string" ? body.fileUri.trim() : "";
   const mimeType = typeof body.mimeType === "string" && body.mimeType.trim() ? body.mimeType.trim() : "video/mp4";
   const modelPresetId =
-    typeof body.modelPresetId === "string" ? body.modelPresetId.trim() : "gemini-4-hydrogen";
+    typeof body.modelPresetId === "string" ? body.modelPresetId.trim() : "gemini-helium";
   const userPrompt = typeof body.userPrompt === "string" ? body.userPrompt : "";
   const isolateVoice = body.isolateVoice === true || body.isolateVoice === "true";
   const compactRetry = body.compactRetry === true || body.compactRetry === "true";
@@ -651,6 +663,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
 
   const modelSpec =
     MODEL_CHAIN.find((m) => m.presetId === modelPresetId) || MODEL_CHAIN[0];
+  const isHeliumModel = modelSpec.presetId === "gemini-helium";
 
   const systemInstruction = isolateVoice
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
@@ -711,9 +724,12 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             processing: VideoProcessingMode | undefined
           ) => {
             const config: Record<string, unknown> = {
-              temperature: options.temperature,
               abortSignal: req.signal,
             };
+            // Helium: temperature/topP/topK dibiarkan kosong (fixed server-side).
+            if (!isHeliumModel) {
+              config.temperature = options.temperature;
+            }
             if (options.systemInstruction) {
               config.systemInstruction = options.systemInstruction;
             }
@@ -802,6 +818,9 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
                       curThinking = undefined;
                       degraded = true;
                     } else if (curThinking === ThinkingLevel.LOW) {
+                      curThinking = undefined;
+                      degraded = true;
+                    } else if (curThinking === ThinkingLevel.MINIMAL) {
                       curThinking = undefined;
                       degraded = true;
                     }
