@@ -55,6 +55,13 @@ import {
 } from './audioFilter';
 import { extractVideoVisionTelemetry } from './visionTelemetry';
 import {
+  callCustomChatCompletion,
+  CustomEndpointError,
+  isCustomEndpointConfigured,
+  loadCustomEndpointConfig,
+  maskSecret,
+} from './customEndpoint';
+import {
   buildCustomVocabulary,
   getLearningContextForPrompt,
   getPersistentGlossary,
@@ -2926,6 +2933,50 @@ async function generateDirectContent(params: {
     };
   };
   const runTextBranch = async (): Promise<Pass2TextBranchJson> => {
+    const textBranchPrompt = buildPass2TextBranchPrompt(audioText, guidesText, {
+      durationSeconds,
+      compact: compactRetry,
+      auditorNotes: params.auditorNotes,
+      learningContext,
+      auditMode: params.auditMode,
+    });
+    const customEndpointConfig = loadCustomEndpointConfig();
+    if (isCustomEndpointConfigured(customEndpointConfig)) {
+      stage(
+        6,
+        'Cross-check kesesuaian skrip',
+        `Cabang A (teks/transkrip): mengaudit lewat custom endpoint (${customEndpointConfig.preset} / ${customEndpointConfig.model})...`
+      );
+      try {
+        const raw = await callCustomChatCompletion(customEndpointConfig, {
+          systemPrompt: systemText,
+          userPrompt: textBranchPrompt,
+          signal,
+          timeoutMs: 240_000,
+          temperature: 0.1,
+        });
+        const parsed = tryParsePass2TextBranchJson(raw);
+        if (!parsed) {
+          throw new AnalyzeHttpError(
+            'truncated_json: JSON Cabang A (custom endpoint) tidak dapat diuraikan.',
+            502,
+            'truncated_json'
+          );
+        }
+        return parsed;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        if (err instanceof AnalyzeHttpError) throw err;
+        const status = err instanceof CustomEndpointError ? err.status : undefined;
+        const code = err instanceof CustomEndpointError ? err.code : 'custom_endpoint_failed';
+        const rawMessage = err instanceof Error ? err.message : String(err || 'tidak diketahui');
+        throw new AnalyzeHttpError(
+          maskSecret(rawMessage, customEndpointConfig.apiKey),
+          status,
+          code
+        );
+      }
+    }
     const rawJson = await executeWithModelBackoffRetry({
       attemptFn: async () => {
         const raw = await callDirectGemini({
@@ -2937,13 +2988,7 @@ async function generateDirectContent(params: {
               parts: [
                 ...guideImageParts,
                 {
-                  text: buildPass2TextBranchPrompt(audioText, guidesText, {
-                    durationSeconds,
-                    compact: compactRetry,
-                    auditorNotes: params.auditorNotes,
-                    learningContext,
-                    auditMode: params.auditMode,
-                  }),
+                  text: textBranchPrompt,
                 },
               ],
             },

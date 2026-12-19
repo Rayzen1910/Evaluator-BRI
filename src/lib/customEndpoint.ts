@@ -1,0 +1,320 @@
+import { maskApiKeyValues, safeGetItem, safeRemoveItem, safeSetItem } from './evaluatorCore';
+
+export type CustomEndpointPreset = 'openrouter' | 'deepseek' | '9router' | 'custom';
+
+export interface CustomEndpointConfig {
+  enabled: boolean;
+  preset: CustomEndpointPreset;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface CustomChatCompletionOptions {
+  systemPrompt: string;
+  userPrompt: string;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  temperature?: number;
+}
+
+export interface CustomEndpointTestResult {
+  ok: boolean;
+  latencyMs: number;
+  message: string;
+}
+
+export const CUSTOM_ENDPOINT_STORAGE_KEY = 'custom_openai_endpoint_config';
+
+export const CUSTOM_ENDPOINT_PRESETS: Record<
+  CustomEndpointPreset,
+  { label: string; baseUrl: string; defaultModel: string }
+> = {
+  openrouter: {
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    defaultModel: 'deepseek/deepseek-chat',
+  },
+  deepseek: {
+    label: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-chat',
+  },
+  '9router': {
+    label: '9Router',
+    baseUrl: 'http://localhost:20128/v1',
+    defaultModel: 'default',
+  },
+  custom: {
+    label: 'Custom OpenAI-Compatible',
+    baseUrl: '',
+    defaultModel: '',
+  },
+};
+
+export const DEFAULT_CUSTOM_ENDPOINT_CONFIG: CustomEndpointConfig = {
+  enabled: false,
+  preset: 'openrouter',
+  baseUrl: CUSTOM_ENDPOINT_PRESETS.openrouter.baseUrl,
+  apiKey: '',
+  model: CUSTOM_ENDPOINT_PRESETS.openrouter.defaultModel,
+};
+
+export class CustomEndpointError extends Error {
+  status?: number;
+  code?: string;
+
+  constructor(message: string, status?: number, code?: string) {
+    super(message);
+    this.name = 'CustomEndpointError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function maskSecret(text: string, apiKey?: string): string {
+  const keys = apiKey?.trim() ? [apiKey.trim()] : [];
+  return maskApiKeyValues(text, keys);
+}
+
+export function loadCustomEndpointConfig(): CustomEndpointConfig {
+  const raw = safeGetItem(CUSTOM_ENDPOINT_STORAGE_KEY);
+  if (!raw) return { ...DEFAULT_CUSTOM_ENDPOINT_CONFIG };
+  try {
+    const parsed = JSON.parse(raw) as Partial<CustomEndpointConfig>;
+    const preset: CustomEndpointPreset =
+      parsed.preset === 'openrouter' ||
+      parsed.preset === 'deepseek' ||
+      parsed.preset === '9router' ||
+      parsed.preset === 'custom'
+        ? parsed.preset
+        : 'openrouter';
+    return {
+      enabled: Boolean(parsed.enabled),
+      preset,
+      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl.trim() : '',
+      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
+      model: typeof parsed.model === 'string' ? parsed.model.trim() : '',
+    };
+  } catch {
+    return { ...DEFAULT_CUSTOM_ENDPOINT_CONFIG };
+  }
+}
+
+export function saveCustomEndpointConfig(config: CustomEndpointConfig): void {
+  const normalized: CustomEndpointConfig = {
+    enabled: Boolean(config.enabled),
+    preset: config.preset,
+    baseUrl: config.baseUrl.trim(),
+    apiKey: config.apiKey.trim(),
+    model: config.model.trim(),
+  };
+  safeSetItem(CUSTOM_ENDPOINT_STORAGE_KEY, JSON.stringify(normalized));
+}
+
+export function clearCustomEndpointConfig(): void {
+  safeRemoveItem(CUSTOM_ENDPOINT_STORAGE_KEY);
+}
+
+export function isCustomEndpointConfigured(config: CustomEndpointConfig | null | undefined): boolean {
+  if (!config || !config.enabled) return false;
+  return Boolean(config.baseUrl.trim() && config.apiKey.trim() && config.model.trim());
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 503;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        reject(new DOMException('Aborted', 'AbortError'));
+      },
+      { once: true }
+    );
+  });
+}
+
+function buildAbortSignal(parentSignal: AbortSignal | undefined, timeoutMs: number): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException(`Request timeout after ${timeoutMs}ms`, 'TimeoutError'));
+  }, timeoutMs);
+  const onParentAbort = () => controller.abort(parentSignal?.reason);
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort(parentSignal.reason);
+    } else {
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
+    }
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timer);
+      parentSignal?.removeEventListener('abort', onParentAbort);
+    },
+  };
+}
+
+export async function callCustomChatCompletion(
+  config: CustomEndpointConfig,
+  options: CustomChatCompletionOptions
+): Promise<string> {
+  const baseUrl = config.baseUrl.trim().replace(/\/+$/, '');
+  const apiKey = config.apiKey.trim();
+  const model = config.model.trim();
+  if (!baseUrl || !apiKey || !model) {
+    throw new CustomEndpointError(
+      'custom_endpoint_incomplete: baseUrl, apiKey, dan model wajib diisi.',
+      400,
+      'custom_endpoint_incomplete'
+    );
+  }
+
+  const endpoint = `${baseUrl}/chat/completions`;
+  const timeoutMs = options.timeoutMs ?? 240_000;
+  const temperature = options.temperature ?? 0.1;
+
+  const sendOnce = async (useJsonMode: boolean): Promise<Response> => {
+    const body: Record<string, unknown> = {
+      model,
+      temperature,
+      messages: [
+        { role: 'system', content: options.systemPrompt },
+        { role: 'user', content: options.userPrompt },
+      ],
+    };
+    if (useJsonMode) {
+      body.response_format = { type: 'json_object' };
+    }
+    const { signal, cleanup } = buildAbortSignal(options.signal, timeoutMs);
+    try {
+      return await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+    } finally {
+      cleanup();
+    }
+  };
+
+  let useJsonMode = true;
+  let retriesLeft = 1;
+
+  while (true) {
+    let response: Response;
+    try {
+      response = await sendOnce(useJsonMode);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError' && options.signal?.aborted) {
+        throw err;
+      }
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      throw new CustomEndpointError(
+        maskSecret(`custom_endpoint_network_error: ${rawMsg}`, apiKey),
+        undefined,
+        'custom_endpoint_network_error'
+      );
+    }
+
+    if (response.ok) {
+      let json: { choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }> };
+      try {
+        json = (await response.json()) as typeof json;
+      } catch (err) {
+        const rawMsg = err instanceof Error ? err.message : String(err);
+        throw new CustomEndpointError(
+          maskSecret(`custom_endpoint_invalid_json: ${rawMsg}`, apiKey),
+          502,
+          'custom_endpoint_invalid_json'
+        );
+      }
+      const content = json.choices?.[0]?.message?.content;
+      if (typeof content === 'string') return content;
+      if (Array.isArray(content)) {
+        const joined = content
+          .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+          .join('');
+        if (joined) return joined;
+      }
+      throw new CustomEndpointError(
+        'custom_endpoint_empty_response: Respons endpoint tidak mengandung konten teks.',
+        502,
+        'custom_endpoint_empty_response'
+      );
+    }
+
+    const rawErrorBody = await response.text().catch(() => '');
+    const maskedBody = maskSecret(rawErrorBody, apiKey).slice(0, 300);
+
+    // Fallback cleanly to plain text if the provider rejects response_format with 400.
+    if (
+      useJsonMode &&
+      response.status === 400 &&
+      /response_format|json_object|json mode/i.test(rawErrorBody)
+    ) {
+      useJsonMode = false;
+      continue;
+    }
+
+    if (retriesLeft > 0 && isRetryableStatus(response.status)) {
+      retriesLeft -= 1;
+      await sleepWithSignal(1200, options.signal);
+      continue;
+    }
+
+    throw new CustomEndpointError(
+      maskSecret(
+        `custom_endpoint_http_${response.status}: ${maskedBody || response.statusText || 'Request failed'}`,
+        apiKey
+      ),
+      response.status,
+      `custom_endpoint_http_${response.status}`
+    );
+  }
+}
+
+export async function testConnection(
+  config: CustomEndpointConfig,
+  signal?: AbortSignal
+): Promise<CustomEndpointTestResult> {
+  const start = Date.now();
+  try {
+    await callCustomChatCompletion(config, {
+      systemPrompt: 'Balas hanya dengan JSON valid: {"ok":true}',
+      userPrompt: 'Ping koneksi.',
+      signal,
+      timeoutMs: 20_000,
+      temperature: 0,
+    });
+    return {
+      ok: true,
+      latencyMs: Date.now() - start,
+      message: `Koneksi ke ${config.preset} (${config.model}) berhasil.`,
+    };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      latencyMs: Date.now() - start,
+      message: maskSecret(rawMsg, config.apiKey),
+    };
+  }
+}
