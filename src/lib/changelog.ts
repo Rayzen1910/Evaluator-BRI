@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.1.0';
+export const CURRENT_APP_VERSION = '2.2.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.1.0',
-    title: 'v2.1.0 (Terbaru) — Pemeriksaan Lebih Cepat, Suara Lebih Jelas, dan Sinkron HP Android',
+    version: '2.2.0',
+    title: 'v2.2.0 (Terbaru) — Gemini Helium Jadi Pilihan Utama di Daftar Model',
     isLatest: true,
+    summary:
+      'Sekarang Bapak/Ibu bisa memilih Gemini Helium langsung dari daftar Model AI Penilai di halaman awal. Pilihan ini berada di urutan paling atas, diberi tanda Rekomendasi, dan langsung terpilih saat aplikasi dibuka untuk pertama kali. Pilihan model lainnya tetap ada dan cara pakainya tidak berubah.',
+    highlights: [
+      'Pilihan "Gemini Helium" kini muncul paling atas di daftar Model AI Penilai dan menjadi pilihan utama saat aplikasi dibuka.',
+      'Pilihan ini diberi tanda "Rekomendasi" agar lebih mudah dikenali.',
+      'Pilihan Auto (Direkomendasikan), Gemini 4 Hydrogen, Gemini 4 Hydrogen (Cepat), Gemini 3.8 Flash, dan Gemini 3.6 Flash tetap tersedia seperti sebelumnya.',
+      'Tampilan, tombol, dan cara pakai aplikasi tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.1.0',
+    title: 'v2.1.0 — Pemeriksaan Lebih Cepat, Suara Lebih Jelas, dan Sinkron HP Android',
+    isLatest: false,
     summary:
       'Pembaruan ini membuat pemeriksaan video berjalan lebih cepat karena beberapa bagian diperiksa bersamaan. Suara petugas dan nasabah disaring lebih halus, lalu diubah menjadi tulisan dengan kualitas yang lebih jelas. Di HP Android, kode QR untuk menyamakan data kini langsung tersambung tanpa perlu menutup aplikasi dulu.',
     highlights: [

@@ -28,7 +28,6 @@ import {
   buildBoundedGuidesText,
   cleanWhatsAppText,
   clearGuidesFromStorage,
-  DEFAULT_GEMINI_MODEL,
   detectScriptMismatch,
   EvaluationRecord,
   formatDuration,
@@ -67,9 +66,22 @@ import {
   setUseServerDefaultKey,
   STORAGE_KEYS,
   type GeminiKeyStatusRecord,
+  type GeminiModelOption,
 } from './lib/evaluator';
 
 const MAX_QUEUE_VIDEOS = 5;
+
+// Pilihan Model AI Penilai: Gemini Helium berada paling atas sebagai pilihan utama.
+const HELIUM_MODEL_OPTION: GeminiModelOption = {
+  id: 'gemini-helium',
+  label: 'Gemini Helium',
+  shortLabel: 'Helium',
+  badge: 'Rekomendasi',
+  pros: 'Model utama yang teliti membaca ucapan, gerakan, dan kecocokan skrip dengan hasil yang stabil.',
+  cons: 'Prosesnya bisa sedikit lebih lama dibanding pilihan model yang lebih ringkas.',
+};
+const MODEL_SELECTOR_OPTIONS: GeminiModelOption[] = [HELIUM_MODEL_OPTION, ...ALL_MODEL_OPTIONS];
+const DEFAULT_MODEL_ID = HELIUM_MODEL_OPTION.id;
 
 // Sinkron otomatis HP & Laptop: kode & waktu sinkron terakhir disimpan lokal.
 const SYNC_CODE_STORAGE_KEY = 'bri_sync_code';
@@ -279,10 +291,10 @@ export default function App() {
 
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     const saved = safeGetItem(STORAGE_KEYS.MODEL_ID);
-    return ALL_MODEL_OPTIONS.some((m) => m.id === saved) ? (saved as string) : DEFAULT_GEMINI_MODEL;
+    return MODEL_SELECTOR_OPTIONS.some((m) => m.id === saved) ? (saved as string) : DEFAULT_MODEL_ID;
   });
   const activeModelInfo = useMemo(
-    () => ALL_MODEL_OPTIONS.find((m) => m.id === selectedModel) || ALL_MODEL_OPTIONS[0],
+    () => MODEL_SELECTOR_OPTIONS.find((m) => m.id === selectedModel) || MODEL_SELECTOR_OPTIONS[0],
     [selectedModel]
   );
   const supportsTabRecording = useMemo(() => {
@@ -1510,7 +1522,7 @@ export default function App() {
         saveCustomGroqKey(groq);
         setSettingsGroqInput(groq);
       }
-      if (typeof data.selectedModel === 'string' && ALL_MODEL_OPTIONS.some((m) => m.id === data.selectedModel)) {
+      if (typeof data.selectedModel === 'string' && MODEL_SELECTOR_OPTIONS.some((m) => m.id === data.selectedModel)) {
         setSelectedModel(data.selectedModel);
         safeSetItem(STORAGE_KEYS.MODEL_ID, data.selectedModel);
       }
@@ -3083,7 +3095,7 @@ export default function App() {
                     </span>
                   </div>
 
-                  {/* Pilihan Model AI Penilai (Default: Auto) */}
+                  {/* Pilihan Model AI Penilai (Default: Gemini Helium) */}
                   <div className="flex flex-col gap-gutter-xs">
                     <div className="flex items-center justify-between gap-gutter-xs">
                       <label htmlFor="gemini-model-select" className="font-label text-label-md text-on-surface">
@@ -3104,7 +3116,7 @@ export default function App() {
                       }}
                       className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
                     >
-                      {ALL_MODEL_OPTIONS.map((m) => (
+                      {MODEL_SELECTOR_OPTIONS.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.label}
                         </option>
