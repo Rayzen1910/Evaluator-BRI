@@ -67,11 +67,13 @@ import {
   STORAGE_KEYS,
   type GeminiKeyStatusRecord,
   type GeminiModelOption,
+  type ThinkingLevelOverride,
 } from './lib/evaluator';
 
 const MAX_QUEUE_VIDEOS = 5;
 
-// Pilihan Model AI Penilai: Gemini Helium berada paling atas sebagai pilihan utama.
+// Pilihan Model AI Penilai (urutan tampil): Auto, Helium, Hydrogen, 3.8 Flash, 3.6 Flash.
+// Gemini 4 Hydrogen (Cepat) tidak lagi ditampilkan; pilihan lama dimigrasikan ke Hydrogen + Low.
 const HELIUM_MODEL_OPTION: GeminiModelOption = {
   id: 'gemini-helium',
   label: 'Gemini Helium',
@@ -80,8 +82,45 @@ const HELIUM_MODEL_OPTION: GeminiModelOption = {
   pros: 'Model utama yang teliti membaca ucapan, gerakan, dan kecocokan skrip dengan hasil yang stabil.',
   cons: 'Prosesnya bisa sedikit lebih lama dibanding pilihan model yang lebih ringkas.',
 };
-const MODEL_SELECTOR_OPTIONS: GeminiModelOption[] = [HELIUM_MODEL_OPTION, ...ALL_MODEL_OPTIONS];
-const DEFAULT_MODEL_ID = HELIUM_MODEL_OPTION.id;
+const AUTO_MODEL_SELECTOR_OPTION =
+  ALL_MODEL_OPTIONS.find((m) => m.id === 'auto') || ALL_MODEL_OPTIONS[0];
+const MODEL_SELECTOR_OPTIONS: GeminiModelOption[] = [
+  AUTO_MODEL_SELECTOR_OPTION,
+  HELIUM_MODEL_OPTION,
+  ...ALL_MODEL_OPTIONS.filter(
+    (m) => m.id !== 'auto' && m.id !== 'gemini-4-hydrogen-fast'
+  ),
+];
+const DEFAULT_MODEL_ID = AUTO_MODEL_SELECTOR_OPTION.id;
+
+// Mode Berpikir per model (localStorage `custom_thinking_level`).
+const THINKING_LEVEL_STORAGE_KEY = 'custom_thinking_level';
+type ThinkingLevelChoice = 'low' | 'medium' | 'high' | 'xhigh';
+const THINKING_LEVEL_OPTIONS: { id: ThinkingLevelChoice; label: string }[] = [
+  { id: 'low', label: 'Cepat (Low)' },
+  { id: 'medium', label: 'Seimbang (Medium)' },
+  { id: 'high', label: 'Teliti (High)' },
+  { id: 'xhigh', label: 'Maksimal (XHigh)' },
+];
+const THINKING_LEVELS_BY_MODEL: Record<string, ThinkingLevelChoice[]> = {
+  'gemini-helium': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-3.8-flash': ['low', 'medium', 'high'],
+  'gemini-3.6-flash': [],
+};
+const DEFAULT_THINKING_LEVEL: ThinkingLevelChoice = 'high';
+const isThinkingChoice = (value: string | null): value is ThinkingLevelChoice =>
+  value === 'low' || value === 'medium' || value === 'high' || value === 'xhigh';
+const allowedThinkingLevels = (modelId: string): ThinkingLevelChoice[] =>
+  THINKING_LEVELS_BY_MODEL[modelId] || [];
+const clampThinkingLevel = (
+  modelId: string,
+  level: ThinkingLevelChoice
+): ThinkingLevelChoice | undefined => {
+  const allowed = allowedThinkingLevels(modelId);
+  if (allowed.length === 0) return undefined;
+  return allowed.includes(level) ? level : allowed[allowed.length - 1];
+};
 
 // Sinkron otomatis HP & Laptop: kode & waktu sinkron terakhir disimpan lokal.
 const SYNC_CODE_STORAGE_KEY = 'bri_sync_code';
@@ -291,12 +330,42 @@ export default function App() {
 
   const [selectedModel, setSelectedModel] = useState<string>(() => {
     const saved = safeGetItem(STORAGE_KEYS.MODEL_ID);
+    // Migrasi pilihan lama "Gemini 4 Hydrogen (Cepat)" -> Hydrogen + mode Low.
+    if (saved === 'gemini-4-hydrogen-fast') {
+      safeSetItem(STORAGE_KEYS.MODEL_ID, 'gemini-4-hydrogen');
+      safeSetItem(THINKING_LEVEL_STORAGE_KEY, 'low');
+      return 'gemini-4-hydrogen';
+    }
     return MODEL_SELECTOR_OPTIONS.some((m) => m.id === saved) ? (saved as string) : DEFAULT_MODEL_ID;
+  });
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelChoice>(() => {
+    const saved = safeGetItem(THINKING_LEVEL_STORAGE_KEY);
+    return isThinkingChoice(saved) ? saved : DEFAULT_THINKING_LEVEL;
   });
   const activeModelInfo = useMemo(
     () => MODEL_SELECTOR_OPTIONS.find((m) => m.id === selectedModel) || MODEL_SELECTOR_OPTIONS[0],
     [selectedModel]
   );
+  const allowedThinkingLevelsForModel = useMemo(
+    () => allowedThinkingLevels(selectedModel),
+    [selectedModel]
+  );
+  const effectiveThinkingLevel = useMemo(
+    () => clampThinkingLevel(selectedModel, thinkingLevel),
+    [selectedModel, thinkingLevel]
+  );
+  const thinkingLevelOverride = useMemo<ThinkingLevelOverride | undefined>(() => {
+    if (!effectiveThinkingLevel) return undefined;
+    return effectiveThinkingLevel === 'xhigh'
+      ? 'XHIGH'
+      : effectiveThinkingLevel === 'high'
+        ? 'HIGH'
+        : effectiveThinkingLevel === 'medium'
+          ? 'MEDIUM'
+          : 'LOW';
+  }, [effectiveThinkingLevel]);
+  const isThinkingLocked =
+    selectedModel === 'auto' || selectedModel === 'gemini-3.6-flash';
   const supportsTabRecording = useMemo(() => {
     if (typeof navigator === 'undefined') return false;
     const isMobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
@@ -1024,6 +1093,7 @@ export default function App() {
       await runVideoEvaluationQueue<VideoQueueItem>({
         items: snapshot,
         selectedModel,
+        thinkingLevel: thinkingLevelOverride,
         isolateVoice,
         combinedGuidesText,
         guides,
@@ -3122,6 +3192,49 @@ export default function App() {
                         </option>
                       ))}
                     </select>
+
+                    {/* Mode Berpikir: hanya untuk model yang mendukung pilihan manual. */}
+                    <label htmlFor="gemini-thinking-select" className="font-label text-label-md text-on-surface">
+                      Mode Berpikir
+                    </label>
+                    {isThinkingLocked ? (
+                      <select
+                        id="gemini-thinking-select"
+                        value="auto"
+                        disabled
+                        aria-label="Mode Berpikir"
+                        className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-low border border-outline-variant text-body-md text-on-surface-variant focus:outline-none disabled:opacity-60"
+                      >
+                        <option value="auto">
+                          {selectedModel === 'auto'
+                            ? 'Otomatis (sesuai kebutuhan video)'
+                            : 'Otomatis'}
+                        </option>
+                      </select>
+                    ) : (
+                      <select
+                        id="gemini-thinking-select"
+                        value={effectiveThinkingLevel || DEFAULT_THINKING_LEVEL}
+                        disabled={isEvaluating}
+                        onChange={(e) => {
+                          const nextLevel = e.target.value as ThinkingLevelChoice;
+                          setThinkingLevel(nextLevel);
+                          safeSetItem(THINKING_LEVEL_STORAGE_KEY, nextLevel);
+                        }}
+                        aria-label="Mode Berpikir"
+                        className="w-full min-h-[44px] px-gutter-md py-gutter-sm rounded bg-surface-container-lowest border border-outline-variant text-body-md text-on-surface focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary disabled:opacity-60"
+                      >
+                        {THINKING_LEVEL_OPTIONS.map((level) => (
+                          <option
+                            key={level.id}
+                            value={level.id}
+                            disabled={!allowedThinkingLevelsForModel.includes(level.id)}
+                          >
+                            {level.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <div className="bg-surface-container-low border border-outline-variant rounded p-gutter-sm text-body-sm flex flex-col gap-1">
                       <p className="text-on-success-container">
                         <strong className="font-semibold">Kelebihan:</strong> {activeModelInfo.pros}

@@ -954,6 +954,7 @@ async function streamModelAnalysis(params: {
   isolateVoice: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
+  thinkingLevel?: ThinkingLevelOverride;
   onProgress: (pct: number) => void;
   onStatus?: (status: string) => void;
   signal?: AbortSignal;
@@ -966,6 +967,7 @@ async function streamModelAnalysis(params: {
     isolateVoice,
     durationSeconds,
     compactRetry,
+    thinkingLevel,
     onProgress,
     onStatus,
     signal,
@@ -985,6 +987,7 @@ async function streamModelAnalysis(params: {
           ? Math.round(durationSeconds)
           : undefined,
       compactRetry,
+      thinkingLevel,
     }),
     signal,
   });
@@ -1073,7 +1076,10 @@ async function streamModelAnalysis(params: {
   return postValidateRawText(resultText, durationSeconds);
 }
 
-type DirectThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+/** Level berpikir yang boleh dipilih pengguna lewat UI Mode Berpikir. */
+export type ThinkingLevelOverride = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
+
+type DirectThinkingLevel = 'MINIMAL' | ThinkingLevelOverride;
 
 const DIRECT_MODEL_MAP: Record<
   string,
@@ -1617,7 +1623,10 @@ async function callDirectGemini(params: {
             Boolean(curThinking) &&
             (msg.includes('thinking') || msg.includes('invalid argument'));
           if (thinkingIssue) {
-            if (curThinking === 'HIGH') {
+            if (curThinking === 'XHIGH') {
+              curThinking = 'HIGH';
+              degraded = true;
+            } else if (curThinking === 'HIGH') {
               curThinking = 'MEDIUM';
               degraded = true;
             } else if (curThinking === 'MEDIUM') {
@@ -2410,6 +2419,7 @@ async function generateDirectContent(params: {
   isolateVoice: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
+  thinkingLevel?: ThinkingLevelOverride;
   stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string };
   onStatus?: (status: string) => void;
   onProgress?: (pct: number) => void;
@@ -2465,6 +2475,8 @@ async function generateDirectContent(params: {
   const processing = getDirectProcessingConfig(modelPresetId, durationSeconds);
   const coreThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'rubric');
   const metadataThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'metadata');
+  // Override manual Mode Berpikir hanya untuk penilaian rubrik (Stage 6); audio/observasi tetap.
+  const gradingThinkingLevel = params.thinkingLevel ?? coreThinkingLevel;
 
   // Telemetri MediaPipe lokal berjalan paralel dengan Stage 3-4/5 (maks 20 dtk; gagal -> '').
   // Checkpoint: bila sudah tersimpan dari percobaan sebelumnya, jangan jalankan MediaPipe lagi.
@@ -2940,7 +2952,7 @@ async function generateDirectContent(params: {
           responseMimeType: 'application/json',
           responseJsonSchema: PASS2_TEXT_BRANCH_SCHEMA,
           // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
-          thinkingLevel: compactRetry ? metadataThinkingLevel : coreThinkingLevel,
+          thinkingLevel: compactRetry ? metadataThinkingLevel : gradingThinkingLevel,
           timeoutMs: 240_000,
           temperature: 0.1,
           signal,
@@ -3359,6 +3371,7 @@ type EvaluateVideoDirectParams = {
   guides?: GuideItem[];
   guidesText?: string;
   auditorNotes?: string;
+  thinkingLevel?: ThinkingLevelOverride;
   prefetchedUpload?: PrefetchedVideoUpload;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
@@ -3525,6 +3538,7 @@ async function evaluateVideoDirectWithKey(
               isolateVoice,
               durationSeconds,
               compactRetry: false,
+              thinkingLevel: params.thinkingLevel,
               stageCheckpoint: params.stageCheckpoint,
               onStatus,
               onProgress,
@@ -3585,6 +3599,7 @@ async function evaluateVideoDirectWithKey(
               isolateVoice,
               durationSeconds,
               compactRetry: true,
+              thinkingLevel: params.thinkingLevel,
               stageCheckpoint: params.stageCheckpoint,
               onStatus,
               onProgress,
@@ -3709,6 +3724,7 @@ export async function evaluateVideoViaServer(params: {
   guides?: GuideItem[];
   guidesText?: string;
   auditorNotes?: string;
+  thinkingLevel?: ThinkingLevelOverride;
   prefetchedUpload?: PrefetchedVideoUpload;
   onProgress: (pct: number) => void;
   onStatus: (status: string) => void;
@@ -3744,6 +3760,7 @@ export async function evaluateVideoViaServer(params: {
       guides,
       guidesText: params.guidesText,
       auditorNotes: params.auditorNotes,
+      thinkingLevel: params.thinkingLevel,
       prefetchedUpload: params.prefetchedUpload,
       onProgress,
       onStatus,
@@ -3813,6 +3830,7 @@ export async function evaluateVideoViaServer(params: {
               isolateVoice,
               durationSeconds,
               compactRetry: false,
+              thinkingLevel: params.thinkingLevel,
               onProgress,
               onStatus,
               signal,
@@ -3856,6 +3874,7 @@ export async function evaluateVideoViaServer(params: {
               isolateVoice,
               durationSeconds,
               compactRetry: true,
+              thinkingLevel: params.thinkingLevel,
               onProgress,
               onStatus,
               signal,
@@ -3904,6 +3923,7 @@ export async function evaluateVideoViaServer(params: {
             isolateVoice,
             durationSeconds,
             compactRetry: true,
+            thinkingLevel: params.thinkingLevel,
             onProgress,
             onStatus,
             signal,
@@ -4041,6 +4061,7 @@ export interface EvaluatableQueueItem {
 export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(params: {
   items: T[];
   selectedModel: string;
+  thinkingLevel?: ThinkingLevelOverride;
   isolateVoice: boolean;
   combinedGuidesText: string;
   guides: GuideItem[];
@@ -4207,6 +4228,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
           durationSeconds: dur,
           guides,
           auditorNotes: auditorNotes?.trim() || undefined,
+          thinkingLevel: params.thinkingLevel,
           prefetchedUpload: currentPrefetched,
           onProgress,
           onStatus,

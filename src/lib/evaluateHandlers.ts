@@ -35,13 +35,32 @@ function resolveVideoProcessingMode(durationSeconds?: number): VideoProcessingMo
     : "static";
 }
 
+function parseThinkingLevelOverride(value: unknown): ThinkingLevel | undefined {
+  if (typeof value !== "string") return undefined;
+  switch (value.trim().toUpperCase()) {
+    case "LOW":
+      return ThinkingLevel.LOW;
+    case "MEDIUM":
+      return ThinkingLevel.MEDIUM;
+    case "HIGH":
+      return ThinkingLevel.HIGH;
+    case "XHIGH":
+      return ThinkingLevel.XHIGH;
+    default:
+      return undefined;
+  }
+}
+
 // Routing thinking per tugas: metadata/SLA ringan -> MINIMAL pada gemini-helium (LOW pada
 // gemini-4-hydrogen), rubrik inti -> HIGH (tidak pernah xhigh), model lain mengikuti plafon preset-nya.
+// Override manual Mode Berpikir hanya berlaku untuk penilaian rubrik (Pass 2) saat bukan compact retry.
 function resolveThinkingLevel(
   modelSpec: { presetId: string; thinkingLevel?: ThinkingLevel },
   task: ThinkingTask,
-  compactRetry = false
+  compactRetry = false,
+  override?: ThinkingLevel
 ): ThinkingLevel | undefined {
+  if (task === "rubric" && !compactRetry && override) return override;
   if (modelSpec.presetId === "gemini-helium") {
     return compactRetry || task === "metadata"
       ? ThinkingLevel.MINIMAL
@@ -636,6 +655,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
     isolateVoice?: unknown;
     durationSeconds?: unknown;
     compactRetry?: unknown;
+    thinkingLevel?: unknown;
   } = {};
 
   try {
@@ -651,6 +671,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
   const userPrompt = typeof body.userPrompt === "string" ? body.userPrompt : "";
   const isolateVoice = body.isolateVoice === true || body.isolateVoice === "true";
   const compactRetry = body.compactRetry === true || body.compactRetry === "true";
+  const thinkingLevelOverride = parseThinkingLevelOverride(body.thinkingLevel);
   const rawDur = Number(body.durationSeconds);
   const durationSeconds = Number.isFinite(rawDur) && rawDur > 0 ? rawDur : undefined;
 
@@ -703,7 +724,8 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
         const requestedThinking = resolveThinkingLevel(
           modelSpec,
           "rubric",
-          compactRetry
+          compactRetry,
+          thinkingLevelOverride
         );
 
         const streamPass = async (options: {
@@ -811,7 +833,10 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
                     }
                   }
                   if (curThinking && isThinkingLevelUnsupported(err)) {
-                    if (curThinking === ThinkingLevel.HIGH) {
+                    if (curThinking === ThinkingLevel.XHIGH) {
+                      curThinking = ThinkingLevel.HIGH;
+                      degraded = true;
+                    } else if (curThinking === ThinkingLevel.HIGH) {
                       curThinking = ThinkingLevel.MEDIUM;
                       degraded = true;
                     } else if (curThinking === ThinkingLevel.MEDIUM) {
@@ -890,7 +915,12 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           contents: [{ role: "user", parts: [{ text: pass2Prompt }] }],
           systemInstruction,
           // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
-          thinkingLevel: resolveThinkingLevel(modelSpec, "rubric", compactRetry),
+          thinkingLevel: resolveThinkingLevel(
+            modelSpec,
+            "rubric",
+            compactRetry,
+            thinkingLevelOverride
+          ),
           responseMimeType: "application/json",
           responseJsonSchema: PASS2_RESPONSE_SCHEMA,
           temperature: 0.1,
