@@ -1,6 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, MotionConfig, animate, motion, useReducedMotion } from 'motion/react';
 import { createFilteredRecordingStream } from './lib/audioFilter';
+import {
+  clearCustomEndpointConfig,
+  CUSTOM_ENDPOINT_PRESETS,
+  DEFAULT_CUSTOM_ENDPOINT_CONFIG,
+  loadCustomEndpointConfig,
+  maskSecret,
+  saveCustomEndpointConfig,
+  testConnection,
+  type CustomEndpointConfig,
+  type CustomEndpointPreset,
+} from './lib/customEndpoint';
 import { CHANGELOG_DATA, CURRENT_APP_VERSION, LAST_SEEN_VERSION_KEY } from './lib/changelog';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import {
@@ -401,6 +412,21 @@ export default function App() {
   const [apiKeyFeedback, setApiKeyFeedback] = useState('');
   const [confirmOverwriteApiKey, setConfirmOverwriteApiKey] = useState(false);
   const [confirmDeleteApiKey, setConfirmDeleteApiKey] = useState(false);
+  // Pengaturan layanan AI tambahan (opsional, tersimpan di localStorage)
+  const [customEndpointSaved, setCustomEndpointSaved] = useState<CustomEndpointConfig>(() =>
+    loadCustomEndpointConfig()
+  );
+  const [customEndpointDraft, setCustomEndpointDraft] = useState<CustomEndpointConfig>(() =>
+    loadCustomEndpointConfig()
+  );
+  const [showCustomEndpointKey, setShowCustomEndpointKey] = useState(false);
+  const [customEndpointFeedback, setCustomEndpointFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+  const [confirmOverwriteCustomEndpoint, setConfirmOverwriteCustomEndpoint] = useState(false);
+  const [confirmDeleteCustomEndpoint, setConfirmDeleteCustomEndpoint] = useState(false);
+  const [testingCustomEndpoint, setTestingCustomEndpoint] = useState(false);
   const customApiKeyCount = parseGeminiApiKeys(customApiKey).length;
   const groqApiKeyCount = parseGeminiApiKeys(settingsGroqInput).length;
   const deepgramApiKeyCount = parseGeminiApiKeys(settingsDeepgramInput).length;
@@ -4860,6 +4886,355 @@ export default function App() {
                       klik <strong>Simpan Deepgram API Key</strong>.
                     </li>
                   </ol>
+                </details>
+              </div>
+
+              <div className="border-t border-outline-variant pt-gutter-md flex flex-col gap-gutter-sm">
+                <details className="accordion-details rounded-md border border-outline-variant bg-surface-container-low">
+                  <summary className="cursor-pointer px-gutter-md py-3 font-label text-label-md text-on-surface select-none flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2">
+                      <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">
+                        hub
+                      </span>
+                      <span>Layanan AI Tambahan (Opsional)</span>
+                    </span>
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                        customEndpointSaved.enabled && customEndpointSaved.apiKey
+                          ? 'bg-success-container text-on-success-container'
+                          : 'bg-surface-container text-on-surface-variant'
+                      }`}
+                    >
+                      {customEndpointSaved.enabled && customEndpointSaved.apiKey ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                  </summary>
+                  <div className="px-gutter-md pb-gutter-md pt-2 border-t border-outline-variant flex flex-col gap-gutter-sm">
+                    <p className="text-body-sm text-on-surface-variant">
+                      Pilihan ini <strong className="text-on-surface">opsional</strong> dan hanya tersimpan di
+                      perangkat Bapak/Ibu. Jika tidak diaktifkan, aplikasi tetap berjalan normal memakai layanan bawaan.
+                    </p>
+
+                    <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={customEndpointDraft.enabled}
+                        onChange={(e) => {
+                          setCustomEndpointDraft((prev) => ({ ...prev, enabled: e.target.checked }));
+                          setCustomEndpointFeedback(null);
+                        }}
+                        className="w-4 h-4 accent-primary"
+                      />
+                      <span className="font-label text-label-md text-on-surface">Aktifkan</span>
+                    </label>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="font-label text-label-sm text-on-surface">Pilih layanan cepat</span>
+                      <div className="flex flex-wrap gap-2">
+                        {(['openrouter', 'deepseek', '9router', 'custom'] as CustomEndpointPreset[]).map((presetKey) => {
+                          const presetInfo = CUSTOM_ENDPOINT_PRESETS[presetKey];
+                          const isSelected = customEndpointDraft.preset === presetKey;
+                          return (
+                            <button
+                              key={presetKey}
+                              type="button"
+                              onClick={() => {
+                                setCustomEndpointDraft((prev) => ({
+                                  ...prev,
+                                  preset: presetKey,
+                                  baseUrl: presetInfo.baseUrl,
+                                  model: presetInfo.defaultModel,
+                                }));
+                                setCustomEndpointFeedback(null);
+                              }}
+                              className={`min-h-[36px] px-3 rounded border font-label text-label-sm transition-colors ${
+                                isSelected
+                                  ? 'bg-primary text-on-primary border-primary'
+                                  : 'bg-surface-container-lowest text-on-surface border-outline-variant hover:bg-surface-container'
+                              }`}
+                            >
+                              {presetKey === 'custom' ? 'Custom' : presetInfo.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="custom-endpoint-base-url"
+                        className="font-label text-label-sm text-on-surface"
+                      >
+                        Base URL
+                      </label>
+                      <input
+                        id="custom-endpoint-base-url"
+                        type="text"
+                        value={customEndpointDraft.baseUrl}
+                        onChange={(e) => {
+                          setCustomEndpointDraft((prev) => ({ ...prev, baseUrl: e.target.value }));
+                          setCustomEndpointFeedback(null);
+                        }}
+                        placeholder="Contoh: https://openrouter.ai/api/v1"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full min-h-[40px] px-3 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                      />
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="custom-endpoint-api-key"
+                        className="font-label text-label-sm text-on-surface"
+                      >
+                        API Key
+                      </label>
+                      <div className="relative flex items-center">
+                        <input
+                          id="custom-endpoint-api-key"
+                          type={showCustomEndpointKey ? 'text' : 'password'}
+                          value={customEndpointDraft.apiKey}
+                          onChange={(e) => {
+                            setCustomEndpointDraft((prev) => ({ ...prev, apiKey: e.target.value }));
+                            setCustomEndpointFeedback(null);
+                            setConfirmOverwriteCustomEndpoint(false);
+                          }}
+                          placeholder="Tempel kunci rahasia layanan di sini..."
+                          autoComplete="new-password"
+                          spellCheck={false}
+                          className="w-full min-h-[40px] pl-3 pr-11 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowCustomEndpointKey(!showCustomEndpointKey)}
+                          aria-label={showCustomEndpointKey ? 'Sembunyikan API Key' : 'Tampilkan API Key'}
+                          className="absolute right-2 w-8 h-8 rounded flex items-center justify-center text-on-surface-variant hover:bg-surface-container"
+                        >
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                            {showCustomEndpointKey ? 'visibility_off' : 'visibility'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="custom-endpoint-model"
+                        className="font-label text-label-sm text-on-surface"
+                      >
+                        Nama Model
+                      </label>
+                      <input
+                        id="custom-endpoint-model"
+                        type="text"
+                        value={customEndpointDraft.model}
+                        onChange={(e) => {
+                          setCustomEndpointDraft((prev) => ({ ...prev, model: e.target.value }));
+                          setCustomEndpointFeedback(null);
+                        }}
+                        placeholder="Contoh: deepseek/deepseek-chat"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full min-h-[40px] px-3 rounded border border-outline bg-surface-container-lowest text-body-md text-on-surface font-mono text-[13px] focus:outline-none focus:border-primary"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hasExistingKey = Boolean(customEndpointSaved.apiKey.trim());
+                          const isReplacingKey =
+                            hasExistingKey &&
+                            customEndpointDraft.apiKey.trim() !== customEndpointSaved.apiKey.trim();
+                          if (isReplacingKey && !confirmOverwriteCustomEndpoint) {
+                            setConfirmOverwriteCustomEndpoint(true);
+                            setConfirmDeleteCustomEndpoint(false);
+                            return;
+                          }
+                          saveCustomEndpointConfig(customEndpointDraft);
+                          const nextSaved = loadCustomEndpointConfig();
+                          setCustomEndpointSaved(nextSaved);
+                          setCustomEndpointDraft(nextSaved);
+                          setConfirmOverwriteCustomEndpoint(false);
+                          setConfirmDeleteCustomEndpoint(false);
+                          setCustomEndpointFeedback({
+                            type: 'success',
+                            text: nextSaved.enabled
+                              ? 'Pengaturan berhasil disimpan dan siap dipakai di perangkat ini.'
+                              : 'Pengaturan disimpan dalam keadaan nonaktif.',
+                          });
+                        }}
+                        className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          save
+                        </span>
+                        <span>Simpan</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={testingCustomEndpoint}
+                        onClick={async () => {
+                          if (
+                            !customEndpointDraft.baseUrl.trim() ||
+                            !customEndpointDraft.apiKey.trim() ||
+                            !customEndpointDraft.model.trim()
+                          ) {
+                            setCustomEndpointFeedback({
+                              type: 'error',
+                              text: 'Mohon lengkapi Base URL, API Key, dan Nama Model sebelum mencoba koneksi.',
+                            });
+                            return;
+                          }
+                          setTestingCustomEndpoint(true);
+                          setCustomEndpointFeedback(null);
+                          try {
+                            const result = await testConnection(customEndpointDraft);
+                            if (result.ok) {
+                              setCustomEndpointFeedback({
+                                type: 'success',
+                                text: `Koneksi berhasil terhubung (${Math.max(1, Math.round(result.latencyMs / 100) / 10)} detik).`,
+                              });
+                            } else {
+                              const cleaned = maskSecret(result.message, customEndpointDraft.apiKey)
+                                .replace(/custom_endpoint_[a-z0-9_]+:?\s*/gi, '')
+                                .trim();
+                              setCustomEndpointFeedback({
+                                type: 'error',
+                                text: `Belum bisa terhubung. Periksa kembali alamat layanan, kunci, atau nama model.${
+                                  cleaned ? ` (${cleaned})` : ''
+                                }`,
+                              });
+                            }
+                          } finally {
+                            setTestingCustomEndpoint(false);
+                          }
+                        }}
+                        className="min-h-[40px] px-gutter-md rounded border border-outline bg-surface-container-lowest text-on-surface font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-surface-container disabled:opacity-60 transition-all"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          {testingCustomEndpoint ? 'progress_activity' : 'wifi_tethering'}
+                        </span>
+                        <span>{testingCustomEndpoint ? 'Menguji...' : 'Tes Koneksi'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hasExistingKey = Boolean(
+                            customEndpointSaved.apiKey.trim() || customEndpointDraft.apiKey.trim()
+                          );
+                          if (hasExistingKey && !confirmDeleteCustomEndpoint) {
+                            setConfirmDeleteCustomEndpoint(true);
+                            setConfirmOverwriteCustomEndpoint(false);
+                            return;
+                          }
+                          clearCustomEndpointConfig();
+                          const cleared = { ...DEFAULT_CUSTOM_ENDPOINT_CONFIG };
+                          setCustomEndpointSaved(cleared);
+                          setCustomEndpointDraft(cleared);
+                          setConfirmDeleteCustomEndpoint(false);
+                          setConfirmOverwriteCustomEndpoint(false);
+                          setCustomEndpointFeedback({
+                            type: 'success',
+                            text: 'Pengaturan dan kunci berhasil dihapus dari perangkat ini.',
+                          });
+                        }}
+                        className="min-h-[40px] px-gutter-md rounded border border-error text-error font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:bg-error-container transition-all"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          delete
+                        </span>
+                        <span>Hapus</span>
+                      </button>
+                    </div>
+
+                    {confirmOverwriteCustomEndpoint && (
+                      <div
+                        role="alert"
+                        className="rounded border border-warning bg-warning-container text-on-warning-container p-gutter-sm text-body-sm flex flex-col gap-2"
+                      >
+                        <span>
+                          Sudah ada kunci yang tersimpan. Yakin ingin mengganti kunci lama dengan yang baru?
+                        </span>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              saveCustomEndpointConfig(customEndpointDraft);
+                              const nextSaved = loadCustomEndpointConfig();
+                              setCustomEndpointSaved(nextSaved);
+                              setCustomEndpointDraft(nextSaved);
+                              setConfirmOverwriteCustomEndpoint(false);
+                              setCustomEndpointFeedback({
+                                type: 'success',
+                                text: 'Kunci baru berhasil disimpan di perangkat ini.',
+                              });
+                            }}
+                            className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-sm"
+                          >
+                            Ya, Ganti
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmOverwriteCustomEndpoint(false)}
+                            className="px-3 py-1.5 rounded border border-outline bg-surface-container-lowest text-on-surface font-label text-label-sm"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {confirmDeleteCustomEndpoint && (
+                      <div
+                        role="alert"
+                        className="rounded border border-error bg-error-container text-on-error-container p-gutter-sm text-body-sm flex flex-col gap-2"
+                      >
+                        <span>Yakin ingin menghapus kunci dan pengaturan layanan AI tambahan ini?</span>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              clearCustomEndpointConfig();
+                              const cleared = { ...DEFAULT_CUSTOM_ENDPOINT_CONFIG };
+                              setCustomEndpointSaved(cleared);
+                              setCustomEndpointDraft(cleared);
+                              setConfirmDeleteCustomEndpoint(false);
+                              setCustomEndpointFeedback({
+                                type: 'success',
+                                text: 'Pengaturan dan kunci berhasil dihapus dari perangkat ini.',
+                              });
+                            }}
+                            className="px-3 py-1.5 rounded bg-error text-on-error font-label text-label-sm"
+                          >
+                            Ya, Hapus
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteCustomEndpoint(false)}
+                            className="px-3 py-1.5 rounded border border-outline bg-surface-container-lowest text-on-surface font-label text-label-sm"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {customEndpointFeedback && (
+                      <div
+                        role={customEndpointFeedback.type === 'error' ? 'alert' : 'status'}
+                        className={`rounded p-gutter-sm text-body-sm ${
+                          customEndpointFeedback.type === 'error'
+                            ? 'bg-error-container text-on-error-container'
+                            : 'bg-success-container text-on-success-container'
+                        }`}
+                      >
+                        {customEndpointFeedback.text}
+                      </div>
+                    )}
+                  </div>
                 </details>
               </div>
 
