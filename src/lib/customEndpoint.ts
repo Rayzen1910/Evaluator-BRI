@@ -201,15 +201,36 @@ export async function callCustomChatCompletion(
     }
     const { signal, cleanup } = buildAbortSignal(options.signal, timeoutMs);
     try {
-      return await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal,
-      });
+      try {
+        return await fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify(body),
+          signal,
+        });
+      } catch (err) {
+        const isNetworkOrCorsError =
+          err instanceof TypeError ||
+          (err instanceof Error && /failed to fetch|networkerror|load failed/i.test(err.message));
+        if (!isNetworkOrCorsError) {
+          throw err;
+        }
+        return await fetch('/api/evaluate/openai-proxy', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            baseUrl,
+            apiKey,
+            payload: body,
+          }),
+          signal,
+        });
+      }
     } finally {
       cleanup();
     }
