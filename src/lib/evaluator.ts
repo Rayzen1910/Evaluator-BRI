@@ -53,6 +53,33 @@ import {
   remapConcatTimestamp,
   type ConcatSpeechMapEntry,
 } from './audioFilter';
+
+const decodedAudioCache = new WeakMap<File, Promise<AudioBuffer>>();
+const fullWav16kCache = new WeakMap<File, Promise<Blob>>();
+
+function getCachedDecodedAudioBuffer(file: File): Promise<AudioBuffer> {
+  const cached = decodedAudioCache.get(file);
+  if (cached) return cached;
+  const promise = decodeVideoAudioBuffer(file).catch((err) => {
+    decodedAudioCache.delete(file);
+    throw err;
+  });
+  decodedAudioCache.set(file, promise);
+  return promise;
+}
+
+function getCachedFullWav16kBlob(file: File): Promise<Blob> {
+  const cached = fullWav16kCache.get(file);
+  if (cached) return cached;
+  const promise = getCachedDecodedAudioBuffer(file)
+    .then((decoded) => extractAudioBlobFromVideo(decoded))
+    .catch((err) => {
+      fullWav16kCache.delete(file);
+      throw err;
+    });
+  fullWav16kCache.set(file, promise);
+  return promise;
+}
 import { extractVideoVisionTelemetry } from './visionTelemetry';
 import {
   callCustomChatCompletion,
@@ -2156,11 +2183,14 @@ async function transcribeWithGeminiTranscribe(params: {
   ]);
   const customVocabulary = buildCustomVocabulary(glossary, correctionsByRole.flat());
 
-  const decodedAudio = await decodeVideoAudioBuffer(sourceFile);
-  const slice = await extractAudioBlobFromVideo(decodedAudio, {
-    start: startSec,
-    end: endSec,
-  });
+  const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
+  const isFullRange = startSec <= 0 && endSec >= decodedAudio.duration - 0.05;
+  const slice = isFullRange
+    ? await getCachedFullWav16kBlob(sourceFile)
+    : await extractAudioBlobFromVideo(decodedAudio, {
+        start: startSec,
+        end: endSec,
+      });
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
 
   const uploaded = await uploadDirectWithApiKey({
@@ -3523,7 +3553,7 @@ async function evaluateVideoDirectWithKey(
     } else {
       try {
         stage(2, 'Mengunggah video & audio', 'Mengekstrak audio WAV 16 kHz dari video...');
-        const wavBlob = await extractAudioBlobFromVideo(file);
+        const wavBlob = await getCachedFullWav16kBlob(file);
         if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
         stage(2, 'Mengunggah video & audio', 'Mengunggah Audio...');
         const initialAudio = await uploadDirectWithApiKey({
@@ -4281,7 +4311,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
             patchItem(item.id, {
               status: stage === 'uploading' ? 'uploading' : stage === 'fallback' ? 'fallback' : 'analyzing',
             });
-            if (stage !== 'uploading') maybeStartPrefetch();
+            if (stage === 'analyzing') maybeStartPrefetch();
           },
           onStageProgress: (stage) => patchItem(item.id, { stage }),
           onFallback: () => patchItem(item.id, { status: 'fallback' }),

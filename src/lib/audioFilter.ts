@@ -447,7 +447,10 @@ export async function detectSpeechSegments(
   }
 }
 
-function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
+const YIELD_SAMPLE_INTERVAL = 65536;
+const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+async function encodeWav16MonoPcmAsync(samples: Float32Array, sampleRate: number): Promise<Blob> {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
   const writeStr = (offset: number, text: string) => {
@@ -467,6 +470,9 @@ function encodeWav16MonoPcm(samples: Float32Array, sampleRate: number): Blob {
   writeStr(36, 'data');
   view.setUint32(40, samples.length * 2, true);
   for (let i = 0; i < samples.length; i++) {
+    if (i > 0 && i % YIELD_SAMPLE_INTERVAL === 0) {
+      await yieldToEventLoop();
+    }
     const s = Math.max(-1, Math.min(1, samples[i] || 0));
     view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
@@ -596,6 +602,45 @@ export function normalizeSpeechRms(samples: Float32Array): void {
   }
 }
 
+/**
+ * Varian async dari `normalizeSpeechRms` yang melakukan cooperative yield ke event loop
+ * setiap ~65536 sampel agar UI browser tidak membeku pada audio berdurasi panjang.
+ */
+export async function normalizeSpeechRmsAsync(samples: Float32Array): Promise<void> {
+  let sumSquares = 0;
+  let activeCount = 0;
+  for (let i = 0; i < samples.length; i++) {
+    if (i > 0 && i % YIELD_SAMPLE_INTERVAL === 0) {
+      await yieldToEventLoop();
+    }
+    const s = samples[i] || 0;
+    if (Math.abs(s) > SPEECH_ACTIVE_SAMPLE_THRESHOLD) {
+      sumSquares += s * s;
+      activeCount += 1;
+    }
+  }
+  if (activeCount === 0) return;
+
+  const rms = Math.sqrt(sumSquares / activeCount);
+  if (!(rms > 0)) return;
+
+  const gain = Math.min(SPEECH_RMS_MAX_GAIN, Math.max(1, SPEECH_RMS_TARGET / rms));
+  for (let i = 0; i < samples.length; i++) {
+    if (i > 0 && i % YIELD_SAMPLE_INTERVAL === 0) {
+      await yieldToEventLoop();
+    }
+    const boosted = (samples[i] || 0) * gain;
+    if (Math.abs(boosted) > SPEECH_LIMIT_KNEE) {
+      // Soft-limiter kontinu & monoton: tanh mulai dari 0 tepat di knee (0.85) dan menjenuh di 0.96.
+      const headroom = 0.96 - SPEECH_LIMIT_KNEE;
+      const sign = boosted < 0 ? -1 : 1;
+      samples[i] = sign * (SPEECH_LIMIT_KNEE + headroom * Math.tanh((Math.abs(boosted) - SPEECH_LIMIT_KNEE) / headroom));
+    } else {
+      samples[i] = boosted;
+    }
+  }
+}
+
 /** Render irisan [startSec, endSec) menjadi mono Float32 16 kHz, dengan opsi filter vokal / RNNoise. */
 async function renderSlice16kMono(
   decoded: AudioBuffer,
@@ -669,8 +714,8 @@ export async function extractAudioBlobFromVideo(
     applyVocalFilter: options?.applyVocalFilter,
     noisyRoomMode,
   });
-  normalizeSpeechRms(samples);
-  return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
+  await normalizeSpeechRmsAsync(samples);
+  return encodeWav16MonoPcmAsync(samples, AUDIO_EXTRACT_SAMPLE_RATE);
 }
 
 /**
@@ -707,8 +752,8 @@ export async function exportFilteredAudioWav16k(
     applyVocalFilter: true,
     noisyRoomMode: false,
   });
-  normalizeSpeechRms(samples);
-  return encodeWav16MonoPcm(samples, AUDIO_EXTRACT_SAMPLE_RATE);
+  await normalizeSpeechRmsAsync(samples);
+  return encodeWav16MonoPcmAsync(samples, AUDIO_EXTRACT_SAMPLE_RATE);
 }
 
 /** Pemetaan satu segmen VAD: posisi di WAV gabungan -> posisi awal di timeline video asli. */
@@ -782,9 +827,9 @@ export async function extractConcatenatedSpeechWav(
     if (i < slices.length - 1) cursor += CONCAT_GAP_SAMPLES;
   }
 
-  normalizeSpeechRms(concatenated);
+  await normalizeSpeechRmsAsync(concatenated);
   return {
-    blob: encodeWav16MonoPcm(concatenated, AUDIO_EXTRACT_SAMPLE_RATE),
+    blob: await encodeWav16MonoPcmAsync(concatenated, AUDIO_EXTRACT_SAMPLE_RATE),
     map,
   };
 }
