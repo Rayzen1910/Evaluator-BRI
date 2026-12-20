@@ -2190,7 +2190,8 @@ async function transcribeWithDeepgram(params: {
   return lines.join('\n').trim();
 }
 
-const MAX_GROQ_WAV_BYTES = 20 * 1024 * 1024;
+// Batas payload request Vercel Function adalah ~4.5 MB; jaga <= 3.5 MB agar tidak kena 413.
+const MAX_GROQ_WAV_BYTES = Math.floor(3.5 * 1024 * 1024);
 
 /**
  * Transkripsi Groq Whisper (`whisper-large-v3`) via /api/groq/transcribe untuk rentang [startSec, endSec]:
