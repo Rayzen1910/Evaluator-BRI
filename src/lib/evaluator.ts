@@ -1434,7 +1434,7 @@ function isRetryableUploadError(err: unknown): boolean {
     return status === 408 || status === 429 || (status >= 500 && status <= 599);
   }
   const msg = err instanceof Error ? err.message : String(err || '');
-  return /failed to fetch|network|koneksi terputus|networkerror|load failed/i.test(msg);
+  return /failed to fetch|network|koneksi terputus|networkerror|load failed|timeout|timed out/i.test(msg);
 }
 
 /**
@@ -1485,11 +1485,25 @@ async function attemptDirectUpload(params: {
   const mimeType = file.type || 'video/mp4';
 
   onStatus('Mengunggah Video...');
-  const startRes = await fetch(
-    'https://generativelanguage.googleapis.com/upload/v1beta/files',
-    {
+  // Timeout 30 dtk untuk resumable start agar fetch yang macet tidak menggantung selamanya;
+  // abort eksternal (tombol batal) tetap diteruskan sebagai AbortError.
+  const startController = new AbortController();
+  let startTimedOut = false;
+  const startTimer = window.setTimeout(() => {
+    startTimedOut = true;
+    startController.abort();
+  }, 30_000);
+  const onStartExternalAbort = () => startController.abort(signal?.reason);
+  if (signal?.aborted) {
+    startController.abort(signal.reason);
+  } else {
+    signal?.addEventListener('abort', onStartExternalAbort, { once: true });
+  }
+  let startRes: Response;
+  try {
+    startRes = await fetch('https://generativelanguage.googleapis.com/upload/v1beta/files', {
       method: 'POST',
-      signal,
+      signal: startController.signal,
       headers: {
         'x-goog-api-key': apiKey,
         'X-Goog-Upload-Protocol': 'resumable',
@@ -1499,8 +1513,16 @@ async function attemptDirectUpload(params: {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ file: { display_name: file.name } }),
+    });
+  } catch (err) {
+    if (startTimedOut && !signal?.aborted) {
+      throw new Error('Koneksi terputus: timeout memulai unggahan video ke Gemini (30 dtk).');
     }
-  );
+    throw err;
+  } finally {
+    window.clearTimeout(startTimer);
+    signal?.removeEventListener('abort', onStartExternalAbort);
+  }
 
   if (!startRes.ok) {
     if (startRes.status === 400 || startRes.status === 401 || startRes.status === 403) {
@@ -1528,24 +1550,65 @@ async function attemptDirectUpload(params: {
     }
 
     const xhr = new XMLHttpRequest();
+    let stallTimer: number | undefined;
+    const clearStallWatchdog = () => {
+      if (stallTimer !== undefined) {
+        window.clearTimeout(stallTimer);
+        stallTimer = undefined;
+      }
+    };
+    const cleanup = () => {
+      clearStallWatchdog();
+      signal?.removeEventListener('abort', onAbort);
+    };
     const onAbort = () => {
+      cleanup();
       xhr.abort();
       reject(new DOMException('Aborted', 'AbortError'));
     };
     signal?.addEventListener('abort', onAbort, { once: true });
+
+    // Watchdog stall 30 dtk: direset setiap ada progres unggahan; bila unggahan
+    // berhenti membuat progres, abort dan reject sebagai timeout yang bisa di-retry.
+    let stallTimedOut = false;
+    const armStallWatchdog = () => {
+      clearStallWatchdog();
+      stallTimer = window.setTimeout(() => {
+        stallTimer = undefined;
+        stallTimedOut = true;
+        cleanup();
+        xhr.abort();
+        reject(new Error('Koneksi terputus: unggahan berhenti tanpa progres (timeout 30 dtk).'));
+      }, 30_000);
+    };
+
+    xhr.timeout = 90_000;
+    xhr.ontimeout = () => {
+      cleanup();
+      reject(new Error('Koneksi terputus: timeout mengunggah video ke Gemini (90 dtk).'));
+    };
+    xhr.onabort = () => {
+      cleanup();
+      if (stallTimedOut && !signal?.aborted) {
+        reject(new Error('Koneksi terputus: unggahan berhenti tanpa progres (timeout 30 dtk).'));
+        return;
+      }
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
 
     xhr.open('POST', uploadUrl, true);
     xhr.setRequestHeader('X-Goog-Upload-Offset', '0');
     xhr.setRequestHeader('X-Goog-Upload-Command', 'upload, finalize');
 
     xhr.upload.onprogress = (ev) => {
+      armStallWatchdog();
       if (ev.lengthComputable && ev.total > 0) {
         onProgress(Math.min(40, Math.round((ev.loaded / ev.total) * 40)));
       }
     };
 
     xhr.onload = () => {
-      signal?.removeEventListener('abort', onAbort);
+      cleanup();
       if (xhr.status >= 200 && xhr.status < 300) {
         try {
           const parsed = JSON.parse(xhr.responseText || '{}') as { file?: UploadedGeminiFile };
@@ -1566,17 +1629,18 @@ async function attemptDirectUpload(params: {
     };
 
     xhr.onerror = () => {
-      signal?.removeEventListener('abort', onAbort);
+      cleanup();
       reject(new Error('Koneksi terputus saat mengunggah video ke Gemini.'));
     };
 
+    armStallWatchdog();
     xhr.send(file);
   });
 }
 
 /**
  * Stage 2 (mode direct): polling status file Gemini via API sampai siap (bukan PROCESSING).
- * Timeout >200 percobaan atau state FAILED -> melempar Error; @returns file siap dengan uri.
+ * Timeout 2 menit (wall-clock) / >200 percobaan atau state FAILED -> melempar Error; @returns file siap.
  */
 async function waitDirectFileReady(params: {
   initialFile: UploadedGeminiFile;
@@ -1586,27 +1650,54 @@ async function waitDirectFileReady(params: {
   signal?: AbortSignal;
 }): Promise<UploadedGeminiFile> {
   const { initialFile, apiKey, onProgress, onStatus, signal } = params;
+  const MAX_WAIT_READY_MS = 120_000;
+  const startedAt = Date.now();
   let current = initialFile;
   let attempts = 0;
 
   while (current.state === 'PROCESSING' || !current.uri) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (Date.now() - startedAt > MAX_WAIT_READY_MS) {
+      throw new Error('Waktu tunggu pemrosesan video di Gemini habis (2 menit).');
+    }
     if (++attempts > 200) {
-      throw new Error('Waktu tunggu pemrosesan video di Gemini habis (>10 menit).');
+      throw new Error('Waktu tunggu pemrosesan video di Gemini habis (2 menit).');
     }
     onStatus('Memproses Video di Gemini...');
     onProgress(Math.min(85, 42 + Math.round(attempts * 0.5)));
 
     await abortableDelay(3000, signal);
 
-    const statusRes = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/${current.name}`,
-      {
-        signal,
+    // Timeout 20 dtk per-request polling; timeout/5xx/429 bersifat sementara -> coba lagi.
+    const pollController = new AbortController();
+    let pollTimedOut = false;
+    const pollTimer = window.setTimeout(() => {
+      pollTimedOut = true;
+      pollController.abort();
+    }, 20_000);
+    const onPollExternalAbort = () => pollController.abort(signal?.reason);
+    if (signal?.aborted) {
+      pollController.abort(signal.reason);
+    } else {
+      signal?.addEventListener('abort', onPollExternalAbort, { once: true });
+    }
+    let statusRes: Response | undefined;
+    try {
+      statusRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/${current.name}`, {
+        signal: pollController.signal,
         headers: { 'x-goog-api-key': apiKey },
-      }
-    );
+      });
+    } catch (err) {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      if (pollTimedOut) continue;
+      throw err;
+    } finally {
+      window.clearTimeout(pollTimer);
+      signal?.removeEventListener('abort', onPollExternalAbort);
+    }
+    if (!statusRes) continue;
     if (!statusRes.ok) {
+      if (statusRes.status === 429 || statusRes.status >= 500) continue;
       throw new Error(`Gagal memeriksa status video di Gemini (${statusRes.status}).`);
     }
     const data = (await statusRes.json()) as UploadedGeminiFile;
@@ -1839,64 +1930,83 @@ async function callDirectGemini(params: {
         if (status !== 400 && status !== 404) throw err;
         const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
         let degraded = false;
-        {
-          const processingIssue =
-            Boolean(curProcessing) &&
-            (msg.includes('processing') ||
-              msg.includes('agentic') ||
-              msg.includes('static') ||
-              msg.includes('mediaprocessing') ||
-              msg.includes('media_processing') ||
-              msg.includes('invalid argument'));
-          if (processingIssue) {
-            rejectedApiFeatures.add(`${spec.apiModel}:processing`);
+        const isGenericInvalid = msg.includes('invalid argument');
+        const explicitProcessingIssue =
+          msg.includes('processing') ||
+          msg.includes('agentic') ||
+          msg.includes('static') ||
+          msg.includes('mediaprocessing') ||
+          msg.includes('media_processing');
+        const explicitSchemaIssue =
+          msg.includes('responsejsonschema') ||
+          msg.includes('response_json_schema') ||
+          msg.includes('schema');
+        const explicitMediaIssue = msg.includes('media') || msg.includes('resolution');
+        const explicitThinkingIssue = msg.includes('thinking');
+
+        // Degrade spesifik bila pesan error menyebut fitur secara eksplisit;
+        // bila hanya 'invalid argument' generik, degrade satu fitur per percobaan
+        // dan jangan meracuni cache sesi rejectedApiFeatures.
+        if (Boolean(curProcessing) && explicitProcessingIssue) {
+          rejectedApiFeatures.add(`${spec.apiModel}:processing`);
+          curProcessing = undefined;
+          degraded = true;
+        }
+        if (Boolean(curSchema) && explicitSchemaIssue) {
+          curSchema = undefined;
+          degraded = true;
+        }
+        if (Boolean(curMedia) && explicitMediaIssue) {
+          if (curMedia === 'HIGH') {
+            curMedia = 'MEDIUM';
+            degraded = true;
+          } else if (curMedia === 'MEDIUM') {
+            curMedia = 'LOW';
+            degraded = true;
+          }
+        }
+        if (Boolean(curThinking) && explicitThinkingIssue) {
+          if (curThinking === 'XHIGH') {
+            rejectedApiFeatures.add(`${spec.apiModel}:thinking:XHIGH`);
+            curThinking = 'HIGH';
+            degraded = true;
+          } else if (curThinking === 'HIGH') {
+            curThinking = 'MEDIUM';
+            degraded = true;
+          } else if (curThinking === 'MEDIUM') {
+            curThinking = undefined;
+            degraded = true;
+          } else if (curThinking === 'LOW') {
+            curThinking = undefined;
+            degraded = true;
+          } else if (curThinking === 'MINIMAL') {
+            rejectedApiFeatures.add(`${spec.apiModel}:thinking:MINIMAL`);
+            curThinking = undefined;
+            degraded = true;
+          }
+        }
+        if (!degraded && isGenericInvalid) {
+          if (curProcessing) {
             curProcessing = undefined;
             degraded = true;
-          }
-          const schemaIssue =
-            Boolean(curSchema) &&
-            (msg.includes('responsejsonschema') ||
-              msg.includes('response_json_schema') ||
-              msg.includes('schema') ||
-              msg.includes('invalid argument'));
-          if (schemaIssue) {
+          } else if (curSchema) {
             curSchema = undefined;
             degraded = true;
-          }
-          const mediaIssue =
-            Boolean(curMedia) &&
-            (msg.includes('media') || msg.includes('resolution') || msg.includes('invalid argument'));
-          if (mediaIssue) {
-            if (curMedia === 'HIGH') {
-              curMedia = 'MEDIUM';
-              degraded = true;
-            } else if (curMedia === 'MEDIUM') {
-              curMedia = 'LOW';
-              degraded = true;
-            }
-          }
-          const thinkingIssue =
-            Boolean(curThinking) &&
-            (msg.includes('thinking') || msg.includes('invalid argument'));
-          if (thinkingIssue) {
-            if (curThinking === 'XHIGH') {
-              rejectedApiFeatures.add(`${spec.apiModel}:thinking:XHIGH`);
-              curThinking = 'HIGH';
-              degraded = true;
-            } else if (curThinking === 'HIGH') {
-              curThinking = 'MEDIUM';
-              degraded = true;
-            } else if (curThinking === 'MEDIUM') {
-              curThinking = undefined;
-              degraded = true;
-            } else if (curThinking === 'LOW') {
-              curThinking = undefined;
-              degraded = true;
-            } else if (curThinking === 'MINIMAL') {
-              rejectedApiFeatures.add(`${spec.apiModel}:thinking:MINIMAL`);
-              curThinking = undefined;
-              degraded = true;
-            }
+          } else if (curThinking === 'XHIGH') {
+            curThinking = 'HIGH';
+            degraded = true;
+          } else if (curThinking === 'MINIMAL' || curThinking === 'LOW' || curThinking === 'MEDIUM') {
+            curThinking = undefined;
+            degraded = true;
+          } else if (curThinking === 'HIGH') {
+            curThinking = 'MEDIUM';
+            degraded = true;
+          } else if (curMedia === 'HIGH') {
+            curMedia = 'MEDIUM';
+            degraded = true;
+          } else if (curMedia === 'MEDIUM') {
+            curMedia = 'LOW';
+            degraded = true;
           }
         }
         if (!degraded || attempt >= 7) throw err;
@@ -2714,6 +2824,7 @@ async function runDecision2Precheck(params: {
   const apiKey = String(params.apiKey || '').trim();
   const transcript = String(params.transcriptText || '').trim();
   if (!apiKey || !transcript) return '';
+  if (rejectedApiFeatures.has(DECISION_PRECHECK_MODEL_ID)) return '';
 
   const guideExcerpt = String(params.guidesText || '').trim().slice(0, 6000);
   const transcriptExcerpt = transcript.slice(0, 12_000);
@@ -2803,7 +2914,12 @@ async function runDecision2Precheck(params: {
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return '';
+    if (!res.ok) {
+      if (res.status === 400 || res.status === 404) {
+        rejectedApiFeatures.add(DECISION_PRECHECK_MODEL_ID);
+      }
+      return '';
+    }
     const data = (await res.json().catch(() => ({}))) as Decision2Response;
     const answers = data.answers || {};
     const hints: Record<string, unknown> = {};
@@ -4122,10 +4238,22 @@ async function evaluateVideoDirectWithKey(
 async function evaluateVideoDirect(
   params: EvaluateVideoDirectParams
 ): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
-  const keys = parseGeminiApiKeys(params.apiKey);
-  if (keys.length === 0) {
+  const rawKeys = parseGeminiApiKeys(params.apiKey);
+  if (rawKeys.length === 0) {
     throw new Error('Gemini API Key belum diatur. Isi di Settings > Konfigurasi API Key.');
   }
+  // Prioritaskan key berstatus 'ready' terlebih dahulu agar tidak membuang waktu upload
+  // pada key yang sudah 429/401/403 di sesi ini (tetap mencoba seluruh key bila semua bermasalah).
+  const statusMap = readKeyStatusMap();
+  const keys = [...rawKeys].sort((a, b) => {
+    const rank = (k: string) => {
+      const st = statusMap[hashGeminiKey(k)]?.status;
+      if (!st || st === 'ready') return 0;
+      if (st === 'rate_limited') return 1;
+      return 2;
+    };
+    return rank(a) - rank(b);
+  });
   const stageCheckpoint: { visualText?: string; audioText?: string; visionTelemetry?: string } = {};
   for (let ki = 0; ki < keys.length; ki++) {
     try {
@@ -4609,6 +4737,24 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
       onActiveIndexChange?.(idx);
 
       let currentPrefetched: PrefetchedVideoUpload | undefined;
+      // Deadline keras per-video 8 menit: controller ini terhubung ke signal antrean
+      // dan selalu dibersihkan di finally, sehingga satu video tidak bisa menggantung
+      // namun tetap cukup longgar untuk video panjang + fallback transkripsi/model.
+      const itemController = new AbortController();
+      const itemSignal = itemController.signal;
+      let itemTimedOut = false;
+      const onQueueAbort = () => itemController.abort(signal?.reason);
+      if (signal?.aborted) {
+        itemController.abort(signal.reason);
+      } else {
+        signal?.addEventListener('abort', onQueueAbort, { once: true });
+      }
+      const itemDeadlineTimer = window.setTimeout(() => {
+        itemTimedOut = true;
+        itemController.abort();
+      }, 480_000);
+      const itemTimeoutMessage =
+        'Evaluasi video ini melebihi batas waktu 8 menit dan dihentikan otomatis. Coba lagi atau kompres video lalu unggah ulang.';
 
       try {
         // Pastikan durasi sudah terbaca untuk routing Auto
@@ -4643,7 +4789,21 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         const pendingSlot = prefetchRef.current;
         if (pendingSlot && pendingSlot.itemId === item.id) {
           prefetchRef.current = null;
-          const outcome = await pendingSlot.outcome;
+          // Balapan dengan signal per-video agar deadline 4 menit tetap berlaku
+          // meskipun prefetch (yang memakai signal antrean) belum selesai.
+          const outcome = await Promise.race([
+            pendingSlot.outcome,
+            new Promise<never>((_resolve, reject) => {
+              const rejectOnAbort = () =>
+                reject(
+                  itemTimedOut
+                    ? new Error(itemTimeoutMessage)
+                    : new DOMException('Aborted', 'AbortError')
+                );
+              if (itemSignal.aborted) rejectOnAbort();
+              else itemSignal.addEventListener('abort', rejectOnAbort, { once: true });
+            }),
+          ]);
           if (outcome.ok) {
             currentPrefetched = outcome.upload;
           } else if (outcome.error instanceof DOMException && outcome.error.name === 'AbortError') {
@@ -4661,10 +4821,13 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         } else {
           fileForUpload =
             isolateVoice && !item.alreadyFiltered
-              ? await preprocessVideoVocalFilter(itemFile, onStatus, signal, dur)
+              ? await preprocessVideoVocalFilter(itemFile, onStatus, itemSignal, dur)
               : itemFile;
         }
-        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+        if (itemSignal.aborted) {
+          if (itemTimedOut && !signal?.aborted) throw new Error(itemTimeoutMessage);
+          throw new DOMException('Aborted', 'AbortError');
+        }
 
         const userPrompt = [
           `File Video: ${item.name}`,
@@ -4706,12 +4869,21 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
           },
           onStageProgress: (stage) => patchItem(item.id, { stage }),
           onFallback: () => patchItem(item.id, { status: 'fallback' }),
-          signal,
+          signal: itemSignal,
         });
 
         onItemDone?.(idx, item, evalResult);
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
+          if (itemTimedOut && !signal?.aborted) {
+            patchItem(item.id, {
+              status: 'error',
+              statusDetail: 'Waktu Habis',
+              error: itemTimeoutMessage,
+            });
+            onItemError?.(item, itemTimeoutMessage);
+            continue;
+          }
           patchItem(item.id, {
             status: 'error',
             statusDetail: 'Dihentikan',
@@ -4724,6 +4896,8 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         patchItem(item.id, { status: 'error', statusDetail: 'Gagal', error: msg });
         onItemError?.(item, msg);
       } finally {
+        window.clearTimeout(itemDeadlineTimer);
+        signal?.removeEventListener('abort', onQueueAbort);
         cleanupUnusedPrefetchedUpload(currentPrefetched);
       }
 

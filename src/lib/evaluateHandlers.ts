@@ -935,41 +935,80 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
                 break;
               } catch (err) {
                 let degraded = false;
-                {
-                  if (curProcessing && isProcessingUnsupported(err)) {
+                const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
+                const isGenericInvalid = msg.includes("invalid argument");
+                const explicitProcessing =
+                  msg.includes("processing") ||
+                  msg.includes("agentic") ||
+                  msg.includes("static") ||
+                  msg.includes("mediaprocessing") ||
+                  msg.includes("media_processing");
+                const explicitSchema =
+                  msg.includes("responsejsonschema") ||
+                  msg.includes("response_json_schema") ||
+                  msg.includes("schema");
+                const explicitMedia = msg.includes("media") || msg.includes("resolution");
+                const explicitThinking = msg.includes("thinking");
+
+                if (curProcessing && explicitProcessing && isProcessingUnsupported(err)) {
+                  curProcessing = undefined;
+                  degraded = true;
+                }
+                if (curSchema && explicitSchema && isResponseJsonSchemaUnsupported(err)) {
+                  curSchema = undefined;
+                  degraded = true;
+                }
+                if (curMedia && explicitMedia && isMediaResolutionUnsupported(err)) {
+                  if (curMedia === MediaResolution.MEDIA_RESOLUTION_HIGH) {
+                    curMedia = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
+                    degraded = true;
+                  } else if (curMedia === MediaResolution.MEDIA_RESOLUTION_MEDIUM) {
+                    curMedia = MediaResolution.MEDIA_RESOLUTION_LOW;
+                    degraded = true;
+                  }
+                }
+                if (curThinking && explicitThinking && isThinkingLevelUnsupported(err)) {
+                  if (curThinking === ThinkingLevel.XHIGH) {
+                    curThinking = ThinkingLevel.HIGH;
+                    degraded = true;
+                  } else if (curThinking === ThinkingLevel.HIGH) {
+                    curThinking = ThinkingLevel.MEDIUM;
+                    degraded = true;
+                  } else if (
+                    curThinking === ThinkingLevel.MEDIUM ||
+                    curThinking === ThinkingLevel.LOW ||
+                    curThinking === ThinkingLevel.MINIMAL
+                  ) {
+                    curThinking = undefined;
+                    degraded = true;
+                  }
+                }
+                if (!degraded && isGenericInvalid) {
+                  if (curProcessing) {
                     curProcessing = undefined;
                     degraded = true;
-                  }
-                  if (curSchema && isResponseJsonSchemaUnsupported(err)) {
+                  } else if (curSchema) {
                     curSchema = undefined;
                     degraded = true;
-                  }
-                  if (curMedia && isMediaResolutionUnsupported(err)) {
-                    if (curMedia === MediaResolution.MEDIA_RESOLUTION_HIGH) {
-                      curMedia = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
-                      degraded = true;
-                    } else if (curMedia === MediaResolution.MEDIA_RESOLUTION_MEDIUM) {
-                      curMedia = MediaResolution.MEDIA_RESOLUTION_LOW;
-                      degraded = true;
-                    }
-                  }
-                  if (curThinking && isThinkingLevelUnsupported(err)) {
-                    if (curThinking === ThinkingLevel.XHIGH) {
-                      curThinking = ThinkingLevel.HIGH;
-                      degraded = true;
-                    } else if (curThinking === ThinkingLevel.HIGH) {
-                      curThinking = ThinkingLevel.MEDIUM;
-                      degraded = true;
-                    } else if (curThinking === ThinkingLevel.MEDIUM) {
-                      curThinking = undefined;
-                      degraded = true;
-                    } else if (curThinking === ThinkingLevel.LOW) {
-                      curThinking = undefined;
-                      degraded = true;
-                    } else if (curThinking === ThinkingLevel.MINIMAL) {
-                      curThinking = undefined;
-                      degraded = true;
-                    }
+                  } else if (curThinking === ThinkingLevel.XHIGH) {
+                    curThinking = ThinkingLevel.HIGH;
+                    degraded = true;
+                  } else if (
+                    curThinking === ThinkingLevel.MEDIUM ||
+                    curThinking === ThinkingLevel.LOW ||
+                    curThinking === ThinkingLevel.MINIMAL
+                  ) {
+                    curThinking = undefined;
+                    degraded = true;
+                  } else if (curThinking === ThinkingLevel.HIGH) {
+                    curThinking = ThinkingLevel.MEDIUM;
+                    degraded = true;
+                  } else if (curMedia === MediaResolution.MEDIA_RESOLUTION_HIGH) {
+                    curMedia = MediaResolution.MEDIA_RESOLUTION_MEDIUM;
+                    degraded = true;
+                  } else if (curMedia === MediaResolution.MEDIA_RESOLUTION_MEDIUM) {
+                    curMedia = MediaResolution.MEDIA_RESOLUTION_LOW;
+                    degraded = true;
                   }
                 }
                 if (!degraded || attempt >= 7) throw err;
