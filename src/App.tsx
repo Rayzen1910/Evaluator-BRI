@@ -181,18 +181,17 @@ const syncErrorMessage = (err: unknown): string => {
   return raw;
 };
 
-// Label singkat 1-7 pipeline direct (stage 7 hanya menyala bila re-verify terpicu).
+// Label singkat 1-6 pipeline direct (Stage 7 re-verify dinonaktifkan).
 const EVALUATION_STAGES = [
   'Checklist skrip',
   'Unggah video & audio',
   'Observasi visual',
   'Observasi gerakan',
-  'Transkripsi audio 100%',
+  'Transkripsi audio',
   'Cross-check skrip',
-  'Re-verify audio',
 ] as const;
 
-// Khusus visual_inspection: Stage 4/5/6 berwording visual (Stage 5 dilewati); Stage 1/2/3/7 sama persis.
+// Khusus visual_inspection: Stage 4/5/6 berwording visual (Stage 5 dilewati); Stage 1/2/3 sama persis.
 const VISUAL_EVALUATION_STAGES = [
   EVALUATION_STAGES[0],
   EVALUATION_STAGES[1],
@@ -200,7 +199,6 @@ const VISUAL_EVALUATION_STAGES = [
   'Observasi fisik visual',
   'Transkripsi audio dilewati',
   'Cross-check skrip visual',
-  EVALUATION_STAGES[6],
 ] as const;
 
 const parseClockToSec = (time: string): number | null => {
@@ -1507,7 +1505,7 @@ export default function App() {
     if (!stage) return null;
     const stages = auditMode === 'visual_inspection' ? VISUAL_EVALUATION_STAGES : EVALUATION_STAGES;
     return (
-      <ol aria-label="Progres 7 tahap evaluasi" className="flex flex-wrap gap-1 justify-center">
+      <ol aria-label="Progres 6 tahap evaluasi" className="flex flex-wrap gap-1 justify-center">
         {stages.map((label, i) => {
           const n = i + 1;
           const isDone = n < stage;
@@ -1522,14 +1520,13 @@ export default function App() {
                   : isDone
                     ? 'bg-success-container text-on-success-container border-success/40'
                     : 'bg-surface-container-low text-on-surface-variant border-outline-variant'
-              } ${n === 7 && !isActive && !isDone ? 'opacity-60' : ''}`}
+              }`}
             >
               <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
                 {isDone ? 'check' : isActive ? 'progress_activity' : 'schedule'}
               </span>
               <span>
                 {n}. {label}
-                {n === 7 ? ' (opsional)' : ''}
               </span>
             </li>
           );

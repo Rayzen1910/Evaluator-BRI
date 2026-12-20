@@ -4344,14 +4344,16 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
     const nextFile = nextItem.file;
     if (!nextFile) return;
     const itemId = nextItem.id;
-    const onStatus = (status: string) => patchItem(itemId, { statusDetail: status });
+    // Prefetch berjalan di latar belakang: matikan callback progres/status unggahan
+    // agar tidak pernah menimpa label atau progress bar video yang sedang aktif.
+    const prefetchNoise = () => {};
     const outcome = buildPrefetchedVideoUpload({
       file: nextFile,
       durationSeconds: nextItem.durationSeconds,
       isolateVoice,
       alreadyFiltered: nextItem.alreadyFiltered,
       signal,
-      onStatus,
+      onStatus: prefetchNoise,
       onDurationResolved: (dur) => patchItem(itemId, { durationSeconds: dur }),
     })
       .then((upload): QueuePrefetchOutcome => ({ ok: true, upload }))
