@@ -3438,10 +3438,44 @@ async function generateDirectContent(params: {
 
   // Paralel hanya bila Stage 3-4 dan Stage 5 sama-sama belum tersimpan di checkpoint dan
   // mode bukan visual_inspection; jalur checkpoint/visual_inspection tetap sekuensial di bawah.
+  let degradedVisualOnlySkip = false;
+  const hasActiveCustomFallback = getActiveCustomEndpoints(loadCustomEndpointConfig()).length > 0;
   const shouldRunVisualAndAudioInParallel =
     params.auditMode !== 'visual_inspection' && !visualText && !audioText;
   if (shouldRunVisualAndAudioInParallel) {
-    [visualText, audioText] = await Promise.all([runVisualObservation(), runAudioTranscription()]);
+    const [visualRes, audioRes] = await Promise.allSettled([
+      runVisualObservation(),
+      runAudioTranscription(),
+    ]);
+    if (audioRes.status === 'fulfilled' && audioRes.value) {
+      audioText = audioRes.value;
+      if (params.stageCheckpoint) {
+        params.stageCheckpoint.audioText = audioText;
+      }
+    }
+    if (visualRes.status === 'fulfilled' && visualRes.value) {
+      visualText = visualRes.value;
+    } else if (visualRes.status === 'rejected') {
+      const vErr = visualRes.reason;
+      if (vErr instanceof DOMException && vErr.name === 'AbortError') throw vErr;
+      if (audioText && hasActiveCustomFallback) {
+        degradedVisualOnlySkip = true;
+        visualText =
+          '[Observasi visual dilewati sementara karena server visual Gemini sedang sibuk (503) — evaluasi dilanjutkan berbasis transkrip audio lengkap via Layanan AI Tambahan.]';
+        stage(
+          4,
+          'Observasi visual & gerakan',
+          'Server visual Gemini sibuk (503); melanjutkan penilaian dengan transkrip audio + Layanan AI Tambahan...'
+        );
+      } else {
+        throw vErr;
+      }
+    }
+    if (audioRes.status === 'rejected') {
+      const aErr = audioRes.reason;
+      if (aErr instanceof DOMException && aErr.name === 'AbortError') throw aErr;
+      throw aErr;
+    }
   } else {
     if (visualText) {
       stage(
@@ -3451,7 +3485,23 @@ async function generateDirectContent(params: {
       );
       onProgress?.(68);
     } else {
-      visualText = await runVisualObservation();
+      try {
+        visualText = await runVisualObservation();
+      } catch (vErr) {
+        if (vErr instanceof DOMException && vErr.name === 'AbortError') throw vErr;
+        if (audioText && hasActiveCustomFallback) {
+          degradedVisualOnlySkip = true;
+          visualText =
+            '[Observasi visual dilewati sementara karena server visual Gemini sedang sibuk (503) — evaluasi dilanjutkan berbasis transkrip audio lengkap via Layanan AI Tambahan.]';
+          stage(
+            4,
+            'Observasi visual & gerakan',
+            'Server visual Gemini sibuk (503); melanjutkan penilaian dengan transkrip audio + Layanan AI Tambahan...'
+          );
+        } else {
+          throw vErr;
+        }
+      }
     }
     if (audioText) {
       stage(
@@ -3619,6 +3669,13 @@ async function generateDirectContent(params: {
     }
   };
   const runVisualBranch = async (): Promise<Pass2VisualBranchJson> => {
+    if (degradedVisualOnlySkip) {
+      throw new AnalyzeHttpError(
+        'Observasi visual dilewati sementara karena server visual Gemini sedang sibuk (503).',
+        503,
+        'gemini_visual_skipped_503'
+      );
+    }
     const startedAt = Date.now();
     try {
     const visualObservation = `${visualText}${visionTelemetry ? `\n\nTELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
@@ -4217,44 +4274,11 @@ async function evaluateVideoDirectWithKey(
 
     const lowestModelId = chain[chain.length - 1] || 'gemini-3.6-flash';
     const lowestLabel = getDirectModelLabel(lowestModelId);
-    onStageChange?.('fallback');
-    onFallback?.(lowestModelId);
-
-    for (let sec = 60; sec >= 1; sec--) {
-      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-      const busyMsg = `Semua model sedang sibuk. Mencoba lagi (${lowestLabel}) dalam ${sec} dtk...`;
-      onStatus(busyMsg);
-      onStageProgress?.(activeStage.n, activeStage.label, busyMsg);
-      await abortableDelay(1000, signal);
-    }
-
-    onStatus(`Mencoba ulang (${lowestLabel})...`);
-    onProgress(86);
-    const retryText = await generateDirectContent({
-      apiKey,
-      fileUri: readyFile.uri!,
-      mimeType: readyFile.mimeType || file.type || 'video/mp4',
-      audioFileUri: readyAudioFile.uri!,
-      audioMimeType: readyAudioFile.mimeType || 'audio/wav',
-      sourceFile: file,
-      modelPresetId: lowestModelId,
-      userPrompt: userPrompt,
-      guidesText,
-      guideImages,
-      auditMode,
-      auditorNotes: params.auditorNotes,
-      isolateVoice,
-      durationSeconds,
-      compactRetry: true,
-      stageCheckpoint: params.stageCheckpoint,
-      onStatus,
-      onProgress,
-      onStageProgress: trackedOnStageProgress,
-      signal,
-    });
-    onProgress(100);
-    onStatus('Selesai');
-    return { rawText: retryText, usedModel: lowestModelId, didFallback: true };
+    throw new AnalyzeHttpError(
+      `Server Gemini sedang sibuk / antre tinggi (503) pada seluruh model termasuk ${lowestLabel}. Silakan coba lagi beberapa saat.`,
+      503,
+      'all_models_busy'
+    );
   } finally {
     for (const name of new Set([uploadedFileName, uploadedAudioFileName].filter(Boolean))) {
       deleteDirectFile(apiKey, name);

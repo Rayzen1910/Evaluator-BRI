@@ -415,10 +415,20 @@ export function getNonRealTimeVad(): Promise<NonRealTimeVad> {
  * Return: array `{ startSec, endSec }` (segmen <1.5 dtk digabung, di-pad 0.3 dtk), atau
  * null bila rentang tidak valid/VAD gagal agar pemanggil fallback ke transkripsi penuh.
  */
+let vadRunLock: Promise<void> = Promise.resolve();
+
 export async function detectSpeechSegments(
   source: File | AudioBuffer,
   rangeSec: { start: number; end: number }
 ): Promise<Array<{ startSec: number; endSec: number }> | null> {
+  // Serialisasi akses ke sesi singleton Silero VAD agar tidak terjadi
+  // "Session already started" / "Session mismatch" saat Stage 5 dipanggil berdekatan.
+  let releaseLock!: () => void;
+  const previousLock = vadRunLock;
+  vadRunLock = new Promise<void>((resolve) => {
+    releaseLock = resolve;
+  });
+  await previousLock;
   try {
     if (!Number.isFinite(rangeSec.start) || !Number.isFinite(rangeSec.end)) {
       throw new Error('rangeSec tidak valid: start dan end harus angka berhingga (detik).');
@@ -462,6 +472,8 @@ export async function detectSpeechSegments(
   } catch (err) {
     console.warn('Silero VAD gagal; fallback ke transkripsi penuh.', err);
     return null;
+  } finally {
+    releaseLock();
   }
 }
 
