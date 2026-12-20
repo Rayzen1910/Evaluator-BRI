@@ -259,42 +259,6 @@ function isProcessingUnsupported(err: unknown): boolean {
   );
 }
 
-function isVideoMetadataUnsupported(err: unknown): boolean {
-  const status = getHttpStatusFromError(err);
-  if (status !== 400 && status !== 404) return false;
-  const msg = (err instanceof Error ? err.message : String(err ?? "")).toLowerCase();
-  return (
-    msg.includes("videometadata") ||
-    msg.includes("video_metadata") ||
-    msg.includes("fps") ||
-    msg.includes("invalid argument")
-  );
-}
-
-function containsVideoMetadata(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsVideoMetadata);
-  if (value && typeof value === "object") {
-    return Object.entries(value as Record<string, unknown>).some(
-      ([key, val]) => key === "videoMetadata" || containsVideoMetadata(val)
-    );
-  }
-  return false;
-}
-
-function stripVideoMetadata<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => stripVideoMetadata(item)) as T;
-  }
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      if (key !== "videoMetadata") out[key] = stripVideoMetadata(val);
-    }
-    return out as T;
-  }
-  return value;
-}
-
 function applyMediaProcessingToVideoParts<T>(
   value: T,
   processing: VideoProcessingMode
@@ -814,11 +778,10 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
 
           let streamResp;
           {
-            // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, mediaProcessing bila
-            // ditolak, mediaResolution (Pass 1 mulai HIGH) -> MEDIUM -> LOW, thinking -> (tanpa thinking),
+            // Fallback aman bertahap: buang mediaProcessing bila ditolak,
+            // mediaResolution (Pass 1 mulai HIGH) -> MEDIUM -> LOW, thinking -> (tanpa thinking),
             // dan responseJsonSchema dibuang bila ditolak model (prompt JSON tetap berlaku).
             let curContents: ContentListUnion = options.contents;
-            let curHasVideoMetadata = containsVideoMetadata(curContents);
             let curMedia = options.mediaResolution;
             let curThinking = options.thinkingLevel ?? requestedThinking;
             let curSchema = options.responseJsonSchema;
@@ -837,12 +800,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
                 break;
               } catch (err) {
                 let degraded = false;
-                if (curHasVideoMetadata && isVideoMetadataUnsupported(err)) {
-                  // fps ditolak model/tier ini: coba lagi tanpa videoMetadata, kualitas lain tetap.
-                  curContents = stripVideoMetadata(curContents);
-                  curHasVideoMetadata = false;
-                  degraded = true;
-                } else {
+                {
                   if (curProcessing && isProcessingUnsupported(err)) {
                     curProcessing = undefined;
                     degraded = true;
@@ -906,11 +864,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
         const pass1Processing = supportsVideoProcessing(modelSpec.apiModel)
           ? resolveVideoProcessingMode(durationSeconds)
           : undefined;
-        const pass1VideoPartBase = createPartFromUri(fileUri, mimeType);
-        const pass1VideoPart =
-          durationSeconds !== undefined && durationSeconds <= 180
-            ? { ...pass1VideoPartBase, videoMetadata: { fps: 2 } }
-            : pass1VideoPartBase;
+        const pass1VideoPart = createPartFromUri(fileUri, mimeType);
         const pass1StartedAt = Date.now();
         let pass1Text = "";
         try {

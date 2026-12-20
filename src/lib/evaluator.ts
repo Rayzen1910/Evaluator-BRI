@@ -1155,7 +1155,6 @@ const DIRECT_MODEL_MAP: Record<
 
 type DirectThinkingTask = 'metadata' | 'rubric';
 type VideoProcessingMode = 'STATIC' | 'AGENTIC';
-const LONG_CLIP_THRESHOLD_SEC = 300;
 
 function getDirectModelSpec(modelPresetId: string): {
   apiModel: string;
@@ -1443,30 +1442,6 @@ async function waitDirectFileReady(params: {
   return current;
 }
 
-function containsVideoMetadata(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsVideoMetadata);
-  if (value && typeof value === 'object') {
-    return Object.entries(value as Record<string, unknown>).some(
-      ([key, val]) => key === 'videoMetadata' || containsVideoMetadata(val)
-    );
-  }
-  return false;
-}
-
-function stripVideoMetadata<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => stripVideoMetadata(item)) as T;
-  }
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      if (key !== 'videoMetadata') out[key] = stripVideoMetadata(val);
-    }
-    return out as T;
-  }
-  return value;
-}
-
 async function callDirectGemini(params: {
   apiKey: string;
   modelPresetId: string;
@@ -1645,14 +1620,9 @@ async function callDirectGemini(params: {
       }
     };
 
-    // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, buang mediaProcessing bila ditolak,
+    // Fallback aman bertahap: buang mediaProcessing bila ditolak,
     // buang responseJsonSchema bila ditolak, mediaResolution -> MEDIUM -> LOW, dan thinking -> (tanpa thinking).
     let curContents = options.contents;
-    let curHasVideoMetadata = containsVideoMetadata(curContents);
-    if (curHasVideoMetadata && rejectedApiFeatures.has(`${spec.apiModel}:fps`)) {
-      curContents = stripVideoMetadata(curContents);
-      curHasVideoMetadata = false;
-    }
     let curMedia = options.mediaResolution;
     let curThinking = options.thinkingLevel ?? thinkingLevel;
     if (curThinking === 'XHIGH' && rejectedApiFeatures.has(`${spec.apiModel}:thinking:XHIGH`)) {
@@ -1676,19 +1646,7 @@ async function callDirectGemini(params: {
         if (status !== 400 && status !== 404) throw err;
         const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
         let degraded = false;
-        const videoMetadataIssue =
-          curHasVideoMetadata &&
-          (msg.includes('videometadata') ||
-            msg.includes('video_metadata') ||
-            msg.includes('fps') ||
-            msg.includes('invalid argument'));
-        if (videoMetadataIssue) {
-          // fps ditolak model/tier ini: coba lagi tanpa videoMetadata, kualitas lain tetap.
-          rejectedApiFeatures.add(`${spec.apiModel}:fps`);
-          curContents = stripVideoMetadata(curContents);
-          curHasVideoMetadata = false;
-          degraded = true;
-        } else {
+        {
           const processingIssue =
             Boolean(curProcessing) &&
             (msg.includes('processing') ||
@@ -2569,26 +2527,8 @@ async function generateDirectContent(params: {
   const hasStandaloneAudio = Boolean(
     (audioFileUri && audioFileUri !== fileUri) || params.stageCheckpoint?.audioText
   );
-  // Bila audio/transkrip berdiri sendiri, frames video boleh dihemat (resolusi LOW + fps rendah);
+  // Bila audio/transkrip berdiri sendiri, resolusi video Stage 3-4 dihemat ke LOW;
   // audio tetap dari file WAV terpisah sehingga kualitas audio tidak berkurang.
-  const customVideoFps = hasStandaloneAudio
-    ? durationSeconds != null &&
-      Number.isFinite(durationSeconds) &&
-      durationSeconds >= LONG_CLIP_THRESHOLD_SEC
-      ? 0.5
-      : 1.0
-    : undefined;
-  const useFps2 =
-    !hasStandaloneAudio &&
-    durationSeconds != null &&
-    Number.isFinite(durationSeconds) &&
-    durationSeconds > 0 &&
-    durationSeconds <= 180;
-  const videoMetadata = hasStandaloneAudio
-    ? { fps: customVideoFps as number }
-    : useFps2
-      ? { fps: 2 }
-      : undefined;
   const stage34MediaResolution: 'HIGH' | 'LOW' = hasStandaloneAudio ? 'LOW' : 'HIGH';
   const processing = getDirectProcessingConfig(modelPresetId, durationSeconds);
   const coreThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'rubric');
@@ -2625,7 +2565,6 @@ async function generateDirectContent(params: {
             parts: [
               {
                 fileData: { fileUri, mimeType },
-                ...(videoMetadata ? { videoMetadata } : {}),
               },
               { text: buildVisualMovementPrompt({ durationSeconds, auditMode: params.auditMode }) },
             ],
@@ -2661,7 +2600,7 @@ async function generateDirectContent(params: {
     }
   };
 
-  // Stage 5: audio-only 100% pada WAV murni (tanpa videoMetadata/frame); fallback ke video bila ekstraksi gagal.
+  // Stage 5: audio-only 100% pada WAV murni (tanpa frame video); fallback ke video bila ekstraksi gagal.
   // Dilewati hanya untuk visual_inspection (deteksi Stage 1); roleplay/hybrid tetap menjalankan Stage 5.
   // Video >180 dtk: WAV diiris 150 dtk per chunk (overlap 5 dtk) agar transkrip tidak terpotong; gagal -> fileUri.
   const runAudioTranscription = async (): Promise<string> => {
@@ -3168,7 +3107,6 @@ async function generateDirectContent(params: {
               parts: [
                 {
                   fileData: { fileUri, mimeType },
-                  ...(videoMetadata ? { videoMetadata } : {}),
                 },
                 ...guideImageParts,
                 {
