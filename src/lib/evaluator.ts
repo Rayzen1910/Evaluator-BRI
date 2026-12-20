@@ -1,9 +1,9 @@
 /**
  * Orkestrator evaluasi roleplay BRI di sisi klien: helper storage/konfigurasi API key,
  * parser panduan (Excel/PDF/DOCX/gambar), unggah video Gemini (server/direct BYOK), dan alur penilaian.
- * Pipeline 6 tahap: Stage 1 checklist skrip -> Stage 2 unggah video & audio -> Stage 3-4 observasi
- * visual/gerakan -> Stage 5 transkripsi audio-only (Gemini Transcribe / Gemini audio-only) -> Stage 6 cross-check
- * paralel Cabang A teks + Cabang B visual lalu merge & post-validasi; Stage 7 re-verify opsional.
+ * Pipeline 6 tahap ringan: Stage 1 checklist skrip -> Stage 2 unggah video & audio -> Stage 3-4 observasi
+ * visual/gerakan -> Stage 5 transkripsi audio-only (Gemini audio-only) -> Stage 6 cross-check
+ * 1 panggilan teks-only (tanpa kirim ulang video) & post-validasi.
  */
 
 import * as XLSX from 'xlsx';
@@ -21,10 +21,8 @@ import {
   StoredGuidesPayload,
   SYSTEM_INSTRUCTION_V6,
   VOCAL_ISOLATION_INSTRUCTION,
-  PASS2_TEXT_BRANCH_SCHEMA,
-  PASS2_VISUAL_BRANCH_SCHEMA,
-  buildPass2TextBranchPrompt,
-  buildPass2VisualBranchPrompt,
+  PASS2_RESPONSE_SCHEMA,
+  buildPass2AuditPrompt,
   buildVisualMovementPrompt,
   buildAudioTranscriptPrompt,
   buildBoundedGuidesText,
@@ -36,17 +34,11 @@ import {
   resolveInitialModel,
   GUIDE_IMAGE_MIME_TYPES,
   maskApiKeyValues,
-  mergePass2BranchResults,
   parseGeminiApiKeys,
   postValidateEvaluationResult,
   tryParseEvalJson,
-  tryParsePass2TextBranchJson,
-  tryParsePass2VisualBranchJson,
   type AuditMode,
   type GeminiEvalJson,
-  type Pass2BranchError,
-  type Pass2TextBranchJson,
-  type Pass2VisualBranchJson,
   type GuideImageMimeType,
   type ReverifyRange,
 } from './evaluatorCore';
@@ -101,20 +93,12 @@ function getCachedFullWav16kBlob(file: File): Promise<Blob> {
   return promise;
 }
 import { extractVideoVisionTelemetry } from './visionTelemetry';
-import {
-  buildCustomVocabulary,
-  getLearningContextForPrompt,
-  getPersistentGlossary,
-  getTopCorrectionsForRole,
-} from './learningStore';
+import { getLearningContextForPrompt } from './learningStore';
 
 export * from './evaluatorCore';
 
 const HELIUM_MODEL_ID = 'gemini-helium';
 const HELIUM_DISPLAY_LABEL = 'Gemini Helium';
-const DECISION_PRECHECK_MODEL_ID = 'gemini-decision-2';
-const DECISION_PRECHECK_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions';
-const DECISION_PRECHECK_TIMEOUT_MS = 10_000;
 const LEGACY_GEMINI_FALLBACK_IDS = [
   'gemini-4-hydrogen',
   'gemini-4-hydrogen-fast',
@@ -1982,372 +1966,6 @@ function toWavFile(blob: Blob, sourceName: string, suffix = ''): File {
   return new File([blob], `${base}${suffix}.wav`, { type: 'audio/wav' });
 }
 
-/**
- * Format detik menjadi timestamp `MM:SS` (menit bisa >59) untuk baris transkrip.
- */
-function formatTranscriptTimestamp(sec: number): string {
-  const total = Math.max(0, Math.floor(sec || 0));
-  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-}
-
-const GEMINI_TRANSCRIBE_MAX_DIARIZATION_SEC = 15 * 60;
-const GEMINI_TRANSCRIBE_TIMEOUT_MS = 30_000;
-
-interface GeminiTranscribeWordInfo {
-  text: string;
-  speaker: string;
-  startSec: number | null;
-  endSec: number | null;
-}
-
-/** Parse offset kata Gemini Transcribe (`"12.340s"`, angka, atau `"MM:SS.sss"`) menjadi detik. */
-function parseGeminiTranscribeOffsetSec(value: unknown): number | null {
-  if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? value : null;
-  if (typeof value !== 'string') return null;
-  const raw = value.trim();
-  if (!raw) return null;
-  if (raw.includes(':')) {
-    const parts = raw.split(':').map((part) => Number.parseFloat(part.trim()));
-    if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
-    return parts.reduce((acc, n) => acc * 60 + n, 0);
-  }
-  const parsed = Number.parseFloat(raw.replace(/s$/i, '').trim());
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
-}
-
-/** Normalisasi label pembicara Gemini (`spk:0`, `Speaker 1`, `0`) ke format `Speaker N`. */
-function normalizeGeminiSpeakerLabel(raw: unknown): string {
-  const label = String(raw ?? '').trim();
-  if (!label) return 'Speaker 0';
-  const numbered = label.match(/^(?:spk:?|speaker\s*)(\d+)$/i);
-  if (numbered) return `Speaker ${Number(numbered[1])}`;
-  return label.replace(/^spk:?\s*/i, '').trim() || 'Speaker 0';
-}
-
-/**
- * Kumpulkan kata beserta speaker dan offset dari anotasi `word_info` respons Interactions API.
- * @returns Array kata ternormalisasi; kosong bila tidak ada anotasi kata.
- */
-function collectGeminiTranscribeWords(
-  data: Record<string, unknown>
-): GeminiTranscribeWordInfo[] {
-  const words: GeminiTranscribeWordInfo[] = [];
-  const steps = Array.isArray(data.steps) ? data.steps : [];
-  for (const step of steps) {
-    if (!step || typeof step !== 'object') continue;
-    const contents = Array.isArray((step as Record<string, unknown>).content)
-      ? ((step as Record<string, unknown>).content as unknown[])
-      : [];
-    for (const content of contents) {
-      if (!content || typeof content !== 'object') continue;
-      const annotations = Array.isArray((content as Record<string, unknown>).annotations)
-        ? ((content as Record<string, unknown>).annotations as unknown[])
-        : [];
-      for (const annotation of annotations) {
-        if (!annotation || typeof annotation !== 'object') continue;
-        const ann = annotation as Record<string, unknown>;
-        if (ann.type !== 'word_info') continue;
-        const text = typeof ann.text === 'string' ? ann.text : '';
-        if (!text.trim()) continue;
-        words.push({
-          text,
-          speaker: normalizeGeminiSpeakerLabel(ann.speaker),
-          startSec: parseGeminiTranscribeOffsetSec(ann.start_offset ?? ann.startOffset),
-          endSec: parseGeminiTranscribeOffsetSec(ann.end_offset ?? ann.endOffset),
-        });
-      }
-    }
-  }
-  return words;
-}
-
-/**
- * Ambil teks transkrip mentah dari field output_text/outputText atau konten step Interactions API.
- */
-function extractGeminiTranscribeOutputText(data: Record<string, unknown>): string {
-  const direct =
-    typeof data.output_text === 'string'
-      ? data.output_text
-      : typeof data.outputText === 'string'
-        ? data.outputText
-        : '';
-  if (direct.trim()) return direct;
-  const parts: string[] = [];
-  const steps = Array.isArray(data.steps) ? data.steps : [];
-  for (const step of steps) {
-    if (!step || typeof step !== 'object') continue;
-    const contents = Array.isArray((step as Record<string, unknown>).content)
-      ? ((step as Record<string, unknown>).content as unknown[])
-      : [];
-    for (const content of contents) {
-      if (!content || typeof content !== 'object') continue;
-      const text = (content as Record<string, unknown>).text;
-      if (typeof text === 'string' && text.trim()) parts.push(text);
-    }
-  }
-  return parts.join('\n');
-}
-
-/**
- * Normalisasi respons Interactions API menjadi format transkrip `[MM:SS] Speaker N: teks`:
- * kata-kata `word_info` dikelompokkan per pembicara berurutan (baris baru juga saat jeda >= 1,5 dtk),
- * digeser dari offset rentang asal. Tanpa anotasi kata -> teks output apa adanya.
- */
-function normalizeGeminiTranscribeResponse(
-  data: Record<string, unknown>,
-  offsetSec: number
-): string {
-  const words = collectGeminiTranscribeWords(data);
-  if (words.length > 0) {
-    if (!words.some((w) => w.startSec !== null)) {
-      // Anotasi rentang penuh per segmen (tanpa offset): satu baris per segmen.
-      return words
-        .map((w) => {
-          const text = w.text.trim();
-          return text ? `[${formatTranscriptTimestamp(offsetSec)}] ${w.speaker}: ${text}` : '';
-        })
-        .filter(Boolean)
-        .join('\n')
-        .trim();
-    }
-    const sorted = [...words].sort(
-      (a, b) =>
-        (a.startSec ?? Number.MAX_SAFE_INTEGER) - (b.startSec ?? Number.MAX_SAFE_INTEGER)
-    );
-    const lines: string[] = [];
-    let currentSpeaker = '';
-    let currentStartSec = offsetSec;
-    let currentWords: string[] = [];
-    let prevEndSec: number | null = null;
-    const flush = () => {
-      if (currentWords.length === 0) return;
-      lines.push(
-        `[${formatTranscriptTimestamp(currentStartSec)}] ${currentSpeaker}: ${currentWords.join(' ')}`
-      );
-      currentWords = [];
-    };
-    for (const word of sorted) {
-      const text = word.text.trim();
-      if (!text) continue;
-      const speaker = word.speaker || 'Speaker 0';
-      const gapBreak =
-        prevEndSec !== null && word.startSec !== null && word.startSec - prevEndSec >= 1.5;
-      if (currentWords.length === 0) {
-        currentSpeaker = speaker;
-        currentStartSec = offsetSec + (word.startSec ?? 0);
-        currentWords = [text];
-      } else if (speaker !== currentSpeaker || gapBreak) {
-        flush();
-        currentSpeaker = speaker;
-        currentStartSec = offsetSec + (word.startSec ?? 0);
-        currentWords = [text];
-      } else {
-        currentWords.push(text);
-      }
-      prevEndSec = word.endSec ?? word.startSec ?? prevEndSec;
-    }
-    flush();
-    return lines.join('\n').trim();
-  }
-
-  const outputText = extractGeminiTranscribeOutputText(data);
-  if (!outputText.trim()) return '';
-  const paragraphs = outputText
-    .split(/\r?\n+/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (paragraphs.every((line) => line.startsWith('['))) return paragraphs.join('\n').trim();
-  return paragraphs
-    .map((line) => `[${formatTranscriptTimestamp(offsetSec)}] Speaker 0: ${line}`)
-    .join('\n')
-    .trim();
-}
-
-/**
- * Transkripsi utama Gemini Transcribe 1 via Interactions API (`v1beta/interactions`) untuk
- * rentang [startSec, endSec]: audio difilter/diekstrak sebagai WAV 16 kHz mono, diunggah lewat
- * Files API (direct), lalu ditranskripsikan verbatim dengan diarization + timestamp per kata
- * untuk klip <= 15 menit (diarization dihilangkan bila lebih panjang; mode `smart` tidak dipakai).
- * `custom_vocabulary` berasal dari `buildCustomVocabulary()` (glosarium persisten + istilah
- * salah dengar dari koreksi auditor). Timeout 45 dtk per percobaan membatasi transcribe retry agar
- * gagal cepat ke fallback transkripsi Gemini audio-only alih-alih menggantung; retry 3x exponential backoff
- * (5/10/20 dtk) pada 503/429/500 via `executeWithModelBackoffRetry`. Key Gemini kosong -> ''.
- * Gagal -> throw (pemanggil fallback ke Gemini audio-only); pesan error selalu di-mask, kunci mentah
- * tidak pernah dicatat.
- */
-async function transcribeWithGeminiTranscribe(params: {
-  sourceFile: File;
-  startSec: number;
-  endSec: number;
-  guidesText?: string;
-  apiKey: string;
-  signal?: AbortSignal;
-  onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
-  onStatus?: (status: string) => void;
-}): Promise<string> {
-  const { sourceFile, startSec, endSec, apiKey, signal } = params;
-  if (rejectedApiFeatures.has('gemini-transcribe-1')) {
-    throw new AnalyzeHttpError('gemini-transcribe-1 skipped (cached 400/404 in session)', 404);
-  }
-  if (!apiKey.trim()) return '';
-  if (!(endSec > startSec)) return '';
-  const clipDurationSec = endSec - startSec;
-  const useDiarization = clipDurationSec <= GEMINI_TRANSCRIBE_MAX_DIARIZATION_SEC;
-  params.onChunk?.(1, 1, startSec, endSec);
-
-  const [glossary, correctionsByRole] = await Promise.all([
-    getPersistentGlossary().catch(() => [] as string[]),
-    Promise.all(
-      (['Satpam/GM', 'Teller', 'CS', 'UB'] as const).map((role) =>
-        getTopCorrectionsForRole(role, 25).catch(() => [])
-      )
-    ),
-  ]);
-  const customVocabulary = buildCustomVocabulary(glossary, correctionsByRole.flat());
-
-  const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
-  const isFullRange = startSec <= 0 && endSec >= decodedAudio.duration - 0.05;
-  const slice = isFullRange
-    ? await getCachedFullWav16kBlob(sourceFile)
-    : await extractAudioBlobFromVideo(decodedAudio, {
-        start: startSec,
-        end: endSec,
-      });
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-  const uploaded = await uploadDirectWithApiKey({
-    file: toWavFile(slice, sourceFile.name, '_gemini-transcribe'),
-    apiKey,
-    onProgress: () => {},
-    onStatus: (status) => params.onStatus?.(status),
-    signal,
-  });
-  try {
-    const ready = await waitDirectFileReady({
-      initialFile: uploaded,
-      apiKey,
-      onProgress: () => {},
-      onStatus: (status) => params.onStatus?.(status),
-      signal,
-    });
-    const mode = useDiarization
-      ? {
-          type: 'verbatim',
-          diarization_mode: 'speaker',
-          timestamp_granularities: ['word'],
-        }
-      : { type: 'verbatim', timestamp_granularities: ['word'] };
-    const body = JSON.stringify({
-      model: 'gemini-transcribe-1',
-      store: false,
-      input: [
-        {
-          type: 'audio',
-          uri: ready.uri,
-          mime_type: ready.mimeType || 'audio/wav',
-        },
-      ],
-      generation_config: {
-        transcription_config: {
-          language_codes: ['id-ID', 'jv-ID'],
-          custom_vocabulary: customVocabulary,
-          mode,
-        },
-      },
-    });
-
-    const controller = new AbortController();
-    let timedOut = false;
-    const timeoutTimer = window.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, GEMINI_TRANSCRIBE_TIMEOUT_MS);
-    const onExternalAbort = () => controller.abort(signal?.reason);
-    if (signal?.aborted) {
-      controller.abort(signal.reason);
-    } else {
-      signal?.addEventListener('abort', onExternalAbort, { once: true });
-    }
-    try {
-      const res = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/interactions',
-        {
-          method: 'POST',
-          signal: controller.signal,
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body,
-        }
-      );
-      if (!res.ok) {
-        if (res.status === 400 || res.status === 404) {
-          rejectedApiFeatures.add('gemini-transcribe-1');
-        }
-        recordGeminiKeyError(apiKey, res.status);
-        const errBody = await res.text().catch(() => '');
-        throw new AnalyzeHttpError(
-          maskApiKeysInText(errBody.slice(0, 180), [apiKey]) ||
-            `Gemini Transcribe HTTP ${res.status}`,
-          res.status
-        );
-      }
-      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      if (!data || typeof data !== 'object') {
-        throw new AnalyzeHttpError(
-          'empty_response: Respons Gemini Transcribe tidak valid.',
-          502,
-          'empty_response'
-        );
-      }
-      const interactionStatus = String(data.status || '').trim().toLowerCase();
-      if (
-        interactionStatus &&
-        interactionStatus !== 'completed' &&
-        interactionStatus !== 'complete' &&
-        interactionStatus !== 'succeeded'
-      ) {
-        const rawErr = data.error;
-        const errText =
-          typeof rawErr === 'string'
-            ? rawErr
-            : rawErr && typeof rawErr === 'object' && typeof (rawErr as { message?: unknown }).message === 'string'
-              ? ((rawErr as { message: string }).message as string)
-              : '';
-        throw new AnalyzeHttpError(
-          maskApiKeysInText(errText.slice(0, 180), [apiKey]) ||
-            `Gemini Transcribe berstatus ${interactionStatus}.`,
-          502
-        );
-      }
-      const normalized = normalizeGeminiTranscribeResponse(data, startSec);
-      if (!normalized) {
-        throw new AnalyzeHttpError(
-          'empty_response: Gemini Transcribe tidak menghasilkan teks.',
-          502,
-          'empty_response'
-        );
-      }
-      recordGeminiKeySuccess(apiKey);
-      return normalized;
-    } catch (err) {
-      if (timedOut && !signal?.aborted) {
-        throw new AnalyzeHttpError(
-          `timeout: Respons Gemini Transcribe tidak selesai dalam ${Math.round(GEMINI_TRANSCRIBE_TIMEOUT_MS / 1000)} dtk.`,
-          408
-        );
-      }
-      throw err;
-    } finally {
-      window.clearTimeout(timeoutTimer);
-      signal?.removeEventListener('abort', onExternalAbort);
-    }
-  } finally {
-    deleteDirectFile(apiKey, uploaded.name);
-  }
-}
-
 const REVERIFY_STOPWORDS = new Set([
   'yang', 'dan', 'untuk', 'dengan', 'pada', 'adalah', 'tidak', 'atau', 'dari', 'dalam', 'poin',
   'gagal', 'terdeteksi', 'terdengar', 'jelas', 'salah', 'dengar',
@@ -2459,165 +2077,11 @@ function mergeReverifyIntoResult(
   }
 }
 
-interface Decision2Answer {
-  type?: string;
-  noul?: number;
-  choice?: string;
-  confidence?: number;
-}
-
-interface Decision2Response {
-  answers?: Record<string, Decision2Answer | undefined>;
-}
-
 /**
- * Pre-check cepat opsional dengan Decisions API (gemini-decision-2, 0 output token):
- * klasifikasi biner/pilihan untuk peran, honorifik, KTP/IKD, info antrean, opening, closing.
- * Tidak pernah melempar error ke alur evaluasi: error/400/404/429/timeout -> ''.
- */
-async function runDecision2Precheck(params: {
-  apiKey: string;
-  guidesText: string;
-  transcriptText: string;
-  signal?: AbortSignal;
-}): Promise<string> {
-  const apiKey = String(params.apiKey || '').trim();
-  const transcript = String(params.transcriptText || '').trim();
-  if (!apiKey || !transcript) return '';
-  if (rejectedApiFeatures.has(DECISION_PRECHECK_MODEL_ID)) return '';
-
-  const guideExcerpt = String(params.guidesText || '').trim().slice(0, 6000);
-  const transcriptExcerpt = transcript.slice(0, 12_000);
-  const input = [
-    { type: 'text', text: `PANDUAN/SKRIP RINGKAS:\n${guideExcerpt || '(tidak ada teks panduan)'}\n` },
-    { type: 'text', text: `TRANSKRIP STAGE 5 (AUDIO):\n${transcriptExcerpt}` },
-  ];
-  const questions = {
-    role: {
-      type: 'choice',
-      instructions:
-        'Tentukan peran petugas BRI yang paling sesuai berdasarkan transkrip dan panduan: Satpam/GM, Teller, Customer Service, atau Universal Banker. Pilih unknown bila tidak dapat dipastikan.',
-      criteria: {
-        satpam_gm: 'Petugas berperan sebagai Satpam atau General Manager (menyambut, mengarahkan, menjaga area).',
-        teller: 'Petugas berperan sebagai Teller (transaksi setor/tarik/transfer di counter).',
-        customer_service: 'Petugas berperan sebagai Customer Service (layanan nasabah, pembukaan rekening, edukasi produk).',
-        universal_banker: 'Petugas berperan sebagai Universal Banker (melayani transaksi dan konsultasi).',
-        unknown: 'Tidak dapat dipastikan dari transkrip/panduan.',
-      },
-    },
-    honorific: {
-      type: 'choice',
-      instructions:
-        'Honorifik/sapaan yang paling tepat untuk sosok nasabah yang terdengar pada transkrip: Bapak, Ibu, Mas, Mbak, atau none bila tidak ada honorifik yang jelas.',
-      criteria: {
-        bapak: 'Nasabah disapa Bapak atau sosoknya jelas pria dewasa/tua.',
-        ibu: 'Nasabah disapa Ibu atau sosoknya jelas wanita dewasa/tua.',
-        mas: 'Nasabah disapa Mas atau sosoknya jelas pria muda.',
-        mbak: 'Nasabah disapa Mbak atau sosoknya jelas wanita muda.',
-        none: 'Tidak ada honorifik yang jelas pada transkrip.',
-      },
-    },
-    ktp: {
-      type: 'noul',
-      instructions: 'Apakah petugas meminta atau menyebut KTP/IKD secara eksplisit?',
-      criteria: {
-        true_description: 'Ada permintaan/penyebutan KTP, KTP asli, atau IKD oleh petugas.',
-        false_description: 'Tidak ada permintaan/penyebutan KTP/IKD sama sekali.',
-      },
-    },
-    queue: {
-      type: 'noul',
-      instructions: 'Apakah petugas menyampaikan informasi antrean, tiket, QMS, atau Non-QMS?',
-      criteria: {
-        true_description: 'Ada informasi sisa antrean, nomor/tiket antrean, QMS, atau Non-QMS.',
-        false_description: 'Tidak ada informasi antrean/tiket/QMS sama sekali.',
-      },
-    },
-    greeting: {
-      type: 'noul',
-      instructions: 'Apakah ada sapaan/greeting pembuka yang jelas dari petugas?',
-      criteria: {
-        true_description: 'Petugas menyapa nasabah di awal (salam, sapaan, atau pembuka layanan).',
-        false_description: 'Tidak ada sapaan pembuka yang jelas.',
-      },
-    },
-    closing: {
-      type: 'noul',
-      instructions: 'Apakah ada frasa penutup/perpisahan yang jelas di akhir layanan?',
-      criteria: {
-        true_description: 'Ada terima kasih, ada lagi yang bisa dibantu, hati-hati di jalan, atau salam penutup.',
-        false_description: 'Tidak ada frasa penutup/perpisahan yang jelas.',
-      },
-    },
-  };
-
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), DECISION_PRECHECK_TIMEOUT_MS);
-  const onExternalAbort = () => controller.abort(params.signal?.reason);
-  if (params.signal?.aborted) {
-    controller.abort(params.signal.reason);
-  } else {
-    params.signal?.addEventListener('abort', onExternalAbort, { once: true });
-  }
-
-  try {
-    const res = await fetch(DECISION_PRECHECK_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        model: DECISION_PRECHECK_MODEL_ID,
-        input,
-        questions,
-      }),
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      if (res.status === 400 || res.status === 404) {
-        rejectedApiFeatures.add(DECISION_PRECHECK_MODEL_ID);
-      }
-      return '';
-    }
-    const data = (await res.json().catch(() => ({}))) as Decision2Response;
-    const answers = data.answers || {};
-    const hints: Record<string, unknown> = {};
-
-    const role = answers.role;
-    if (role?.type === 'choice' && role.choice && role.choice !== 'unknown' && (role.confidence ?? 0) >= 0.6) {
-      hints.role = role.choice;
-    }
-    const honorific = answers.honorific;
-    if (honorific?.type === 'choice' && honorific.choice && (honorific.confidence ?? 0) >= 0.6) {
-      hints.honorific = honorific.choice;
-    }
-    const addNoulHint = (answerKey: string, hintKey: string) => {
-      const answer = answers[answerKey];
-      if (answer?.type !== 'noul' || typeof answer.noul !== 'number') return;
-      if ((answer.confidence ?? 0) < 0.8) return;
-      if (answer.noul >= 0.8) hints[hintKey] = true;
-      else if (answer.noul <= 0.2) hints[hintKey] = false;
-    };
-    addNoulHint('ktp', 'ktp');
-    addNoulHint('queue', 'queue');
-    addNoulHint('greeting', 'greeting');
-    addNoulHint('closing', 'closing');
-
-    return Object.keys(hints).length > 0 ? JSON.stringify(hints) : '';
-  } catch {
-    return '';
-  } finally {
-    window.clearTimeout(timer);
-    params.signal?.removeEventListener('abort', onExternalAbort);
-  }
-}
-
-/**
- * Pipeline direct 7 tahap per model: 3-4 Visual/Movement (fileUri, HIGH) -> 5 Audio-only
- * (audioFileUri) -> 6 Cross-check paralel Cabang A teks-only dari transkrip + Cabang B video
- * resolusi rendah via Promise.all lalu mergePass2BranchResults -> 7 maks 1x targeted re-verify.
- * Stage 1-2 ditangani evaluateVideoDirect. Retry 429/503/500 di lapisan pemanggil & per cabang Stage 6.
+ * Pipeline direct ringan per model: Stage 3-4 Visual/Movement (fileUri, HIGH) -> Stage 5 Audio-only
+ * (audioFileUri) -> Stage 6 Cross-check 1 panggilan teks-only (tanpa kirim ulang video) via
+ * buildPass2AuditPrompt + PASS2_RESPONSE_SCHEMA.
+ * Stage 1-2 ditangani evaluateVideoDirect. Retry 429/503/500 di lapisan pemanggil.
  */
 async function generateDirectContent(params: {
   apiKey: string;
@@ -2771,69 +2235,6 @@ async function generateDirectContent(params: {
         // Abaikan kegagalan deteksi awal; ekstraksi audio menangani sendiri.
       }
     }
-    // Prioritas transkripsi audio-only: Gemini Transcribe 1 sebagai transkripsi utama;
-    // bila gagal atau terpotong, langsung beralih ke jalur transkripsi audio-only Gemini di bawah.
-    if (
-      !params.stageCheckpoint?.transcribeFailed &&
-      sourceFile &&
-      durationSeconds != null &&
-      Number.isFinite(durationSeconds) &&
-      durationSeconds > 0
-    ) {
-      const fullEndSec = Math.floor(durationSeconds);
-      try {
-        const primaryText = await transcribeWithGeminiTranscribe({
-          sourceFile,
-          startSec: 0,
-          endSec: fullEndSec,
-          guidesText,
-          apiKey,
-          signal,
-          onChunk: (i, n, s, e) =>
-            stage(
-              5,
-              'Transkripsi audio-only',
-              `Gemini Transcribe 1 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`
-            ),
-          onStatus: (msg) => stage(5, 'Transkripsi audio-only', msg),
-        });
-        if (primaryText) {
-          const tsMatches = [...primaryText.matchAll(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g)];
-          let maxTsSec: number | null = null;
-          for (const m of tsMatches) {
-            const sec = timeToSec(m[1]);
-            if (sec != null && (maxTsSec == null || sec > maxTsSec)) {
-              maxTsSec = sec;
-            }
-          }
-          const isTruncated =
-            fullEndSec >= 60 &&
-            maxTsSec != null &&
-            ((maxTsSec < Math.min(30, fullEndSec * 0.25)) ||
-              (maxTsSec < fullEndSec * 0.35 && primaryText.trim().length < 250));
-          if (isTruncated) {
-            if (params.stageCheckpoint) params.stageCheckpoint.transcribeFailed = true;
-            stage(
-              5,
-              'Transkripsi audio-only',
-              `Transkrip Gemini Transcribe terpotong di ${maxTsSec} dtk dari ${fullEndSec} dtk; beralih ke transkripsi audio Gemini paralel...`
-            );
-            audioText = '';
-          } else {
-            audioText = primaryText;
-          }
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        if (params.stageCheckpoint) params.stageCheckpoint.transcribeFailed = true;
-        stage(
-          5,
-          'Transkripsi audio-only',
-          'Transkripsi Gemini Transcribe gagal/lambat; beralih ke transkripsi audio Gemini paralel...'
-        );
-      }
-    }
-    if (!audioText) {
     const STAGE5_TIMEOUT_MS = 60_000;
     const waitStage5 = (sec: number) =>
       stage(
@@ -2980,7 +2381,6 @@ async function generateDirectContent(params: {
         for (const name of tempAudioNames) deleteDirectFile(apiKey, name);
       }
     }
-    }
     if (!audioText) {
       throw new AnalyzeHttpError(
         'empty_response: Transkripsi audio-only (Stage 5) tidak menghasilkan teks.',
@@ -3050,232 +2450,78 @@ async function generateDirectContent(params: {
     params.stageCheckpoint.audioText = audioText;
   }
 
-  // Stage 6: cross-check teks — visual + audio vs skrip (system instruction + schema JSON).
+  // Stage 6: cross-check 1 panggilan teks-only — visual + audio + telemetri vs skrip (tanpa kirim ulang video).
   const visionTelemetry = (await visionTelemetryPromise).trim();
   if (params.stageCheckpoint) {
     params.stageCheckpoint.visionTelemetry = visionTelemetry;
   }
-  stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit paralel: Cabang A teks/transkrip + Cabang B visual video...');
+  stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit visual & transkrip terhadap skrip (1 panggilan teks)...');
   const stage6StartedAt = Date.now();
   onProgress?.(86);
   const systemText = isolateVoice
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
     : SYSTEM_INSTRUCTION_V6;
   const learningContext = await getLearningContextForPrompt().catch(() => '');
-  // Stage 6 diparalelkan menjadi dua cabang setelah transkripsi Stage 5 selesai:
-  // Cabang A teks-only dari transkrip (skrip, nominal/pecahan, honorifik, timing KTP/antrean, SLA)
-  // dan Cabang B video resolusi rendah (senyum, eye contact, namaste/berdiri, seragam, timer terlihat).
-  // Panduan gambar dilampirkan sebagai inlineData pada kedua cabang agar foto checklist terbaca model.
   const guideImageParts = buildGuideImageParts(params.guideImages || []);
   const modelLabel = getDirectModelLabel(modelPresetId);
-  type BranchOutcome<T> = { ok: true; value: T } | { ok: false; error: Pass2BranchError };
-  const toBranchError = (branch: 'A' | 'B', err: unknown): Pass2BranchError => {
-    if (err instanceof DOMException && err.name === 'AbortError') throw err;
-    const rawMessage = err instanceof Error ? err.message : String(err || 'tidak diketahui');
-    return {
-      branch,
-      message: maskApiKeysInText(rawMessage, [apiKey]).slice(0, 300),
-      status: getAnalyzeErrorStatus(err),
-      code: err instanceof AnalyzeHttpError ? err.code : undefined,
-    };
-  };
-  // Cabang A versi Gemini (default + fallback otomatis saat custom endpoint gagal).
-  const runGeminiTextBranch = async (textBranchPrompt: string): Promise<Pass2TextBranchJson> => {
-    const rawJson = await executeWithModelBackoffRetry({
-      attemptFn: async () => {
-        const raw = await callDirectGemini({
-          apiKey,
-          modelPresetId,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                ...guideImageParts,
-                {
-                  text: textBranchPrompt,
-                },
-              ],
-            },
-          ],
-          systemInstruction: systemText,
-          responseMimeType: 'application/json',
-          responseJsonSchema: PASS2_TEXT_BRANCH_SCHEMA,
-          // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
-          thinkingLevel: compactRetry ? metadataThinkingLevel : gradingThinkingLevel,
-          timeoutMs: 90_000,
-          temperature: 0.1,
-          signal,
-          onWaitProgress: (sec) =>
-            stage(
-              6,
-              'Cross-check kesesuaian skrip',
-              `Cabang A (teks/transkrip): mengaudit skrip, nominal, honorifik & timing KTP/antrean... menunggu respons Gemini ${sec} dtk (timeout 90 dtk)...`
-            ),
-        });
-        const parsed = tryParsePass2TextBranchJson(raw);
-        if (!parsed) {
-          throw new AnalyzeHttpError(
-            'truncated_json: JSON Cabang A (teks) tidak dapat diuraikan.',
-            502,
-            'truncated_json'
-          );
-        }
-        return JSON.stringify(parsed);
-      },
-      modelLabel,
-      onStatus: onStatus ?? (() => {}),
-      onStageProgress,
-      stage: { n: 6, label: 'Cross-check kesesuaian skrip' },
-      signal,
-    });
-    return tryParsePass2TextBranchJson(rawJson) as Pass2TextBranchJson;
-  };
-  const runTextBranch = async (decisionHints = ''): Promise<Pass2TextBranchJson> => {
-    const startedAt = Date.now();
-    try {
-      const textBranchPrompt = buildPass2TextBranchPrompt(audioText, guidesText, {
-        durationSeconds,
-        compact: compactRetry,
-        auditorNotes: params.auditorNotes,
-        learningContext,
-        auditMode: params.auditMode,
-        decisionHints,
+  const combinedObservation = [
+    '[OBSERVASI VISUAL & GERAKAN — STAGE 3-4]',
+    visualText.trim(),
+    ...(visionTelemetry
+      ? ['', '[TELEMETRI VISUAL OBJEKTIF — MEDIAPIPE]', visionTelemetry]
+      : []),
+    '',
+    '[TRANSKRIP AUDIO VERBATIM — STAGE 5]',
+    audioText.trim(),
+  ].join('\n');
+  const auditPrompt = buildPass2AuditPrompt(combinedObservation, guidesText, {
+    durationSeconds,
+    compact: compactRetry,
+    auditorNotes: params.auditorNotes,
+    learningContext,
+    auditMode: params.auditMode,
+  });
+  const rawText = await executeWithModelBackoffRetry({
+    attemptFn: async () => {
+      const raw = await callDirectGemini({
+        apiKey,
+        modelPresetId,
+        contents: [
+          {
+            role: 'user',
+            parts: [...guideImageParts, { text: auditPrompt }],
+          },
+        ],
+        systemInstruction: systemText,
+        responseMimeType: 'application/json',
+        responseJsonSchema: PASS2_RESPONSE_SCHEMA,
+        thinkingLevel: compactRetry ? metadataThinkingLevel : gradingThinkingLevel,
+        timeoutMs: 90_000,
+        temperature: 0.1,
+        signal,
+        onWaitProgress: (sec) =>
+          stage(
+            6,
+            'Cross-check kesesuaian skrip',
+            `Mengaudit skrip, nominal, honorifik & visual dari observasi... menunggu respons Gemini ${sec} dtk (timeout 90 dtk)...`
+          ),
       });
-      return await runGeminiTextBranch(textBranchPrompt);
-    } finally {
-      logEvalTimer('Stage 6 Branch A (text)', startedAt);
-    }
-  };
-  const runVisualBranch = async (): Promise<Pass2VisualBranchJson> => {
-    const startedAt = Date.now();
-    try {
-    const visualObservation = `${visualText}${visionTelemetry ? `\n\nTELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
-    const rawJson = await executeWithModelBackoffRetry({
-      attemptFn: async () => {
-        const raw = await callDirectGemini({
-          apiKey,
-          modelPresetId,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  fileData: { fileUri, mimeType },
-                },
-                ...guideImageParts,
-                {
-                  text: buildPass2VisualBranchPrompt(guidesText, {
-                    durationSeconds,
-                    compact: compactRetry,
-                    auditMode: params.auditMode,
-                    visualObservation,
-                  }),
-                },
-              ],
-            },
-          ],
-          // Video resolusi rendah khusus gestur/timer yang terlihat; observasi Stage 3-4 menjadi konteks pendukung di prompt.
-          mediaResolution: 'LOW',
-          thinkingLevel: metadataThinkingLevel,
-          processing,
-          responseMimeType: 'application/json',
-          responseJsonSchema: PASS2_VISUAL_BRANCH_SCHEMA,
-          timeoutMs: 90_000,
-          temperature: 0.1,
-          signal,
-          onWaitProgress: (sec) =>
-            stage(
-              6,
-              'Cross-check kesesuaian skrip',
-              `Cabang B (video resolusi rendah): mengamati senyum, eye contact, namaste/berdiri, seragam & timer... menunggu respons Gemini ${sec} dtk (timeout 90 dtk)...`
-            ),
-        });
-        const parsed = tryParsePass2VisualBranchJson(raw);
-        if (!parsed) {
-          throw new AnalyzeHttpError(
-            'truncated_json: JSON Cabang B (visual) tidak dapat diuraikan.',
-            502,
-            'truncated_json'
-          );
-        }
-        return JSON.stringify(parsed);
-      },
-      modelLabel,
-      onStatus: onStatus ?? (() => {}),
-      onStageProgress,
-      stage: { n: 6, label: 'Cross-check kesesuaian skrip' },
-      signal,
-    });
-    return tryParsePass2VisualBranchJson(rawJson) as Pass2VisualBranchJson;
-    } finally {
-      logEvalTimer('Stage 6 Branch B (visual)', startedAt);
-    }
-  };
-  // Pre-check Decision-2 berjalan bersamaan dengan Cabang B; Cabang A menunggu hint
-  // maksimal 10 dtk lalu tetap berjalan dengan/tanpa hint. Kegagalan helper selalu
-  // menjadi string kosong sehingga alur Stage 6 lama tidak pernah terblokir.
-  const decisionPrecheckStartedAt = Date.now();
-  const decisionHintsPromise = runDecision2Precheck({
-    apiKey,
-    guidesText,
-    transcriptText: audioText,
+      const parsed = tryParseEvalJson(raw);
+      if (!parsed) {
+        throw new AnalyzeHttpError(
+          'truncated_json: JSON hasil audit (Stage 6) tidak dapat diuraikan.',
+          502,
+          'truncated_json'
+        );
+      }
+      return JSON.stringify(parsed);
+    },
+    modelLabel,
+    onStatus: onStatus ?? (() => {}),
+    onStageProgress,
+    stage: { n: 6, label: 'Cross-check kesesuaian skrip' },
     signal,
-  })
-    .catch(() => '')
-    .finally(() => logEvalTimer('Stage Decision-2 Precheck', decisionPrecheckStartedAt));
-  const visualBranchPromise = runVisualBranch();
-  const textBranchPromise = decisionHintsPromise.then((hints) => runTextBranch(hints));
-  // Kedua cabang berjalan bersamaan; kegagalan satu cabang (sesudah retry internalnya)
-  // dikembalikan sebagai error terstruktur ter-mask, bukan crash — AbortError tetap diteruskan.
-  const [textOutcome, visualOutcome] = await Promise.all([
-    textBranchPromise
-      .then((value): BranchOutcome<Pass2TextBranchJson> => ({ ok: true, value }))
-      .catch((err): BranchOutcome<Pass2TextBranchJson> => ({
-        ok: false,
-        error: toBranchError('A', err),
-      })),
-    visualBranchPromise
-      .then((value): BranchOutcome<Pass2VisualBranchJson> => ({ ok: true, value }))
-      .catch((err): BranchOutcome<Pass2VisualBranchJson> => ({
-        ok: false,
-        error: toBranchError('B', err),
-      })),
-  ]);
-  if (!textOutcome.ok) {
-    // Cabang A adalah pemilik transkrip/checklist/SLA: kegagalannya diteruskan sebagai
-    // error terstruktur (status/code asli dipertahankan) agar rantai fallback model/key existing menanganinya.
-    const aError = textOutcome.error;
-    const extra = !visualOutcome.ok
-      ? ` Cabang visual (Branch B) juga gagal: ${visualOutcome.error.message}`
-      : '';
-    throw new AnalyzeHttpError(
-      `pass2_branch_a_failed: Cabang teks (Branch A) gagal setelah percobaan ulang. ${aError.message}${extra}`,
-      aError.status,
-      aError.code
-    );
-  }
-  if (!visualOutcome.ok && (visualOutcome.error.status === 401 || visualOutcome.error.status === 403)) {
-    // Kegagalan kredensial bukan kegagalan cabang lokal: teruskan agar rotasi key existing berjalan.
-    throw new AnalyzeHttpError(
-      `pass2_branch_b_failed: Cabang visual (Branch B) gagal (${visualOutcome.error.status}). ${visualOutcome.error.message}`,
-      visualOutcome.error.status,
-      visualOutcome.error.code
-    );
-  }
-  const visualBranchError = visualOutcome.ok ? undefined : visualOutcome.error;
-  if (visualBranchError) {
-    stage(
-      6,
-      'Cross-check kesesuaian skrip',
-      `Cabang visual (Branch B) gagal: ${visualBranchError.message} Hasil cabang teks tetap dipakai.`
-    );
-  }
-  const merged = mergePass2BranchResults(
-    textOutcome.value,
-    visualOutcome.ok ? visualOutcome.value : null,
-    { visualBranchError, durationSeconds }
-  );
-  const rawText = JSON.stringify(merged);
+  });
   onProgress?.(94);
   const validatedText = postValidateRawText(rawText, durationSeconds);
 
@@ -3310,21 +2556,6 @@ export async function recheckAudioSegment(
   const dur = await getVideoDurationSeconds(file).catch(() => null);
   const paddedStartSec = Math.max(0, startSec - 4);
   const paddedEndSec = dur && Number.isFinite(dur) && dur > 0 ? Math.min(dur, endSec + 4) : endSec + 4;
-
-  // Prioritas "Cek Audio": Gemini Transcribe 1 sebagai transkripsi utama klip berpadding;
-  // bila gagal, langsung fallback ke Gemini audio-only.
-  try {
-    const primaryText = await transcribeWithGeminiTranscribe({
-      sourceFile: file,
-      startSec: paddedStartSec,
-      endSec: paddedEndSec,
-      guidesText,
-      apiKey,
-    });
-    if (primaryText) return `[Engine: Gemini Transcribe 1]\n${primaryText}`;
-  } catch {
-    // Transkripsi utama gagal -> lanjut ke Gemini audio-only di bawah.
-  }
 
   let sliceFileName: string | undefined;
   try {
