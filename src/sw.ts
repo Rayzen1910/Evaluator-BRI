@@ -56,14 +56,35 @@ interface SwScope {
 
 const sw = self as unknown as SwScope;
 
-cleanupOutdatedCaches();
-precacheAndRoute((self as unknown as SwScope).__WB_MANIFEST || []);
+const computeManifestBuildId = (manifest: Array<ManifestEntry | string>): string => {
+  const fingerprint = manifest
+    .map((entry) => (typeof entry === 'string' ? entry : `${entry.url}@${entry.revision ?? ''}`))
+    .sort()
+    .join('|');
+  let hash = 2166136261;
+  for (let i = 0; i < fingerprint.length; i++) {
+    hash ^= fingerprint.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+};
 
-// No skipWaiting on install: the waiting SW activates only when the user
-// clicks "Muat Ulang", which posts SKIP_WAITING via updateServiceWorker(true).
+const precacheManifest = (self as unknown as SwScope).__WB_MANIFEST || [];
+const swBuildId = computeManifestBuildId(precacheManifest);
+
+cleanupOutdatedCaches();
+precacheAndRoute(precacheManifest);
+
+// The waiting SW activates when the app requests it automatically (or via
+// updateServiceWorker), then claims clients and reloads once idle.
 let skipWaitingRequested = false;
 
 sw.addEventListener('message', (event) => {
+  if (event.data?.type === 'GET_BUILD_ID') {
+    const port = event.ports?.[0];
+    port?.postMessage({ buildId: swBuildId });
+    return;
+  }
   if (event.data?.type === 'SKIP_WAITING') {
     skipWaitingRequested = true;
     void sw.skipWaiting();

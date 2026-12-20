@@ -140,6 +140,7 @@ const SYNC_DEBOUNCE_MS = 1500;
 const SYNC_PAYLOAD_VERSION = 1;
 const SYNC_PAIRING_TTL_MS = 300_000; // QR/link pairing berlaku 5 menit.
 const SYNC_PENDING_SESSION_KEY = 'bri_sync_pending_code';
+const PWA_AUTO_RELOAD_GUARD_KEY = 'bri_pwa_auto_reload_build_id';
 
 interface SyncPayload {
   version: number;
@@ -483,18 +484,16 @@ export default function App() {
   const isolateVoice = true; // always filter background noise
   const [isEvaluating, setIsEvaluating] = useState(false);
 
-  // Safe PWA update (registerType: 'prompt'): onNeedRefresh only announces a
-  // waiting SW — this page is never reloaded automatically. Applying the
-  // update is user-initiated from the banner below and stays blocked while
-  // an evaluation is running or videos are still queued.
-  const [pwaNeedRefresh, setPwaNeedRefresh] = useState(false);
+  // Silent PWA update: when a new SW is waiting, apply it automatically only
+  // while no evaluation/upload is active; otherwise defer until idle.
+  const [pwaUpdateReady, setPwaUpdateReady] = useState(false);
   const updateServiceWorkerRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
 
   useEffect(() => {
     const updateServiceWorker = registerSW({
       immediate: true,
       onNeedRefresh() {
-        setPwaNeedRefresh(true);
+        setPwaUpdateReady(true);
       },
       onRegisterError(error) {
         console.error('PWA registration error:', error);
@@ -521,6 +520,96 @@ export default function App() {
   const filterCleanupRef = useRef<(() => void) | null>(null);
   const tabRecordCounterRef = useRef(0);
   const evalAbortControllerRef = useRef<AbortController | null>(null);
+
+  // Auto-update watcher: defer while any upload/evaluation/recording is active.
+  const pwaUpdateBusy = isEvaluating || isRecording || videoQueue.length > 0;
+  const pwaUpdateBusyRef = useRef(pwaUpdateBusy);
+  pwaUpdateBusyRef.current = pwaUpdateBusy;
+  const pwaUpdateInFlightRef = useRef(false);
+  const pwaReloadGuardFallbackRef = useRef('');
+
+  useEffect(() => {
+    if (!pwaUpdateReady || pwaUpdateBusy) return;
+    if (pwaUpdateInFlightRef.current) return;
+    pwaUpdateInFlightRef.current = true;
+
+    const requestWaitingWorkerInfo = async (): Promise<{ hasWaiting: boolean; buildId: string }> => {
+      if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+        return { hasWaiting: false, buildId: '' };
+      }
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        const waiting = registration?.waiting;
+        if (!waiting) return { hasWaiting: false, buildId: '' };
+        const buildId = await new Promise<string>((resolve) => {
+          const channel = new MessageChannel();
+          const timer = window.setTimeout(() => resolve(''), 1000);
+          channel.port1.onmessage = (event: MessageEvent) => {
+            window.clearTimeout(timer);
+            const value = (event.data as { buildId?: unknown } | null)?.buildId;
+            resolve(typeof value === 'string' ? value : '');
+          };
+          waiting.postMessage({ type: 'GET_BUILD_ID' }, [channel.port2]);
+        });
+        return { hasWaiting: true, buildId };
+      } catch {
+        return { hasWaiting: false, buildId: '' };
+      }
+    };
+
+    const runAutoUpdate = async () => {
+      const { hasWaiting, buildId } = await requestWaitingWorkerInfo();
+      // If the user started an evaluation/upload while we were checking, defer.
+      if (!hasWaiting || pwaUpdateBusyRef.current) {
+        pwaUpdateInFlightRef.current = false;
+        return;
+      }
+
+      const guardKey = buildId || `version:${CURRENT_APP_VERSION}`;
+      let previousGuard = '';
+      try {
+        previousGuard = sessionStorage.getItem(PWA_AUTO_RELOAD_GUARD_KEY) || '';
+      } catch {
+        previousGuard = pwaReloadGuardFallbackRef.current;
+      }
+      if (previousGuard === guardKey) {
+        pwaUpdateInFlightRef.current = false;
+        return;
+      }
+      try {
+        sessionStorage.setItem(PWA_AUTO_RELOAD_GUARD_KEY, guardKey);
+      } catch {
+        pwaReloadGuardFallbackRef.current = guardKey;
+      }
+
+      // Preserve pending sync code from the URL across the silent reload.
+      try {
+        const rawSearch = window.location.search || '';
+        const rawHash = window.location.hash || '';
+        const queryParams = new URLSearchParams(rawSearch);
+        const hashParams = new URLSearchParams(rawHash.replace(/^#/, ''));
+        const incoming = formatSyncCodeForDisplay(
+          queryParams.get('sync') || hashParams.get('sync') || ''
+        );
+        if (incoming) sessionStorage.setItem(SYNC_PENDING_SESSION_KEY, incoming);
+      } catch {
+        // Link sinkron tidak terbaca: lanjutkan pembaruan seperti biasa.
+      }
+
+      try {
+        await updateServiceWorkerRef.current?.(true);
+      } catch (error) {
+        console.error('PWA auto-update failed:', error);
+      }
+
+      // Fallback reload if Workbox controlling event doesn't fire promptly.
+      window.setTimeout(() => {
+        window.location.reload();
+      }, 1500);
+    };
+
+    void runAutoUpdate();
+  }, [pwaUpdateReady, pwaUpdateBusy]);
 
   // Result view states
   const [activeVideoTabIndex, setActiveVideoTabIndex] = useState(0);
@@ -2387,25 +2476,6 @@ export default function App() {
     );
   };
 
-  // Manual PWA update only, and never during an active evaluation/queue.
-  const pwaUpdateBlocked = isEvaluating || videoQueue.length > 0;
-  const handleApplyPwaUpdate = () => {
-    if (isEvaluating || videoQueue.length > 0) return;
-    try {
-      const rawSearch = window.location.search || '';
-      const rawHash = window.location.hash || '';
-      const queryParams = new URLSearchParams(rawSearch);
-      const hashParams = new URLSearchParams(rawHash.replace(/^#/, ''));
-      const incoming = formatSyncCodeForDisplay(
-        queryParams.get('sync') || hashParams.get('sync') || ''
-      );
-      if (incoming) stashPendingSyncCode(incoming);
-    } catch {
-      // Link sinkron tidak terbaca: lanjutkan pembaruan seperti biasa.
-    }
-    void updateServiceWorkerRef.current?.(true);
-  };
-
   const renderQueueStatusBadge = (item: VideoQueueItem) => {
     switch (item.status) {
       case 'done':
@@ -2546,45 +2616,6 @@ export default function App() {
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Safe PWA update prompt: never auto-reloads — user applies it manually. */}
-      {pwaNeedRefresh && (
-        <div
-          role="alert"
-          className="fixed bottom-20 sm:bottom-24 inset-x-3 sm:inset-x-auto sm:left-auto sm:right-4 z-50 sm:max-w-sm flex items-center gap-3 rounded-md border border-outline-variant bg-surface-container-lowest px-4 py-3 shadow-lg"
-        >
-          <span className="material-symbols-outlined text-primary shrink-0" aria-hidden="true">
-            update
-          </span>
-          <div className="flex-1 min-w-0">
-            <p className="text-body-sm font-label font-semibold text-on-surface">Versi baru tersedia — Muat Ulang</p>
-            {pwaUpdateBlocked && (
-              <p className="text-label-sm text-on-surface-variant">
-                Muat ulang ditunda selama evaluasi/antrean video aktif.
-              </p>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={handleApplyPwaUpdate}
-            disabled={pwaUpdateBlocked}
-            title={pwaUpdateBlocked ? 'Selesaikan evaluasi/antrean video terlebih dahulu' : undefined}
-            className="shrink-0 rounded-full bg-primary text-on-primary px-3 py-1.5 text-label-sm font-label font-semibold hover:bg-primary-dim disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Muat Ulang
-          </button>
-          <button
-            type="button"
-            aria-label="Tutup pemberitahuan versi baru"
-            onClick={() => setPwaNeedRefresh(false)}
-            className="shrink-0 rounded-full p-1 text-on-surface-variant hover:text-on-surface"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              close
-            </span>
-          </button>
         </div>
       )}
 

@@ -1,4 +1,4 @@
-export const CURRENT_APP_VERSION = '2.2.0';
+export const CURRENT_APP_VERSION = '2.3.0';
 export const LAST_SEEN_VERSION_KEY = 'last_seen_version';
 
 export interface ChangelogEntry {
@@ -11,9 +11,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG_DATA: ChangelogEntry[] = [
   {
-    version: '2.2.0',
-    title: 'v2.2.0 (Terbaru) — Gemini Helium Jadi Pilihan Utama di Daftar Model',
+    version: '2.3.0',
+    title: 'v2.3.0 (Terbaru) — Pembaruan Otomatis Tanpa Tombol Muat Ulang',
     isLatest: true,
+    summary:
+      'Saat versi baru aplikasi tersedia, aplikasi kini memperbarui dirinya sendiri secara diam-diam tanpa menampilkan tombol "Muat Ulang". Pembaruan hanya dijalankan saat tidak ada unggahan atau evaluasi video yang sedang berjalan, lalu diterapkan otomatis begitu semua proses selesai.',
+    highlights: [
+      'Pemberitahuan "Versi baru tersedia — Muat Ulang" dihapus; pembaruan berjalan otomatis di latar belakang.',
+      'Jika evaluasi atau unggahan video sedang berjalan, pembaruan ditunda sampai proses selesai agar hasil tidak terganggu.',
+      'Pengaman sesi mencegah halaman memuat ulang berulang kali untuk pembaruan yang sama.',
+      'Cara pakai dan tampilan lainnya tetap sama seperti sebelumnya.',
+    ],
+  },
+  {
+    version: '2.2.0',
+    title: 'v2.2.0 — Gemini Helium Jadi Pilihan Utama di Daftar Model',
+    isLatest: false,
     summary:
       'Sekarang Bapak/Ibu bisa memilih Gemini Helium langsung dari daftar Model AI Penilai di halaman awal. Pilihan ini berada di urutan paling atas, diberi tanda Rekomendasi, dan langsung terpilih saat aplikasi dibuka untuk pertama kali. Pilihan model lainnya tetap ada dan cara pakainya tidak berubah.',
     highlights: [
