@@ -795,8 +795,9 @@ function isDailyQuotaError(err: unknown): boolean {
 
 /**
  * Menjalankan permintaan analisis dengan retry exponential backoff (2s, 5s)
- * maksimal 2x pada model yang sama saat terjadi error HTTP 503 atau 500;
- * pada 429 langsung rotasi (maks 1x tunggu 2s bila hanya 1 key).
+ * maksimal 2x pada model yang sama saat terjadi error HTTP 503 atau 500 cepat (<20 dtk);
+ * pada 503/500 lambat (>=20 dtk) langsung fallback ke model berikutnya.
+ * Pada 429 langsung rotasi bila rotateImmediatelyOn429, attempt >= 1, atau durasi >= 15 dtk.
  */
 async function executeWithModelBackoffRetry(params: {
   attemptFn: () => Promise<string>;
@@ -815,11 +816,13 @@ async function executeWithModelBackoffRetry(params: {
 
   for (let attempt = 0; ; attempt++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    const attemptStartedAt = Date.now();
     try {
       return await attemptFn();
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') throw err;
 
+      const elapsedMs = Date.now() - attemptStartedAt;
       const status = getAnalyzeErrorStatus(err);
       if (
         status === 400 ||
@@ -832,7 +835,7 @@ async function executeWithModelBackoffRetry(params: {
       }
 
       if (status === 429) {
-        if (rotateImmediatelyOn429 || attempt >= 1) {
+        if (rotateImmediatelyOn429 || attempt >= 1 || elapsedMs >= 15_000) {
           throw err;
         }
         for (let sec = 2; sec >= 1; sec--) {
@@ -846,6 +849,7 @@ async function executeWithModelBackoffRetry(params: {
 
       if (
         (status === 503 || status === 500) &&
+        elapsedMs < 20_000 &&
         attempt < BACKOFF_DELAYS_SEC.length
       ) {
         const waitSec = BACKOFF_DELAYS_SEC[attempt];
@@ -3054,12 +3058,13 @@ async function generateDirectContent(params: {
         thinkingLevel: metadataThinkingLevel,
         processing,
         temperature: 0.1,
+        timeoutMs: 60_000,
         signal,
         onWaitProgress: (sec) =>
           stage(
             3,
             'Observasi visual & gerakan',
-            `Mengamati gestur, postur & objek frame demi frame... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+            `Mengamati gestur, postur & objek frame demi frame... menunggu respons Gemini ${sec} dtk (timeout 60 dtk)...`
           ),
       })
     ).trim();
