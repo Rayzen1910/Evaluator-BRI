@@ -7,12 +7,20 @@ import { maskApiKeyValues, safeGetItem, safeRemoveItem, safeSetItem } from './ev
 
 export type CustomEndpointPreset = 'openrouter' | 'deepseek' | '9router' | 'custom';
 
+export interface CustomEndpointPresetValues {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export interface CustomEndpointConfig {
   enabled: boolean;
   preset: CustomEndpointPreset;
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Profil tersimpan terpisah per preset agar API key tidak tertukar saat pindah layanan. */
+  presets?: Partial<Record<CustomEndpointPreset, CustomEndpointPresetValues>>;
 }
 
 export interface CustomChatCompletionOptions {
@@ -109,12 +117,31 @@ export function loadCustomEndpointConfig(): CustomEndpointConfig {
       parsed.preset === 'custom'
         ? parsed.preset
         : 'openrouter';
+    const baseUrl = typeof parsed.baseUrl === 'string' ? parsed.baseUrl.trim() : '';
+    const apiKey = typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '';
+    const model = typeof parsed.model === 'string' ? parsed.model.trim() : '';
+    const rawPresets = parsed.presets && typeof parsed.presets === 'object' ? parsed.presets : {};
+    const presets: Partial<Record<CustomEndpointPreset, CustomEndpointPresetValues>> = {};
+    for (const key of ['openrouter', 'deepseek', '9router', 'custom'] as CustomEndpointPreset[]) {
+      const entry = rawPresets[key];
+      if (entry && typeof entry === 'object') {
+        presets[key] = {
+          baseUrl: typeof entry.baseUrl === 'string' ? entry.baseUrl.trim() : '',
+          apiKey: typeof entry.apiKey === 'string' ? entry.apiKey.trim() : '',
+          model: typeof entry.model === 'string' ? entry.model.trim() : '',
+        };
+      }
+    }
+    if (!presets[preset] && (baseUrl || apiKey || model)) {
+      presets[preset] = { baseUrl, apiKey, model };
+    }
     return {
       enabled: Boolean(parsed.enabled),
       preset,
-      baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl.trim() : '',
-      apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '',
-      model: typeof parsed.model === 'string' ? parsed.model.trim() : '',
+      baseUrl,
+      apiKey,
+      model,
+      presets,
     };
   } catch {
     return { ...DEFAULT_CUSTOM_ENDPOINT_CONFIG };
@@ -127,12 +154,20 @@ export function loadCustomEndpointConfig(): CustomEndpointConfig {
  * Efek samping: nilai dinormalisasi (trim) lalu ditulis sebagai JSON; tidak mengembalikan nilai.
  */
 export function saveCustomEndpointConfig(config: CustomEndpointConfig): void {
+  const baseUrl = config.baseUrl.trim();
+  const apiKey = config.apiKey.trim();
+  const model = config.model.trim();
+  const presets: Partial<Record<CustomEndpointPreset, CustomEndpointPresetValues>> = {
+    ...(config.presets || {}),
+    [config.preset]: { baseUrl, apiKey, model },
+  };
   const normalized: CustomEndpointConfig = {
     enabled: Boolean(config.enabled),
     preset: config.preset,
-    baseUrl: config.baseUrl.trim(),
-    apiKey: config.apiKey.trim(),
-    model: config.model.trim(),
+    baseUrl,
+    apiKey,
+    model,
+    presets,
   };
   safeSetItem(CUSTOM_ENDPOINT_STORAGE_KEY, JSON.stringify(normalized));
 }

@@ -4951,13 +4951,29 @@ export default function App() {
                               key={presetKey}
                               type="button"
                               onClick={() => {
-                                setCustomEndpointDraft((prev) => ({
-                                  ...prev,
-                                  preset: presetKey,
-                                  baseUrl: presetInfo.baseUrl,
-                                  model: presetInfo.defaultModel,
-                                }));
+                                setCustomEndpointDraft((prev) => {
+                                  if (prev.preset === presetKey) return prev;
+                                  const nextPresets = {
+                                    ...(prev.presets || {}),
+                                    [prev.preset]: {
+                                      baseUrl: prev.baseUrl,
+                                      apiKey: prev.apiKey,
+                                      model: prev.model,
+                                    },
+                                  };
+                                  const target = nextPresets[presetKey];
+                                  return {
+                                    ...prev,
+                                    preset: presetKey,
+                                    baseUrl: target?.baseUrl ?? presetInfo.baseUrl,
+                                    apiKey: target?.apiKey ?? '',
+                                    model: target?.model ?? presetInfo.defaultModel,
+                                    presets: nextPresets,
+                                  };
+                                });
                                 setCustomEndpointFeedback(null);
+                                setConfirmOverwriteCustomEndpoint(false);
+                                setConfirmDeleteCustomEndpoint(false);
                               }}
                               className={`min-h-[36px] px-3 rounded border font-label text-label-sm transition-colors ${
                                 isSelected
