@@ -2163,50 +2163,102 @@ async function generateDirectContent(params: {
   let audioText = (params.stageCheckpoint?.audioText || '').trim();
   const runVisualObservation = async (): Promise<string> => {
     const startedAt = Date.now();
+    const STAGE3_MAX_ATTEMPTS = 2; // 1 percobaan awal + maks. 1 retry
+    const STAGE3_TIMEOUT_MS = 60_000;
+    const STAGE3_BUDGET_MS = 120_000;
+    const candidateModels = [
+      modelPresetId,
+      ...getDirectFallbackChain(modelPresetId).filter((id) => id !== modelPresetId),
+    ];
+    let forceLowMedia = false;
+    let lastError: unknown;
     try {
-    stage(3, 'Observasi visual & gerakan', 'Mengamati gestur, postur & objek frame demi frame...');
-    onProgress?.(58);
-    const observedText = (
-      await callDirectGemini({
-        apiKey,
-        modelPresetId,
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                fileData: { fileUri, mimeType },
-              },
-              { text: buildVisualMovementPrompt({ durationSeconds, auditMode: params.auditMode }) },
-            ],
-          },
-        ],
-        mediaResolution: stage34MediaResolution,
-        thinkingLevel: metadataThinkingLevel,
-        processing,
-        temperature: 0.1,
-        timeoutMs: 60_000,
-        signal,
-        onWaitProgress: (sec) =>
-          stage(
-            3,
-            'Observasi visual & gerakan',
-            `Mengamati gestur, postur & objek frame demi frame... menunggu respons Gemini ${sec} dtk (timeout 60 dtk)...`
-          ),
-      })
-    ).trim();
-    if (!observedText) {
+      for (let attempt = 1; attempt <= STAGE3_MAX_ATTEMPTS; attempt++) {
+        const remainingMs = STAGE3_BUDGET_MS - (Date.now() - startedAt);
+        if (remainingMs <= 0) break;
+
+        const activeModelId = candidateModels[Math.min(attempt - 1, candidateModels.length - 1)];
+        const activeModelLabel = getDirectModelLabel(activeModelId);
+        const activeMediaResolution = forceLowMedia ? 'LOW' : stage34MediaResolution;
+        const attemptTimeoutMs = Math.min(STAGE3_TIMEOUT_MS, remainingMs);
+
+        stage(
+          3,
+          'Observasi visual & gerakan',
+          attempt === 1
+            ? `Mengamati gestur, postur & objek frame demi frame... [${activeModelLabel}, percobaan ${attempt}/${STAGE3_MAX_ATTEMPTS}]`
+            : `Mengulang observasi visual dengan resolusi ${activeMediaResolution}... [${activeModelLabel}, percobaan ${attempt}/${STAGE3_MAX_ATTEMPTS}]`
+        );
+        onProgress?.(58);
+
+        try {
+          const observedText = (
+            await callDirectGemini({
+              apiKey,
+              modelPresetId: activeModelId,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      fileData: { fileUri, mimeType },
+                    },
+                    { text: buildVisualMovementPrompt({ durationSeconds, auditMode: params.auditMode }) },
+                  ],
+                },
+              ],
+              mediaResolution: activeMediaResolution,
+              thinkingLevel: metadataThinkingLevel,
+              processing,
+              temperature: 0.1,
+              timeoutMs: attemptTimeoutMs,
+              signal,
+              onWaitProgress: (sec) =>
+                stage(
+                  3,
+                  'Observasi visual & gerakan',
+                  `Mengamati gestur, postur & objek frame demi frame... menunggu respons Gemini ${sec} dtk [${activeModelLabel}, percobaan ${attempt}/${STAGE3_MAX_ATTEMPTS}]...`
+                ),
+            })
+          ).trim();
+          if (!observedText) {
+            throw new AnalyzeHttpError(
+              'empty_response: Observasi visual (Stage 3-4) tidak menghasilkan teks.',
+              502,
+              'empty_response'
+            );
+          }
+          if (params.stageCheckpoint) {
+            params.stageCheckpoint.visualText = observedText;
+          }
+          stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${observedText.length} karakter)...`);
+          return observedText;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          lastError = err;
+          const status = getAnalyzeErrorStatus(err);
+          const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+          const isTimeout = status === 408 || msg.includes('timeout');
+          const isRetryableStage3 = isTimeout || status === 503 || status === 429;
+          if (isRetryableStage3 && attempt < STAGE3_MAX_ATTEMPTS && Date.now() - startedAt < STAGE3_BUDGET_MS) {
+            if (isTimeout) forceLowMedia = true;
+            continue;
+          }
+          if (isRetryableStage3) {
+            throw new AnalyzeHttpError(
+              `Stage 3 (Observasi visual) gagal setelah ${attempt} percobaan (${Math.round((Date.now() - startedAt) / 1000)} dtk): ${err instanceof Error ? err.message : String(err)}`,
+              status ?? 408,
+              'stage3_retry_exhausted'
+            );
+          }
+          throw err;
+        }
+      }
       throw new AnalyzeHttpError(
-        'empty_response: Observasi visual (Stage 3-4) tidak menghasilkan teks.',
-        502,
-        'empty_response'
+        `Stage 3 (Observasi visual) melewati batas waktu 120 dtk: ${lastError instanceof Error ? lastError.message : String(lastError || 'timeout')}`,
+        408,
+        'stage3_retry_exhausted'
       );
-    }
-    if (params.stageCheckpoint) {
-      params.stageCheckpoint.visualText = observedText;
-    }
-    stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${observedText.length} karakter)...`);
-    return observedText;
     } finally {
       logEvalTimer('Stage 3-4 Visual', startedAt);
     }
@@ -2879,6 +2931,10 @@ async function evaluateVideoDirectWithKey(
             }
             if (i < chain.length - 1) continue;
           }
+        }
+
+        if (code === 'stage3_retry_exhausted') {
+          throw err;
         }
 
         if (isRetryableClientError(err)) {
