@@ -4930,7 +4930,21 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
           onItemAborted?.(item);
           break;
         }
-        const msg = err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.';
+        const rawMsg = err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.';
+        const lowerMsg = rawMsg.toLowerCase();
+        const errStatus = getAnalyzeErrorStatus(err);
+        let msg = rawMsg;
+        if (errStatus === 503 || lowerMsg.includes('high demand') || lowerMsg.includes('"code": 503') || lowerMsg.includes('unavailable')) {
+          msg = 'Server Gemini sedang sibuk / antre tinggi (503). Ini gangguan sementara dari Google — coba lagi beberapa menit lagi atau pilih model lain.';
+        } else if (errStatus === 429 || lowerMsg.includes('"code": 429') || lowerMsg.includes('resource_exhausted') || lowerMsg.includes('quota exceeded')) {
+          msg = 'Kuota atau batas permintaan Gemini API penuh sementara (429). Tunggu sebentar, gunakan API key cadangan, atau pilih model lain.';
+        } else if (errStatus === 413 || lowerMsg.includes('content too large') || lowerMsg.includes('payload too large')) {
+          msg = 'Ukuran potongan file/audio melebihi batas server (413). Kompres video atau coba lagi.';
+        } else if (errStatus === 500 || errStatus === 502 || errStatus === 504) {
+          msg = `Terjadi gangguan sementara pada server Gemini (${errStatus}). Silakan coba lagi beberapa saat.`;
+        } else if ((errStatus === 401 || errStatus === 403) && !lowerMsg.includes('api key tidak valid')) {
+          msg = `API Key tidak valid atau akses ditolak (${errStatus}). Periksa konfigurasi API Key di menu Settings.`;
+        }
         patchItem(item.id, { status: 'error', statusDetail: 'Gagal', error: msg });
         onItemError?.(item, msg);
       } finally {
