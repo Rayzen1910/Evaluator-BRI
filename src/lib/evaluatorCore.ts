@@ -1,3 +1,9 @@
+/**
+ * Inti logika Evaluator BRI: tipe data evaluasi, prompt multi-stage Gemini
+ * (observasi video, transkrip audio, audit skrip), parser JSON hasil model,
+ * post-validasi deterministik, serta utilitas storage/waktu/penyamaran API key.
+ * Dipakai bersama oleh alur evaluator di UI dan server agar format prompt & hasil konsisten.
+ */
 export interface GuideItem {
   id: string;
   name: string;
@@ -24,6 +30,11 @@ export type EvidenceType = 'VISUAL' | 'AUDIO' | 'VISUAL+AUDIO' | 'NON_VIDEO';
 /** Penanda jujur untuk poin NON_VIDEO yang tidak ditunjukkan pada video. */
 export const NON_VIDEO_EVIDENCE = 'Tidak dapat diverifikasi dari video';
 
+/**
+ * Membersihkan data gambar panduan dari data URL/whitespace menjadi base64 murni.
+ * Input: `raw` (string base64 atau data URL).
+ * Return: base64 valid, atau string kosong bila datanya kosong/tidak valid.
+ */
 export function normalizeGuideImageData(raw: string): string {
   const stripped = String(raw || '')
     .trim()
@@ -33,7 +44,11 @@ export function normalizeGuideImageData(raw: string): string {
   return stripped.replace(/-/g, '+').replace(/_/g, '/');
 }
 
-/** Ubah panduan gambar yang valid menjadi part inlineData Gemini; dataURL dan base64url dinormalisasi. */
+/**
+ * Mengubah semua panduan bergambar yang valid menjadi part `inlineData` untuk Gemini.
+ * Input: `guides` daftar panduan; hanya item dengan `image` dan MIME yang didukung dipakai.
+ * Return: array part gambar; data URL/base64url dinormalisasi lewat normalizeGuideImageData.
+ */
 export function buildGuideImageParts(guides: GuideItem[] = []): GuideImagePart[] {
   const parts: GuideImagePart[] = [];
   for (const guide of guides || []) {
@@ -45,13 +60,15 @@ export function buildGuideImageParts(guides: GuideItem[] = []): GuideImagePart[]
   return parts;
 }
 
+/** Menghitung total kemunculan setiap istilah pada teks (dipakai klasifikasi mode audit). */
 const countTermHits = (text: string, terms: string[]): number =>
   terms.reduce((total, term) => total + text.split(term).length - 1, 0);
 
 /**
- * Petunjuk klasifikasi lokal untuk Stage 3-5 (sebelum model membaca panduan pada Stage 6).
- * Sinyalnya generik (inspeksi fisik vs dialog), bukan checklist tertentu; klasifikasi final
- * tetap diputuskan model pada Stage 6 dari isi panduan teks/gambar.
+ * Menebak mode audit panduan (roleplay/visual_inspection/hybrid) dari kata kunci lokal
+ * sebelum model membaca panduan pada Stage 6; klasifikasi final tetap diputuskan model.
+ * Input: `text` isi panduan dan `hasImageGuide` (ada panduan gambar atau tidak).
+ * Return: salah satu AuditMode; teks terlalu pendek jatuh ke visual_inspection/roleplay.
  */
 export function classifyGuideAuditMode(text: string, hasImageGuide = false): AuditMode {
   const t = String(text || '').toLowerCase();
@@ -73,7 +90,11 @@ export function classifyGuideAuditMode(text: string, hasImageGuide = false): Aud
   return 'roleplay';
 }
 
-/** Tebak evidenceType bila model tidak mengisinya; hanya dipakai post-validasi, bukan menggantikan penilaian model. */
+/**
+ * Menebak jenis bukti (VISUAL/AUDIO/VISUAL+AUDIO/NON_VIDEO) saat model tidak mengisinya.
+ * Input: `point` teks poin rubric dan `auditMode` sebagai fallback default.
+ * Return: EvidenceType perkiraan; hanya dipakai post-validasi, bukan pengganti penilaian model.
+ */
 export function inferEvidenceType(point: string, auditMode: AuditMode = 'roleplay'): EvidenceType {
   const t = String(point || '').toLowerCase();
   const nonVideo = ['bau', 'aroma', 'suhu', 'temperatur', 'pendingin', 'air conditioner', 'uji kunci', 'tes kunci', 'penguncian fisik', 'kekencangan', 'tekanan fisik', 'tekstur', 'rasa '];
@@ -138,7 +159,12 @@ export const BRI_GLOSSARY_HINTS = [
   'Angka/nominal yang rawan salah dengar: dengarkan akhiran "lima puluh", "dua puluh", "lima ratus", "lima ribu"; pola "belas juta + ratus + puluh ribu" mis. enam belas juta tiga ratus lima puluh ribu = 16.350.000 (jangan dibulatkan ke 16.300.000)',
 ].join('\n');
 
-/** Ekstrak kata kunci dari teks skrip: nominal, akronim/produk BRI, frasa terlaris — untuk daftar dengar prioritas di prompt audio. */
+/**
+ * Mengambil kata kunci penting dari teks skrip (nominal, produk/akronim BRI, frasa kutipan)
+ * untuk daftar dengar prioritas pada prompt audio.
+ * Input: `text` skrip dan `limit` jumlah maksimum kata kunci (default 120).
+ * Return: array kata kunci unik sesuai urutan kemunculan; kosong bila teks kosong.
+ */
 export function extractScriptKeywords(text: string, limit = 120): string[] {
   const src = String(text || '');
   if (!src.trim()) return [];
@@ -301,6 +327,7 @@ export interface Pass2AuditOptions {
   decisionHints?: string;
 }
 
+/** Menambahkan catatan prompt khusus untuk mode audit visual_inspection/hybrid (kosong untuk roleplay). */
 function auditModeVisualNote(auditMode?: AuditMode): string {
   if (auditMode === 'visual_inspection') {
     return `\n\nMODE VISUAL_INSPECTION (petunjuk Stage 1): Utamakan pemeriksaan visual frame-demi-frame atas objek dan langkah fisik yang terlihat — kondisi dan posisi objek, label/teks yang terbaca, indikator/lampu, segel, tindakan yang dilakukan pada objek, serta hasil uji yang terlihat di kamera. Untuk setiap objek/langkah fisik, catat [MM:SS] bukti yang terlihat apa adanya; bila suatu hal fisik tidak terlihat atau tidak dapat dipastikan dari frame, tulis apa adanya tanpa menebak. Jangan menilai dialog/SLA pada pass visual ini.`;
@@ -312,9 +339,10 @@ function auditModeVisualNote(auditMode?: AuditMode): string {
 }
 
 /**
- * PASS 1 — Observasi video/audio murni TANPA skrip/panduan.
- * Dipakai sebagai prompt teks (video dilampirkan sebagai part pertama) agar model
- * menulis transkrip audio verbatim + observasi visual sebelum audit skrip.
+ * Membuat prompt PASS 1 (observasi video murni tanpa skrip/panduan): transkrip audio
+ * verbatim + observasi visual, sebelum audit skrip dilakukan.
+ * Input: `options` (isolateVoice, durasi video, offset chunk, dan petunjuk auditMode).
+ * Return: string prompt siap dikirim bersama video sebagai part pertama.
  */
 export function buildPass1ObservePrompt(options: Pass1ObserveOptions = {}): string {
   const { isolateVoice = true, durationSeconds } = options;
@@ -361,9 +389,10 @@ ATURAN TAHAP 1:
  */
 
 /**
- * PASS 1a — Visual/Movement Pass: frame-by-frame, visual-only.
- * Input video; model hanya melaporkan gestur/postur/objek per timestamp,
- * tanpa transkripsi dialog dan tanpa penilaian skrip.
+ * Membuat prompt PASS 1a (visual/movement pass): model hanya melaporkan gestur, postur,
+ * dan objek per timestamp tanpa transkripsi dialog atau penilaian skrip.
+ * Input: `options` (durasi video dan petunjuk auditMode).
+ * Return: string prompt visual-only; catatan video panjang ditambahkan otomatis.
  */
 export function buildVisualMovementPrompt(options: Pass1ObserveOptions = {}): string {
   const { durationSeconds, auditMode } = options;
@@ -390,11 +419,10 @@ ATURAN VISUAL/MOVEMENT PASS:
 }
 
 /**
- * PASS 1b — Audio-Only Pass: 100% audio-only, verbatim [MM:SS].
- * Input idealnya blob audio murni hasil extractAudioBlobFromVideo (tanpa frame video).
- * `guidesText` hanya menjadi kosakata bantuan dengar (seeded terms), bukan sumber dialog.
- * `chunkOffsetSec` (argumen ke-2 sebagai angka, atau via options.chunkOffsetSec) menggeser
- * semua timestamp output ke timeline video asli: output = chunkOffsetSec + waktu relatif chunk.
+ * Membuat prompt PASS 1b (audio-only pass): transkripsi verbatim dari audio murni
+ * dengan timestamp yang digeser ke timeline video asli via `chunkOffsetSec`.
+ * Input: `guidesText` (kosakata bantu dengar) dan `options` (atau langsung offset detik).
+ * Return: string prompt audio-only berisi glosarium BRI dan daftar kata kunci skrip.
  */
 export function buildAudioTranscriptPrompt(
   guidesText: string = '',
@@ -468,12 +496,10 @@ export type TranscriptPolishInput =
   | ({ deepgramText?: string; text?: string; transcript?: string } & TranscriptPolishOptions);
 
 /**
- * Pemoles transkrip Deepgram: teks verbatim Deepgram Nova-3 adalah GROUND TRUTH
- * (kata, urutan, timestamp), audio/chunk yang dilampirkan hanya verifikasi bunyi.
- * Gemini hanya memperbaiki ejaan fonetik + tanda baca/kapital + label peran —
- * DILARANG berhalusinasi/menambah nama/kata yang tidak diucapkan pada segmen ini.
- * Satu-satunya pengecualian: gap >8 detik antar-timestamp Deepgram (termasuk
- * awal/akhir chunk) boleh diisi dari audio yang jelas terdengar, tanpa tebakan.
+ * Membuat prompt pemoles transkrip STT (Deepgram/Whisper): memperbaiki ejaan fonetik,
+ * tanda baca, dan label peran tanpa mengubah kata/timestamp, plus mengisi gap >8 detik.
+ * Input: `deepgramInput` (teks STT atau objek teks + opsi) dan `options` rentang segmen.
+ * Return: string prompt; rentang dan gap terdeteksi disuntikkan sebagai data dinamis di akhir.
  */
 export function buildTranscriptPolishPrompt(
   deepgramInput: TranscriptPolishInput,
@@ -583,8 +609,10 @@ ${deepgramText || '(teks STT kosong)'}${gapNote || rangeNote ? `\n\n[DATA DINAMI
 }
 
 /**
- * PASS 2 — Audit skrip berbasis teks: observasi Pass 1 + panduan/skrip resmi.
- * Tidak mengirim video lagi; menghasilkan GeminiEvalJson final.
+ * Membuat prompt PASS 2 (audit skrip berbasis teks): menggabungkan observasi Pass 1
+ * dengan panduan/skrip resmi menjadi satu objek GeminiEvalJson final.
+ * Input: `pass1Output`, `guidesText`, dan `options` (durasi, compact, catatan auditor,
+ * memori koreksi, auditMode). Return: string prompt teks-only; video tidak dikirim ulang.
  */
 export function buildPass2AuditPrompt(
   pass1Output: string,
@@ -679,9 +707,11 @@ export interface Pass2VisualBranchOptions extends Pass2AuditOptions {
 }
 
 /**
- * PASS 2 CABANG A — Audit teks-only dari transkrip Stage 5 (utama gemini-transcribe-1):
- * kepatuhan skrip dialog, nominal/pecahan, honorifik dinamis, serta timing KTP/antrean/SLA
- * dari timestamp transkrip. Tanpa part video; poin visual-murni menjadi placeholder Branch B.
+ * Membuat prompt PASS 2 Cabang A (teks-only dari transkrip Stage 5): menilai kepatuhan
+ * dialog, nominal/pecahan, honorifik, timing KTP/antrean, dan SLA.
+ * Input: `transcriptText`, `guidesText`, dan `options` (durasi, catatan auditor, learning
+ * context, hint). Return: string prompt yang meminta JSON tanpa `technicalStatus` (milik Cabang B);
+ * poin visual-murni diisi placeholder untuk digantikan hasil Cabang B.
  */
 export function buildPass2TextBranchPrompt(
   transcriptText: string,
@@ -757,9 +787,10 @@ ${transcriptText.trim() || '(transkrip kosong)'}${decisionHintSection}${duration
 }
 
 /**
- * PASS 2 CABANG B — Audit visual dari video resolusi rendah (mediaResolution LOW):
- * senyum, eye contact, namaste/berdiri, seragam/nametag, timer SLA yang terlihat pada
- * pemutar video, full-body, dan kepatuhan teknis visual. Tanpa penilaian dialog/nominal.
+ * Membuat prompt PASS 2 Cabang B (visual dari video resolusi rendah): menilai senyum,
+ * eye contact, namaste/berdiri, seragam/nametag, full-body, timer SLA, dan kepatuhan teknis.
+ * Input: `guidesText` dan `options` (durasi, compact, auditMode, observasi visual pendukung).
+ * Return: string prompt yang hanya meminta bukti visual + `slaTimerVisible` (tanpa penilaian dialog).
  */
 export function buildPass2VisualBranchPrompt(
   guidesText: string,
@@ -812,10 +843,10 @@ ${visualObservation.trim() || '(tidak ada observasi visual pendahulu)'}${duratio
 }
 
 /**
- * STAGE 7 — Targeted Re-verify (MAKSIMAL 1x): dengar ulang SATU rentang audio
- * yang gagal/salah dengar pada Script Cross-Check. Input idealnya irisan audio
- * dari extractAudioBlobFromVideo(file, { start, end }). Hasil "tidak jelas"
- * diterima apa adanya — tidak ada re-verify kedua (no loop).
+ * Membuat prompt STAGE 7 (targeted re-verify, maksimal 1x): mendengarkan ulang satu
+ * rentang audio yang gagal atau terasa salah dengar pada cross-check skrip.
+ * Input: `range` (startSec/endSec dan alasan), `reason`, serta `guidesText` sebagai kosakata bantu.
+ * Return: string prompt audio-only berisi rentang, alasan, dan format kesimpulan re-verify.
  */
 export function buildTargetedReverifyPrompt(
   range:
@@ -924,7 +955,11 @@ export const FREE_GEMINI_MODELS: GeminiModelOption[] = [
 
 export const ALL_MODEL_OPTIONS: GeminiModelOption[] = [AUTO_MODEL_OPTION, ...FREE_GEMINI_MODELS];
 
-/** Pecah daftar API key (satu per baris / koma / spasi), buang tanda kutip, kosong & duplikat, urutan tetap. */
+/**
+ * Memecah daftar API key Gemini dari satu teks (dipisah baris baru, koma, atau spasi).
+ * Input: `raw` teks mentah dari input pengguna.
+ * Return: array key unik tanpa tanda kutip/duplikat, mempertahankan urutan asli.
+ */
 export function parseGeminiApiKeys(raw: string | null | undefined): string[] {
   return [
     ...new Set(
@@ -936,7 +971,11 @@ export function parseGeminiApiKeys(raw: string | null | undefined): string[] {
   ];
 }
 
-/** Validasi format dasar Gemini API Key (mendukung prefix AQ. dan AIza). */
+/**
+ * Memeriksa format dasar Gemini API Key (prefix `AQ.` atau `AIza`, minimal 10 karakter, tanpa spasi).
+ * Input: `key` string key.
+ * Return: true bila bentuknya wajar; fungsi ini tidak memanggil API.
+ */
 export function isValidGeminiApiKey(key: string): boolean {
   const trimmed = key.trim();
   return (
@@ -946,7 +985,12 @@ export function isValidGeminiApiKey(key: string): boolean {
   );
 }
 
-/** Sembunyikan nilai secret (token Bearer, ?key=, x-goog-api-key, AQ./AIza) sebelum pesan error ditampilkan. */
+/**
+ * Menyamarkan nilai rahasia (API key, token Bearer, `?key=`, `x-goog-api-key`) di teks
+ * sebelum pesan error ditampilkan ke pengguna.
+ * Input: `text` pesan dan `secrets` daftar nilai yang harus disamarkan.
+ * Return: teks yang sudah diganti `***`; aman untuk log/UI.
+ */
 export function maskApiKeyValues(text: string, secrets: Iterable<string | null | undefined>): string {
   let out = String(text || '');
   for (const secret of secrets) {
@@ -968,6 +1012,11 @@ export interface StoredGuidesPayload {
   guides: GuideItem[];
 }
 
+/**
+ * Membaca nilai localStorage tanpa melempar error (mode privat/quota bisa memblokir).
+ * Input: `key` nama item.
+ * Return: isi string, atau null bila item tidak ada atau localStorage gagal diakses.
+ */
 export function safeGetItem(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
@@ -976,6 +1025,11 @@ export function safeGetItem(key: string): string | null {
   }
 }
 
+/**
+ * Menulis nilai ke localStorage dengan aman (tanpa melempar error).
+ * Input: `key` dan `value`.
+ * Return: true bila berhasil, false bila browser menolak (mis. storage penuh/mode privat).
+ */
 export function safeSetItem(key: string, value: string): boolean {
   try {
     window.localStorage.setItem(key, value);
@@ -985,6 +1039,11 @@ export function safeSetItem(key: string, value: string): boolean {
   }
 }
 
+/**
+ * Menghapus item localStorage tanpa melempar error.
+ * Input: `key` nama item.
+ * Efek samping: item terhapus bila ada; tidak mengembalikan nilai.
+ */
 export function safeRemoveItem(key: string): void {
   try {
     window.localStorage.removeItem(key);
@@ -994,8 +1053,10 @@ export function safeRemoveItem(key: string): void {
 }
 
 /**
- * Menghitung tanggal hari Senin terdekat sebelumnya pada pukul 00:00 waktu lokal.
- * Contoh: Sabtu/Minggu tetap mengacu pada Senin minggu berjalan; begitu masuk Senin 00:00 baru, weekId berubah.
+ * Menghitung hari Senin pada pukul 00:00 waktu lokal untuk minggu berjalan.
+ * Input: `dateInput` opsional (default: sekarang).
+ * Return: objek Date Senin; hari Minggu dihitung sebagai bagian minggu sebelumnya agar
+ * `weekId` berganti tepat saat Senin 00:00.
  */
 export function getMondayOfCurrentWeek(dateInput?: Date | string | number): Date {
   const d = dateInput ? new Date(dateInput) : new Date();
@@ -1004,6 +1065,11 @@ export function getMondayOfCurrentWeek(dateInput?: Date | string | number): Date
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + diffToMonday, 0, 0, 0, 0);
 }
 
+/**
+ * Mengubah tanggal Senin menjadi ID minggu berformat `YYYY-MM-DD`.
+ * Input: `mondayDate` hasil getMondayOfCurrentWeek.
+ * Return: string weekId untuk penyimpanan panduan mingguan.
+ */
 export function formatWeekId(mondayDate: Date): string {
   const y = mondayDate.getFullYear();
   const m = String(mondayDate.getMonth() + 1).padStart(2, '0');
@@ -1011,12 +1077,22 @@ export function formatWeekId(mondayDate: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/**
+ * Menyusun label periode mingguan berbahasa Indonesia (Senin–Minggu).
+ * Input: `mondayDate` tanggal Senin.
+ * Return: string seperti "Senin, 15 Des – Minggu, 21 Des 2026" untuk tampilan UI.
+ */
 export function formatIndonesianPeriod(mondayDate: Date): string {
   const sunday = new Date(mondayDate.getFullYear(), mondayDate.getMonth(), mondayDate.getDate() + 6);
   const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   return `Senin, ${mondayDate.getDate()} ${months[mondayDate.getMonth()]} – Minggu, ${sunday.getDate()} ${months[sunday.getMonth()]} ${sunday.getFullYear()}`;
 }
 
+/**
+ * Mengubah ukuran file dalam byte menjadi teks ringkas (B/KB/MB).
+ * Input: `bytes` ukuran file.
+ * Return: string berformat, mis. "1.5 MB"; nilai 0 menjadi "0 B".
+ */
 export function formatFileSize(bytes: number): string {
   if (!bytes) return '0 B';
   if (bytes < 1024) return `${bytes} B`;
@@ -1082,6 +1158,12 @@ export const SAMPLE_RESULT: EvaluationRecord = {
   ],
 };
 
+/**
+ * Menyusun urutan model cadangan mulai dari model yang dipilih.
+ * Input: `selectedModel` id model.
+ * Return: array id model dari model terpilih hingga model terakhir; bila id tidak dikenal,
+ * seluruh daftar model gratis dikembalikan.
+ */
 export function getModelFallbackChain(selectedModel: string): string[] {
   const gemini = FREE_GEMINI_MODELS.map((m) => m.id);
   const startIdx = gemini.indexOf(selectedModel);
@@ -1091,12 +1173,12 @@ export function getModelFallbackChain(selectedModel: string): string[] {
 
 const GUIDE_FILE_SEPARATOR = '\n\n====================\n\n';
 
-// Bagi jatah per file (water-fill): file pendek tetap utuh, file panjang hanya
-// memakai sisa jatah, sehingga file terakhir tidak terpotong habis lebih dulu.
-// Bila terpotong, yang dibuang adalah bagian TENGAH: potongan mempertahankan
-// bagian awal DAN bagian akhir/penutup (baris paling bawah, mis. frasa
-// Closing/Farewell seperti "hati-hati di jalan") agar baris penutup skrip
-// tidak pernah hilang hanya karena batas karakter.
+/**
+ * Menggabungkan teks semua panduan menjadi satu string dengan batas MAX_GUIDE_CHARS.
+ * Input: `guides` daftar panduan.
+ * Return: teks gabungan; file panjang dipotong di bagian TENGAH (awal dan akhir/penutup
+ * tetap ada) agar frasa Closing/Farewell tidak hilang hanya karena batas karakter.
+ */
 export function buildBoundedGuidesText(guides: GuideItem[]): string {
   const files = guides.filter((g) => g.text && g.text.trim());
   const imagePlaceholders = guides
@@ -1151,6 +1233,11 @@ export function buildBoundedGuidesText(guides: GuideItem[]): string {
   return [...pieces, ...imagePlaceholders].join(GUIDE_FILE_SEPARATOR);
 }
 
+/**
+ * Memformat durasi detik menjadi `MM:SS` (atau `--:--` bila tidak valid).
+ * Input: `seconds` durasi dalam detik (boleh null/undefined).
+ * Return: string waktu untuk prompt, timestamp, dan tampilan SLA.
+ */
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
     return '--:--';
@@ -1161,6 +1248,12 @@ export function formatDuration(seconds: number | null | undefined): string {
   return `${mins}:${secs}`;
 }
 
+/**
+ * Menentukan model Gemini awal dari pilihan pengguna dan durasi video.
+ * Input: `selectedModel` (boleh 'auto') dan `durationSeconds`.
+ * Return: id model; mode auto memilih Flash untuk video pendek dan Hydrogen untuk
+ * video menengah/panjang.
+ */
 export function resolveInitialModel(selectedModel: string, durationSeconds: number | null): string {
   if (selectedModel !== 'auto') return selectedModel;
   if (durationSeconds === null) return 'gemini-4-hydrogen';
@@ -1169,6 +1262,11 @@ export function resolveInitialModel(selectedModel: string, durationSeconds: numb
   return 'gemini-4-hydrogen';
 }
 
+/**
+ * Membuat label rute model untuk ditampilkan di UI (mis. "Auto -> 3.6 Flash").
+ * Input: `selectedMode`, `usedModel`, dan `didFallback`.
+ * Return: string badge singkat yang menunjukkan model asal dan fallback bila terjadi.
+ */
 export function formatModelRouteBadge(
   selectedMode: string,
   usedModel: string,
@@ -1181,6 +1279,11 @@ export function formatModelRouteBadge(
   return didFallback ? `Fallback -> ${short}` : short;
 }
 
+/**
+ * Membersihkan baris WhatsApp dari blok kode markdown dan spasi berlebih.
+ * Input: `lines` array baris teks.
+ * Return: teks multi-baris siap tempel; baris kosong diabaikan.
+ */
 export function cleanWhatsAppText(lines: string[]): string {
   return (lines || [])
     .join('\n')
@@ -1448,6 +1551,7 @@ const NO_REVISION_LINE = 'Tidak ada revisi, sudah sesuai semua kriteria.';
 const ARTICULATION_NOTE_REGEX =
   /artikulasi|pelafalan|pengucapan|articulation|pronunciation|aksen|logat|audio[^.\n]{0,30}kurang jelas|suara[^.\n]{0,30}kurang jelas|tidak terdengar jelas|kurang jelas (?:didengar|terdengar)|unclear audio|poor audio/i;
 
+/** Memeriksa apakah teks berisi catatan artikulasi/audio kurang jelas yang tidak boleh masuk WhatsApp. */
 function isArticulationNote(text: string): boolean {
   return ARTICULATION_NOTE_REGEX.test(text || '');
 }
@@ -1521,7 +1625,12 @@ export const PASS2_VISUAL_BRANCH_SCHEMA = {
   },
 } as const;
 
-/** Parser hasil Cabang A: JSON valid dengan bukti minimal penilaian teks (checklist/transkrip/temuan/peran). */
+/**
+ * Mem-parse hasil JSON Cabang A (teks) dan memastikan ada bukti penilaian.
+ * Input: `rawText` respons mentah model.
+ * Return: Pass2TextBranchJson, atau null bila JSON tidak valid/kosong dari checklist,
+ * transkrip, temuan, peran, maupun guideFile.
+ */
 export function tryParsePass2TextBranchJson(rawText: string): Pass2TextBranchJson | null {
   const parsed = tryParseEvalJson(rawText);
   if (!parsed) return null;
@@ -1535,7 +1644,12 @@ export function tryParsePass2TextBranchJson(rawText: string): Pass2TextBranchJso
   return hasEvidence ? parsed : null;
 }
 
-/** Parser hasil Cabang B: JSON valid dengan technicalStatus/checklist visual/temuan visual/timer terlihat. */
+/**
+ * Mem-parse hasil JSON Cabang B (visual) dan memastikan ada isi visual.
+ * Input: `rawText` respons mentah model.
+ * Return: Pass2VisualBranchJson berisi technicalStatus/checklist/findings/timer, atau null
+ * bila semuanya kosong.
+ */
 export function tryParsePass2VisualBranchJson(rawText: string): Pass2VisualBranchJson | null {
   const parsed = tryParseEvalJson(rawText) as
     | (GeminiEvalJson & { slaTimerVisible?: string })
@@ -1567,6 +1681,7 @@ const VISUAL_POINT_KEYS: Array<{ key: string; terms: string[] }> = [
   { key: 'tanpa-cut', terms: ['membaca skrip', 'baca skrip', 'cut'] },
 ];
 
+/** Memetakan label poin checklist ke kunci visual kanonik (senyum, namaste, dst.); null bila tidak dikenal. */
 function visualPointKey(point: string): string | null {
   const p = String(point || '').toLowerCase();
   for (const { key, terms } of VISUAL_POINT_KEYS) {
@@ -1575,19 +1690,17 @@ function visualPointKey(point: string): string | null {
   return null;
 }
 
+/** Memeriksa apakah item checklist masih placeholder visual Cabang A yang menunggu bukti Cabang B. */
 function isVisualPlaceholder(item: Pass2ScriptChecklistItem): boolean {
   return `${item.reasoning || ''} ${item.evidence || ''}`.includes(PASS2_VISUAL_PLACEHOLDER_REASONING);
 }
 
 /**
- * Gabungkan hasil Cabang A (teks/transkrip) + Cabang B (visual) menjadi satu
- * GeminiEvalJson utuh tanpa membuang field: Cabang B menang untuk poin VISUAL /
- * VISUAL+AUDIO (placeholder Cabang A diganti item/cocokannya, yang tak cocok
- * dibuang agar tidak menjadi temuan palsu), findings digabung deduplikasi,
- * whatsappLines dibangun ulang persis dari findings gabungan (header peserta
- * dari Cabang A), technicalStatus + timer terlihat dari Cabang B, dan error
- * Cabang B yang gagal dicatat terstruktur di branchErrors/fullReport.
- * Post-validasi deterministik (postValidateEvaluationResult) tetap diterapkan pemanggil sesudah merge.
+ * Menggabungkan hasil Cabang A (teks) dan Cabang B (visual) menjadi satu GeminiEvalJson.
+ * Input: `textBranch`, `visualBranch` (boleh null), dan `options` (error Cabang B, durasi video).
+ * Return: objek gabungan; Cabang B menang untuk poin visual, findings dideduplikasi,
+ * whatsappLines dibangun ulang dari findings, dan error Cabang B dicatat di branchErrors.
+ * Post-validasi deterministik tetap dijalankan pemanggil setelah merge.
  */
 export function mergePass2BranchResults(
   textBranch: Pass2TextBranchJson,
@@ -1723,6 +1836,7 @@ export function mergePass2BranchResults(
   return out;
 }
 
+/** Mengubah token durasi "MM:SS" atau "H:MM:SS" menjadi detik; null bila tidak valid. */
 function parseDurationToken(token: string): number | null {
   const parts = String(token).split(':').map((p) => Number(p.trim()));
   if (parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
@@ -1832,16 +1946,11 @@ function syncChecklistReasoningEvidence(
 }
 
 /**
- * Post-validasi deterministik hasil Pass 2:
- * - Temuan substantif tidak boleh hilang menjadi ringkasan "Tidak ada revisi..."
- *   kosong; baris WhatsApp yang hilang dibangun ulang dari findings (atau dari
- *   poin scriptChecklist yang met=false bila findings kosong).
- * - Catatan artikulasi/audio kurang jelas dibuang dari whatsappLines.
- * - slaStatus diselaraskan dengan durasi video sumber bila tersedia (core SLA matematis 0 ≤ core ≤ total).
- * - Timestamp [MM:SS] yang melebihi durasi sumber: baris transcript dibuang, timestamp findings/checklist di-clamp.
- * - Setiap finding ditandai confidence verified|uncertain; aiAccuracyScore (1-100) + aiAccuracyReason (1 kalimat)
- *   dihitung ulang secara deterministik (penalti: audio/visual tidak jelas, finding uncertain, mismatch Stage 7).
- * Mengembalikan salinan yang sudah diperbaiki; objek mismatch hanya dilengkapi skor akurasi.
+ * Post-validasi deterministik hasil Pass 2 agar konsisten dan jujur.
+ * Input: `parsed` JSON model, `sourceVideoDuration`, dan `options` status re-verify.
+ * Return: salinan yang diperbaiki — whatsappLines dibangun ulang, catatan artikulasi
+ * dibuang, SLA/timestamp diselaraskan, confidence diisi, dan aiAccuracyScore dihitung
+ * ulang (1-100) secara deterministik.
  */
 export function postValidateEvaluationResult(
   parsed: GeminiEvalJson,
@@ -2125,6 +2234,12 @@ export function postValidateEvaluationResult(
   return out;
 }
 
+/**
+ * Mem-parse teks respons model menjadi objek JSON evaluasi.
+ * Input: `rawText` respons mentah (boleh dibungkus blok ```json).
+ * Return: GeminiEvalJson atau null; alias `evidence`/`reasoning` pada scriptChecklist
+ * ikut disinkronkan saat parsing.
+ */
 export function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
   const cleaned = (rawText || '')
     .trim()
@@ -2157,6 +2272,12 @@ export function tryParseEvalJson(rawText: string): GeminiEvalJson | null {
   return null;
 }
 
+/**
+ * Mendeteksi apakah video dianggap tidak cocok dengan panduan/skrip.
+ * Input: `rawText` respons model.
+ * Return: alasan mismatch (dari JSON atau penanda `[TIDAK_SESUAI_SKRIP]`), atau null
+ * bila video dianggap sesuai.
+ */
 export function detectScriptMismatch(rawText: string): string | null {
   const json = tryParseEvalJson(rawText);
   if (json) {
@@ -2181,6 +2302,11 @@ export function detectScriptMismatch(rawText: string): string | null {
   return null;
 }
 
+/**
+ * Menyusun laporan markdown lengkap (transkrip, temuan, ringkasan WhatsApp).
+ * Input: `params` berisi transcript, findings, whatsappLines, dan narrativeSummary opsional.
+ * Return: string markdown untuk disimpan/ditampilkan di UI hasil.
+ */
 export function formatFullReportMarkdown(params: {
   transcript: TranscriptRow[];
   findings: FindingItem[];
@@ -2218,6 +2344,12 @@ export function formatFullReportMarkdown(params: {
   return parts.join('\n\n');
 }
 
+/**
+ * Mengubah respons mentah model menjadi EvaluationRecord siap tampil di UI.
+ * Input: `rawText`, `fallbackParticipant`, `videoName`, `guides`, dan `usedModel` opsional.
+ * Return: record evaluasi lengkap (transkrip, temuan, WhatsApp, skor, checklist, laporan);
+ * mendukung jalur JSON utama maupun fallback parsing markdown lama.
+ */
 export function parseEvaluationMarkdown(
   rawText: string,
   fallbackParticipant: string,

@@ -1,3 +1,8 @@
+/**
+ * Utilitas audio browser untuk Evaluator BRI: menyaring vokal, mengekstrak audio video
+ * menjadi WAV 16 kHz mono, mendeteksi segmen bicara (Silero VAD), denoise RNNoise,
+ * dan normalisasi loudness agar hasil transkripsi AI lebih akurat.
+ */
 const MAX_BROWSER_FILTER_BYTES = 25 * 1024 * 1024; // 25 MB batas aman RAM browser
 const FILTER_TIMEOUT_MS = 10_000; // 10 detik batas aman agar tidak memblokir evaluasi
 
@@ -9,10 +14,10 @@ export interface VocalFilterChainNodes {
 }
 
 /**
- * Menyambungkan rantai filter vokal manusia ke AudioContext (BaseAudioContext):
- * High-Pass 90 Hz -> Vocal Boost 3.5 kHz (+2.5 dB, Q 1.0)
- * -> Low-Pass 10.5 kHz -> DynamicsCompressor -> Makeup Gain opsional.
- * Tidak ada hard gate maupun noise suppression bertumpuk di rantai ini.
+ * Menyambungkan rantai filter vokal ke AudioContext: High-Pass 90 Hz -> Vocal Boost 3.5 kHz
+ * (+2.5 dB, Q 1.0) -> Low-Pass 10.5 kHz -> DynamicsCompressor -> makeup gain opsional.
+ * Input: `ctx`, `input`, `output`, dan `withMakeupGain`.
+ * Efek samping: node saling terhubung; tidak mengembalikan nilai dan tidak memakai hard gate.
  */
 function connectVocalFilterChain(
   ctx: BaseAudioContext,
@@ -64,8 +69,10 @@ function connectVocalFilterChain(
 }
 
 /**
- * Filter vokal real-time untuk fitur Rekam Layar / Tab Browser.
- * Jika gagal atau tidak ada track audio, mengembalikan stream asli.
+ * Membuat stream rekaman dengan filter vokal real-time untuk fitur Rekam Layar/Tab.
+ * Input: `rawStream` stream media asli (audio + video).
+ * Return: `{ stream, cleanup }`; bila tidak ada track audio/AudioContext tidak tersedia/gagal,
+ * stream asli dikembalikan. `cleanup` memutus node dan menutup AudioContext.
  */
 export function createFilteredRecordingStream(rawStream: MediaStream): {
   stream: MediaStream;
@@ -111,9 +118,10 @@ export function createFilteredRecordingStream(rawStream: MediaStream): {
 }
 
 /**
- * Pre-processing audio video di browser menggunakan OfflineAudioContext + Web Audio API.
- * Jika ukuran >= 100 MB, browser tidak mendukung, gagal remux, atau memakan waktu > 10 detik,
- * otomatis mengembalikan file video asli tanpa memblokir evaluasi.
+ * Pre-processing audio video di browser dengan OfflineAudioContext + Web Audio API.
+ * Input: `file`, `onStatus` (callback status UI), `signal` (abort), dan `durationSeconds`.
+ * Return: file video dengan audio tersaring, atau file asli bila video >10 detik, ukuran
+ * >=25 MB, browser tidak mendukung, gagal remux, atau melewati batas waktu 10 detik.
  */
 export async function preprocessVideoVocalFilter(
   file: File,
@@ -268,7 +276,10 @@ type RnnoiseDenoiseState = ReturnType<RnnoiseInstance['createDenoiseState']>;
 
 let rnnoiseInstancePromise: Promise<RnnoiseInstance> | null = null;
 
-/** Lazy-load WASM RNNoise sekali saja dan cache promise instance-nya. */
+/**
+ * Memuat WASM RNNoise sekali saja lalu menyimpan promise instance-nya (lazy singleton).
+ * Return: Promise instance RNNoise; bila gagal dimuat, cache direset agar bisa dicoba lagi.
+ */
 function getRnnoiseInstance(): Promise<RnnoiseInstance> {
   if (!rnnoiseInstancePromise) {
     rnnoiseInstancePromise = import('@shiguredo/rnnoise-wasm')
@@ -282,7 +293,11 @@ function getRnnoiseInstance(): Promise<RnnoiseInstance> {
   return rnnoiseInstancePromise;
 }
 
-/** Render irisan audio decoded menjadi mono Float32 pada sampleRate tertentu via OfflineAudioContext. */
+/**
+ * Merender irisan audio `[startSec, endSec)` menjadi mono Float32 pada `sampleRate`.
+ * Input: `decoded` AudioBuffer, `startSec`, `endSec`, dan `sampleRate`.
+ * Return: Promise berisi sampel mono hasil render OfflineAudioContext.
+ */
 async function renderMonoSlice(
   decoded: AudioBuffer,
   startSec: number,
@@ -301,8 +316,11 @@ async function renderMonoSlice(
 }
 
 /**
- * Denoise lokal dengan RNNoise WASM: resample irisan ke 48 kHz mono, proses per frame 480 sampel,
- * lalu resample kembali ke 16 kHz mono. Jika WASM/runtime gagal, fallback ke audio 16 kHz tanpa denoise.
+ * Menghilangkan bising lokal dengan RNNoise WASM: resample ke 48 kHz mono, proses per
+ * frame 480 sampel, lalu resample kembali ke 16 kHz mono.
+ * Input: `decoded`, `startSec`, dan `endSec`.
+ * Return: sampel mono 16 kHz yang sudah didenoise; bila WASM gagal, fallback ke audio
+ * 16 kHz tanpa denoise.
  */
 async function denoiseMonoWithRnnoise(
   decoded: AudioBuffer,
@@ -367,9 +385,9 @@ type NonRealTimeVad = import('@ricky0123/vad-web').NonRealTimeVAD;
 let nonRealTimeVadPromise: Promise<NonRealTimeVad> | null = null;
 
 /**
- * Lazy-load singleton NonRealTimeVAD (Silero VAD + ONNX Runtime WASM).
- * Aset model & runtime dilayani same-origin dari `/vad/` agar lolos CSP
- * `script-src 'self' 'wasm-unsafe-eval'`.
+ * Memuat singleton NonRealTimeVAD (Silero VAD + ONNX Runtime WASM) dari aset `/vad/`.
+ * Return: Promise model VAD; bila pemuatan gagal, cache direset agar percobaan berikutnya
+ * bisa mengulang. Aset dilayani same-origin agar lolos CSP.
  */
 export function getNonRealTimeVad(): Promise<NonRealTimeVad> {
   if (!nonRealTimeVadPromise) {
@@ -392,10 +410,10 @@ export function getNonRealTimeVad(): Promise<NonRealTimeVad> {
 }
 
 /**
- * Deteksi segmen bicara lokal dengan Silero VAD pada rentang `rangeSec`.
- * Segmen berdekatan (< 1.5 dtk) digabung lalu di-pad 0.3 dtk (clamp ke rentang).
- * Mengembalikan `null` bila VAD gagal dimuat/dijalankan agar pemanggil fallback
- * ke transkripsi penuh.
+ * Mendeteksi segmen bicara lokal dengan Silero VAD pada rentang `rangeSec`.
+ * Input: `source` (File video atau AudioBuffer) dan `rangeSec { start, end }` dalam detik.
+ * Return: array `{ startSec, endSec }` (segmen <1.5 dtk digabung, di-pad 0.3 dtk), atau
+ * null bila rentang tidak valid/VAD gagal agar pemanggil fallback ke transkripsi penuh.
  */
 export async function detectSpeechSegments(
   source: File | AudioBuffer,
@@ -450,6 +468,12 @@ export async function detectSpeechSegments(
 const YIELD_SAMPLE_INTERVAL = 65536;
 const yieldToEventLoop = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+/**
+ * Mengubah sampel Float32 menjadi blob WAV PCM 16-bit mono.
+ * Input: `samples` dan `sampleRate`.
+ * Return: Promise<Blob> audio/wav; proses dilakukan bertahap (yield ke event loop) agar
+ * UI tidak membeku pada audio panjang.
+ */
 async function encodeWav16MonoPcmAsync(samples: Float32Array, sampleRate: number): Promise<Blob> {
   const buffer = new ArrayBuffer(44 + samples.length * 2);
   const view = new DataView(buffer);
@@ -479,7 +503,12 @@ async function encodeWav16MonoPcmAsync(samples: Float32Array, sampleRate: number
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-/** Dekode track audio file video sekali agar pemotongan multi-chunk tidak membaca/mendekode ulang video penuh. */
+/**
+ * Mendekode track audio file video sekali agar pemotongan multi-chunk tidak mendekode ulang.
+ * Input: `file` video.
+ * Return: AudioBuffer hasil dekode; melempar error bila Web Audio tidak tersedia atau
+ * file tidak punya track audio.
+ */
 export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
   if (typeof OfflineAudioContext === 'undefined') {
     throw new Error('Web Audio API (OfflineAudioContext) tidak tersedia untuk ekstraksi audio.');
@@ -504,10 +533,10 @@ export async function decodeVideoAudioBuffer(file: File): Promise<AudioBuffer> {
 }
 
 /**
- * Deteksi otomatis kebutuhan peredam bising ruangan (RNNoise) dari statistik SNR audio.
- * Menghitung RMS per frame 20 ms (dBFS) pada mono mix hingga 60 detik pertama, mengabaikan
- * hening digital (< -75 dBFS). Noise floor = persentil 15, speech = persentil 90.
- * Dianggap ruangan bising bila noise floor >= -48 dBFS dan jarak speech-noise < 16 dB.
+ * Mendeteksi otomatis kebutuhan peredam bising dari statistik SNR audio.
+ * Input: `decoded` AudioBuffer.
+ * Return: true bila noise floor >= -48 dBFS dan jarak speech-noise < 16 dB (dihitung dari
+ * RMS frame 20 ms pada maksimal 60 detik pertama).
  */
 export function detectIsNoisyAudio(decoded: AudioBuffer): boolean {
   try {
@@ -566,12 +595,10 @@ const SPEECH_RMS_MAX_GAIN = 3; // Batas penguatan agar hum ruangan tidak ikut na
 const SPEECH_LIMIT_KNEE = 0.85; // Ambang soft-limiter: hanya puncak keras (batuk/ketukan) yang disentuh.
 
 /**
- * Normalisasi loudness berbasis RMS hanya pada sampel aktif (`|s| > 0.005`).
- * Target RMS 0.10 (~ -20 dBFS) dengan gain dibatasi 1.0x..3.0x: pembicara pelan terangkat
- * jelas tanpa mengangkat hum bagian hening, dan pembicara yang sudah keras tidak dikecilkan.
- * Puncak `|x| > 0.85` dilewatkan soft-limiter tanh yang menyambung mulus di knee 0.85 dan
- * terbatas di bawah 0.96, sehingga tidak ada lompatan nilai maupun clipping. Memutasi
- * `samples` in-place.
+ * Menormalisasi loudness berbasis RMS hanya pada sampel aktif (`|s| > 0.005`).
+ * Input: `samples` Float32Array.
+ * Efek samping: sampel diubah in-place dengan gain 1x–3x dan soft-limiter tanh; pembicara
+ * pelan terdengar lebih jelas tanpa mengangkat hum hening maupun clipping.
  */
 export function normalizeSpeechRms(samples: Float32Array): void {
   let sumSquares = 0;
@@ -603,8 +630,10 @@ export function normalizeSpeechRms(samples: Float32Array): void {
 }
 
 /**
- * Varian async dari `normalizeSpeechRms` yang melakukan cooperative yield ke event loop
- * setiap ~65536 sampel agar UI browser tidak membeku pada audio berdurasi panjang.
+ * Varian async normalizeSpeechRms yang yield ke event loop tiap ~65536 sampel.
+ * Input: `samples` Float32Array.
+ * Efek samping: sampel dinormalisasi in-place; Return: Promise yang selesai setelah
+ * seluruh sampel diproses agar UI tetap responsif.
  */
 export async function normalizeSpeechRmsAsync(samples: Float32Array): Promise<void> {
   let sumSquares = 0;
@@ -641,7 +670,11 @@ export async function normalizeSpeechRmsAsync(samples: Float32Array): Promise<vo
   }
 }
 
-/** Render irisan [startSec, endSec) menjadi mono Float32 16 kHz, dengan opsi filter vokal / RNNoise. */
+/**
+ * Merender irisan `[startSec, endSec)` menjadi mono Float32 16 kHz.
+ * Input: `decoded`, `startSec`, `endSec`, dan `options` (filter vokal / mode ruangan bising).
+ * Return: Promise berisi sampel mono; mode bising memakai RNNoise, default tanpa filter ganda.
+ */
 async function renderSlice16kMono(
   decoded: AudioBuffer,
   startSec: number,
@@ -671,14 +704,11 @@ async function renderSlice16kMono(
 }
 
 /**
- * Ekstrak audio murni dari file video (atau AudioBuffer terdekode) sebagai WAV mono 16000 Hz
- * (OfflineAudioContext melakukan downmix + resample). Tanpa `rangeSec` seluruh audio; dengan
- * `{ start, end }` (detik, timeline video asli) hanya irisan itu untuk targeted
- * re-check. Secara default audio diteruskan langsung tanpa rantai filter vokal (menghindari
- * double-filtering / Noise Reduction Paradox ASR); pass `{ applyVocalFilter: true }` bila
- * filter offline memang diinginkan. Peredam bising RNNoise otomatis aktif bila
- * `noisyRoomMode` `'auto'`/`undefined` dan audio terdeteksi bising; `true`/`false` memaksa.
- * Loudness dinormalisasi via `normalizeSpeechRms` (RMS bicara + soft-limiter anti-clipping).
+ * Mengekstrak audio murni dari video/AudioBuffer menjadi WAV mono 16 kHz.
+ * Input: `source`, `rangeSec` opsional (untuk targeted re-check), dan `options`
+ * (applyVocalFilter, noisyRoomMode 'auto'/true/false).
+ * Return: Promise<Blob> WAV; RNNoise aktif otomatis untuk ruangan bising dan loudness
+ * dinormalisasi dengan soft-limiter anti-clipping.
  */
 export async function extractAudioBlobFromVideo(
   source: File | AudioBuffer,
@@ -719,10 +749,10 @@ export async function extractAudioBlobFromVideo(
 }
 
 /**
- * Ekspor track audio yang sudah difilter rantai vokal sebagai WAV mandiri 16 kHz, 16-bit, mono
- * (siap diunggah untuk transkripsi standalone). OfflineAudioContext melakukan downmix mono +
- * resample ke 16 kHz; hanya rantai biquad + kompresor lembut yang dipakai (tanpa RNNoise bertumpuk),
- * lalu loudness dinormalisasi dengan `normalizeSpeechRms`.
+ * Mengekspor track audio yang sudah difilter rantai vokal sebagai WAV 16 kHz mono 16-bit.
+ * Input: `source` dan `rangeSec` opsional.
+ * Return: Promise<Blob> WAV siap diunggah untuk transkripsi standalone; tanpa RNNoise
+ * bertumpuk, loudness tetap dinormalisasi.
  */
 export async function exportFilteredAudioWav16k(
   source: File | AudioBuffer,
@@ -767,11 +797,10 @@ const CONCAT_GAP_SEC = 0.35; // Jeda hening antar segmen agar ASR tidak menyambu
 const CONCAT_GAP_SAMPLES = Math.round(CONCAT_GAP_SEC * AUDIO_EXTRACT_SAMPLE_RATE); // 5600 sampel @16 kHz.
 
 /**
- * Rakit seluruh segmen bicara VAD menjadi SATU WAV mono 16 kHz (header WAV hanya ditulis sekali
- * di akhir, bukan per segmen): tiap irisan dirender 16 kHz Float32, disambung dengan 0.35 dtk
- * (5600 sampel) hening nol, lalu dinormalisasi `normalizeSpeechRms` dan di-encode sekali.
- * `map` memetakan posisi tiap segmen di WAV gabungan ke `origStartSec` di timeline video asli
- * (pakai `remapConcatTimestamp`).
+ * Merakit seluruh segmen bicara VAD menjadi SATU WAV mono 16 kHz dengan jeda hening 0.35 dtk.
+ * Input: `decoded`, `segments` `{ startSec, endSec }`, dan `options` filter/denoise.
+ * Return: `{ blob, map }`; `map` memetakan posisi di WAV gabungan ke timeline video asli
+ * (gunakan remapConcatTimestamp).
  */
 export async function extractConcatenatedSpeechWav(
   decoded: AudioBuffer,
@@ -835,9 +864,10 @@ export async function extractConcatenatedSpeechWav(
 }
 
 /**
- * Petakan timestamp (detik) di WAV gabungan kembali ke timeline video asli.
- * Timestamp di dalam segmen dipetakan linear; timestamp di jeda/tepi segmen dijepit ke
- * segmen terdekat agar hasilnya tidak pernah keluar dari rentang audio asli segmen tersebut.
+ * Memetakan timestamp (detik) di WAV gabungan kembali ke timeline video asli.
+ * Input: `concatSec` dan `map` hasil extractConcatenatedSpeechWav.
+ * Return: detik asli; timestamp di jeda/tepi segmen dijepit ke segmen terdekat agar tidak
+ * keluar dari rentang audio asli segmen tersebut.
  */
 export function remapConcatTimestamp(concatSec: number, map: ConcatSpeechMapEntry[]): number {
   if (!Number.isFinite(concatSec) || map.length === 0) return 0;

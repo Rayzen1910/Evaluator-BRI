@@ -1,3 +1,8 @@
+/**
+ * Klien endpoint chat OpenAI-compatible untuk Evaluator BRI (OpenRouter, DeepSeek, 9Router,
+ * atau custom). Menangani simpan/muat konfigurasi di localStorage, pemanggilan chat
+ * completion dengan retry/timeout, fallback proxy server saat CORS, dan penyamaran API key.
+ */
 import { maskApiKeyValues, safeGetItem, safeRemoveItem, safeSetItem } from './evaluatorCore';
 
 export type CustomEndpointPreset = 'openrouter' | 'deepseek' | '9router' | 'custom';
@@ -60,6 +65,11 @@ export const DEFAULT_CUSTOM_ENDPOINT_CONFIG: CustomEndpointConfig = {
   model: CUSTOM_ENDPOINT_PRESETS.openrouter.defaultModel,
 };
 
+/**
+ * Error terstruktur untuk kegagalan endpoint custom.
+ * Konstruktor: `message`, `status` HTTP opsional, dan `code` kategori opsional;
+ * `name` selalu "CustomEndpointError" agar mudah dibedakan di UI.
+ */
 export class CustomEndpointError extends Error {
   status?: number;
   code?: string;
@@ -72,11 +82,21 @@ export class CustomEndpointError extends Error {
   }
 }
 
+/**
+ * Menyamarkan API key yang muncul di teks (mis. pesan error) sebelum ditampilkan.
+ * Input: `text` dan `apiKey` opsional.
+ * Return: teks dengan nilai rahasia diganti `***`.
+ */
 export function maskSecret(text: string, apiKey?: string): string {
   const keys = apiKey?.trim() ? [apiKey.trim()] : [];
   return maskApiKeyValues(text, keys);
 }
 
+/**
+ * Memuat konfigurasi endpoint custom dari localStorage.
+ * Return: CustomEndpointConfig tervalidasi (preset dikenal, field string di-trim);
+ * kembali ke konfigurasi default bila belum ada atau JSON rusak.
+ */
 export function loadCustomEndpointConfig(): CustomEndpointConfig {
   const raw = safeGetItem(CUSTOM_ENDPOINT_STORAGE_KEY);
   if (!raw) return { ...DEFAULT_CUSTOM_ENDPOINT_CONFIG };
@@ -101,6 +121,11 @@ export function loadCustomEndpointConfig(): CustomEndpointConfig {
   }
 }
 
+/**
+ * Menyimpan konfigurasi endpoint custom ke localStorage.
+ * Input: `config`.
+ * Efek samping: nilai dinormalisasi (trim) lalu ditulis sebagai JSON; tidak mengembalikan nilai.
+ */
 export function saveCustomEndpointConfig(config: CustomEndpointConfig): void {
   const normalized: CustomEndpointConfig = {
     enabled: Boolean(config.enabled),
@@ -112,19 +137,38 @@ export function saveCustomEndpointConfig(config: CustomEndpointConfig): void {
   safeSetItem(CUSTOM_ENDPOINT_STORAGE_KEY, JSON.stringify(normalized));
 }
 
+/**
+ * Menghapus konfigurasi endpoint custom dari localStorage.
+ * Efek samping: item storage dihapus; tidak mengembalikan nilai.
+ */
 export function clearCustomEndpointConfig(): void {
   safeRemoveItem(CUSTOM_ENDPOINT_STORAGE_KEY);
 }
 
+/**
+ * Memeriksa apakah endpoint custom siap dipakai.
+ * Input: `config` (boleh null/undefined).
+ * Return: true bila enabled dan baseUrl, apiKey, serta model semuanya terisi.
+ */
 export function isCustomEndpointConfigured(config: CustomEndpointConfig | null | undefined): boolean {
   if (!config || !config.enabled) return false;
   return Boolean(config.baseUrl.trim() && config.apiKey.trim() && config.model.trim());
 }
 
+/**
+ * Menentukan apakah status HTTP layak dicoba ulang otomatis.
+ * Input: `status` kode HTTP.
+ * Return: true untuk 429, 500, dan 503.
+ */
 function isRetryableStatus(status: number): boolean {
   return status === 429 || status === 500 || status === 503;
 }
 
+/**
+ * Menunggu `ms` milidetik sambil tetap bisa dibatalkan lewat AbortSignal.
+ * Input: `ms` durasi jeda dan `signal` opsional.
+ * Return: Promise yang resolve setelah jeda, atau reject dengan AbortError bila dibatalkan.
+ */
 function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -143,6 +187,12 @@ function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+/**
+ * Menggabungkan sinyal abort dari pemanggil dengan timeout internal.
+ * Input: `parentSignal` dan `timeoutMs`.
+ * Return: `{ signal, cleanup }`; cleanup wajib dipanggil untuk membersihkan timer/listener
+ * setelah request selesai.
+ */
 function buildAbortSignal(parentSignal: AbortSignal | undefined, timeoutMs: number): {
   signal: AbortSignal;
   cleanup: () => void;
@@ -168,6 +218,13 @@ function buildAbortSignal(parentSignal: AbortSignal | undefined, timeoutMs: numb
   };
 }
 
+/**
+ * Memanggil endpoint chat completion OpenAI-compatible dan mengembalikan teks jawaban.
+ * Input: `config` (baseUrl/apiKey/model) dan `options` (prompt sistem/user, signal, timeout, temperature).
+ * Return: Promise<string> konten jawaban; otomatis retry sekali untuk 429/500/503, fallback
+ * ke proxy `/api/evaluate/openai-proxy` saat CORS, dan melempar CustomEndpointError (API key
+ * sudah disamarkan) bila gagal.
+ */
 export async function callCustomChatCompletion(
   config: CustomEndpointConfig,
   options: CustomChatCompletionOptions
@@ -312,6 +369,12 @@ export async function callCustomChatCompletion(
   }
 }
 
+/**
+ * Menguji koneksi ke endpoint custom dengan satu permintaan ping singkat.
+ * Input: `config` dan `signal` opsional.
+ * Return: CustomEndpointTestResult berisi `ok`, `latencyMs`, dan `message`; pesan error
+ * disamarkan agar API key tidak bocor.
+ */
 export async function testConnection(
   config: CustomEndpointConfig,
   signal?: AbortSignal

@@ -62,19 +62,30 @@ export interface AuditorCorrection {
 
 export type LearningCorrection = AuditorCorrection;
 
+/** Menormalkan teks poin menjadi kunci pencarian (huruf kecil, spasi tunggal). */
 const normalizePointKey = (point: string): string =>
   point.trim().toLowerCase().replace(/\s+/g, ' ');
 
+/** Memotong nilai apa pun menjadi string bersih dengan panjang maksimum tertentu. */
 const trimSlice = (value: unknown, max: number): string =>
   String(value ?? '').trim().slice(0, max);
 
-/** Normalisasi role tag ke salah satu nilai kanonik; abaikan nilai di luar daftar. */
+/**
+ * Menormalkan role tag ke salah satu nilai kanonik (Satpam/GM, Teller, CS, UB).
+ * Input: `value` nilai bebas.
+ * Return: CorrectionRole yang cocok, atau undefined bila kosong/tidak dikenal.
+ */
 function normalizeRoleTag(value: unknown): CorrectionRole | undefined {
   const tag = trimSlice(value, 100).toLowerCase();
   if (!tag) return undefined;
   return CORRECTION_ROLES.find((r) => r.toLowerCase() === tag);
 }
 
+/**
+ * Membuka (dan bila perlu membuat) database IndexedDB `bri_evaluator_learning_db`.
+ * Return: Promise<IDBDatabase> atau null bila IndexedDB tidak tersedia/gagal dibuka;
+ * saat upgrade, object store koreksi dan glosarium dibuat.
+ */
 function openLearningDB(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -104,6 +115,11 @@ function openLearningDB(): Promise<IDBDatabase | null> {
   });
 }
 
+/**
+ * Menunggu transaksi IndexedDB selesai.
+ * Input: `tx` transaksi.
+ * Return: Promise<boolean> true bila complete, false bila error/abort.
+ */
 function transactionDone(tx: IDBTransaction): Promise<boolean> {
   return new Promise((resolve) => {
     tx.oncomplete = () => resolve(true);
@@ -112,6 +128,11 @@ function transactionDone(tx: IDBTransaction): Promise<boolean> {
   });
 }
 
+/**
+ * Menunggu hasil satu request IndexedDB tanpa melempar error.
+ * Input: `request` request IndexedDB.
+ * Return: Promise berisi hasil request, atau undefined bila gagal.
+ */
 function requestResult<T>(request: IDBRequest<T>): Promise<T | undefined> {
   return new Promise((resolve) => {
     request.onsuccess = () => resolve(request.result);
@@ -119,6 +140,11 @@ function requestResult<T>(request: IDBRequest<T>): Promise<T | undefined> {
   });
 }
 
+/**
+ * Mengambil seluruh koreksi auditor dari IndexedDB, terbaru lebih dulu.
+ * Input: `db` koneksi aktif.
+ * Return: array AuditorCorrection terurut berdasarkan timestamp.
+ */
 async function getAllCorrections(db: IDBDatabase): Promise<AuditorCorrection[]> {
   const rows = await requestResult(
     db.transaction(CORRECTIONS_STORE, 'readonly').objectStore(CORRECTIONS_STORE).getAll()
@@ -128,6 +154,11 @@ async function getAllCorrections(db: IDBDatabase): Promise<AuditorCorrection[]> 
     .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 }
 
+/**
+ * Menyimpan satu koreksi auditor ke IndexedDB (best-effort, tidak menggagalkan evaluasi).
+ * Input: `input` berisi poin, penilaian AI vs auditor, catatan, timestamp, dan istilah salah dengar.
+ * Efek samping: record ditambahkan; bila melebihi 100 koreksi, record terlama dihapus.
+ */
 export async function saveAuditorCorrection(input: AuditorCorrectionInput): Promise<void> {
   const point = trimSlice(input?.point, 500);
   if (!point) return;
@@ -167,7 +198,12 @@ export async function saveAuditorCorrection(input: AuditorCorrectionInput): Prom
   }
 }
 
-/** Top 5 few-shot (prioritas role sama, terbaru dulu) + pola berulang (>=3 koreksi per poin). */
+/**
+ * Menyusun konteks memori koreksi untuk prompt Pass 2.
+ * Input: `role` opsional untuk memprioritaskan koreksi dengan peran sama.
+ * Return: teks berisi 5 contoh koreksi terbaru + pola poin yang dikoreksi >=3 kali;
+ * string kosong bila belum ada koreksi atau IndexedDB tidak tersedia.
+ */
 export async function getLearningContextForPrompt(role?: string): Promise<string> {
   const db = await openLearningDB();
   if (!db) return '';
@@ -225,9 +261,9 @@ export async function getLearningContextForPrompt(role?: string): Promise<string
 }
 
 /**
- * Ambil koreksi teratas untuk satu role saja (terbaru dulu).
- * Role tag eksplisit lebih diutamakan daripada `role` bebas agar koreksi
- * Teller tidak ikut masuk ke prompt Satpam/GM (nol leakage antar role).
+ * Mengambil koreksi teratas untuk satu role saja (terbaru dulu).
+ * Input: `role` (tag kanonik atau nama bebas) dan `limit` (default 5).
+ * Return: array koreksi; roleTag eksplisit diutamakan agar tidak ada leakage antar role.
  */
 export async function getTopCorrectionsForRole(
   role: CorrectionRole | string,
@@ -255,8 +291,10 @@ export async function getTopCorrectionsForRole(
 }
 
 /**
- * Gabungkan istilah inti BRI, custom_glossary, dan misheardAudioTerm.
- * Deduplikasi case-insensitive (menjaga huruf pertama) dan dibatasi 1000 entri.
+ * Menggabungkan istilah inti BRI, glosarium custom, dan istilah audio yang salah dengar.
+ * Input: `glossary` dan `corrections`.
+ * Return: array istilah unik (case-insensitive, mempertahankan huruf pertama) maksimal
+ * 1000 entri untuk custom vocabulary ASR.
  */
 export function buildCustomVocabulary(
   glossary: string[],
@@ -278,6 +316,10 @@ export function buildCustomVocabulary(
   return terms.slice(0, MAX_VOCABULARY_TERMS);
 }
 
+/**
+ * Menghitung jumlah koreksi auditor yang tersimpan.
+ * Return: Promise<number>; 0 bila IndexedDB tidak tersedia atau gagal dibaca.
+ */
 export async function getCorrectionCount(): Promise<number> {
   const db = await openLearningDB();
   if (!db) return 0;
@@ -295,6 +337,10 @@ interface GlossaryRow {
   term: string;
 }
 
+/**
+ * Mengambil semua istilah glosarium custom yang tersimpan di IndexedDB.
+ * Return: Promise<string[]> istilah bersih; array kosong bila tidak ada/gagal dibaca.
+ */
 export async function getPersistentGlossary(): Promise<string[]> {
   const db = await openLearningDB();
   if (!db) return [];
@@ -312,6 +358,11 @@ export async function getPersistentGlossary(): Promise<string[]> {
   }
 }
 
+/**
+ * Menambahkan istilah ke glosarium custom (idempoten berdasarkan huruf kecil).
+ * Input: `terms` array istilah.
+ * Efek samping: record `{ key, term }` di-put ke IndexedDB; duplikat dan istilah kosong diabaikan.
+ */
 export async function addGlossaryTerms(terms: string[]): Promise<void> {
   const clean: GlossaryRow[] = [];
   const seen = new Set<string>();
@@ -337,6 +388,12 @@ export async function addGlossaryTerms(terms: string[]): Promise<void> {
   }
 }
 
+/**
+ * Menghapus satu istilah dari glosarium custom.
+ * Input: `term` istilah yang dihapus (key = huruf kecil).
+ * Efek samping: record dihapus dari IndexedDB; tidak melakukan apa pun bila istilah kosong
+ * atau DB tidak tersedia.
+ */
 export async function removeGlossaryTerm(term: string): Promise<void> {
   const key = trimSlice(term, 200).toLowerCase();
   if (!key) return;
@@ -358,6 +415,11 @@ export interface LearningSnapshot {
   glossary: string[];
 }
 
+/**
+ * Membersihkan satu koreksi hasil impor agar aman disimpan (trim, batas panjang, timestamp valid).
+ * Input: `input` record mentah.
+ * Return: AuditorCorrection bersih, atau null bila poin kosong.
+ */
 function sanitizeImportedCorrection(input: AuditorCorrection): AuditorCorrection | null {
   if (!input || typeof input !== "object") return null;
   const point = trimSlice(input.point, 500);
@@ -378,6 +440,11 @@ function sanitizeImportedCorrection(input: AuditorCorrection): AuditorCorrection
   return record;
 }
 
+/**
+ * Membuat kunci deduplikasi untuk satu koreksi (peran, poin, status, catatan, timestamp).
+ * Input: `c` koreksi.
+ * Return: string kunci untuk mencegah duplikat saat impor.
+ */
 function correctionDedupKey(c: AuditorCorrection): string {
   return [
     (c.role || "").trim().toLowerCase(),
@@ -391,6 +458,10 @@ function correctionDedupKey(c: AuditorCorrection): string {
   ].join("|");
 }
 
+/**
+ * Mengambil seluruh data belajar (koreksi + glosarium) untuk diekspor/di-backup.
+ * Return: Promise<LearningSnapshot> berisi `corrections` dan `glossary`.
+ */
 export async function exportLearningSnapshot(): Promise<LearningSnapshot> {
   let corrections: AuditorCorrection[] = [];
   const db = await openLearningDB();
@@ -407,6 +478,12 @@ export async function exportLearningSnapshot(): Promise<LearningSnapshot> {
   return { corrections, glossary };
 }
 
+/**
+ * Mengimpor data belajar dari backup: glosarium ditambahkan, koreksi dimasukkan bila belum ada.
+ * Input: `data` berisi `corrections` dan/atau `glossary`.
+ * Efek samping: data disimpan ke IndexedDB, duplikat dilewati, dan koreksi terlama dipangkas
+ * agar maksimal 100.
+ */
 export async function importLearningSnapshot(data: {
   corrections?: AuditorCorrection[];
   glossary?: string[];
@@ -459,6 +536,10 @@ export async function importLearningSnapshot(data: {
   }
 }
 
+/**
+ * Menghapus seluruh koreksi dan glosarium dari IndexedDB (reset memori belajar).
+ * Efek samping: kedua object store dikosongkan; best-effort tanpa melempar error.
+ */
 export async function clearLearningData(): Promise<void> {
   const db = await openLearningDB();
   if (!db) return;
