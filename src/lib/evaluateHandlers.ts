@@ -17,8 +17,12 @@ import {
 export { SYSTEM_INSTRUCTION_V6, VOCAL_ISOLATION_INSTRUCTION };
 
 type ThinkingTask = "metadata" | "rubric";
-type VideoProcessingMode = "static" | "agentic";
-const LONG_CLIP_THRESHOLD_SEC = 300;
+type VideoProcessingMode = "STATIC" | "AGENTIC";
+
+function logEvalTimer(stageName: string, startedAtMs: number): void {
+  const seconds = ((Date.now() - startedAtMs) / 1000).toFixed(1);
+  console.log(`[EvalTimer] ${stageName}: ${seconds}s`);
+}
 
 function supportsVideoProcessing(apiModel: string): boolean {
   return (
@@ -29,10 +33,9 @@ function supportsVideoProcessing(apiModel: string): boolean {
   );
 }
 
-function resolveVideoProcessingMode(durationSeconds?: number): VideoProcessingMode {
-  return durationSeconds !== undefined && durationSeconds >= LONG_CLIP_THRESHOLD_SEC
-    ? "agentic"
-    : "static";
+function resolveVideoProcessingMode(_durationSeconds?: number): VideoProcessingMode {
+  // Klip roleplay: STATIC default agar tidak ada round-trip AGENTIC yang lambat.
+  return "STATIC";
 }
 
 function parseThinkingLevelOverride(value: unknown): ThinkingLevel | undefined {
@@ -132,7 +135,7 @@ function getGeminiClient(apiKeyOverride?: string): GoogleGenAI {
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
-      timeout: 300_000,
+      timeout: 120_000,
       headers: {
         "User-Agent": "aistudio-build",
       },
@@ -250,6 +253,8 @@ function isProcessingUnsupported(err: unknown): boolean {
     msg.includes("processing") ||
     msg.includes("agentic") ||
     msg.includes("static") ||
+    msg.includes("mediaprocessing") ||
+    msg.includes("media_processing") ||
     msg.includes("invalid argument")
   );
 }
@@ -288,6 +293,32 @@ function stripVideoMetadata<T>(value: T): T {
     return out as T;
   }
   return value;
+}
+
+function applyMediaProcessingToVideoParts<T>(
+  value: T,
+  processing: VideoProcessingMode
+): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => applyMediaProcessingToVideoParts(item, processing)) as T;
+  }
+  if (!value || typeof value !== "object") return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+    out[key] = applyMediaProcessingToVideoParts(val, processing);
+  }
+  const fileData = out.fileData as { mimeType?: unknown } | undefined;
+  const inlineData = out.inlineData as { mimeType?: unknown } | undefined;
+  const mimeType =
+    typeof fileData?.mimeType === "string"
+      ? fileData.mimeType
+      : typeof inlineData?.mimeType === "string"
+        ? inlineData.mimeType
+        : "";
+  if (mimeType.toLowerCase().startsWith("video/")) {
+    out.mediaProcessing = processing;
+  }
+  return out as T;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -742,8 +773,7 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           const buildConfig = (
             mediaResolution: MediaResolution | undefined,
             thinkingLevel: ThinkingLevel | undefined,
-            responseJsonSchema: unknown,
-            processing: VideoProcessingMode | undefined
+            responseJsonSchema: unknown
           ) => {
             const config: Record<string, unknown> = {
               abortSignal: req.signal,
@@ -764,9 +794,6 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             if (mediaResolution) {
               config.mediaResolution = mediaResolution;
             }
-            if (processing) {
-              config.processing = processing;
-            }
             if (thinkingLevel) {
               config.thinkingConfig = { thinkingLevel };
             }
@@ -777,19 +804,18 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             contents: ContentListUnion,
             mediaResolution: MediaResolution | undefined,
             thinkingLevel: ThinkingLevel | undefined,
-            responseJsonSchema: unknown,
-            processing: VideoProcessingMode | undefined
+            responseJsonSchema: unknown
           ) =>
             ai.models.generateContentStream({
               model: modelSpec.apiModel,
               contents,
-              config: buildConfig(mediaResolution, thinkingLevel, responseJsonSchema, processing),
+              config: buildConfig(mediaResolution, thinkingLevel, responseJsonSchema),
             });
 
           let streamResp;
           {
-            // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, processing bila ditolak,
-            // mediaResolution (Pass 1 mulai HIGH) -> MEDIUM -> LOW, thinking -> (tanpa thinking),
+            // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, mediaProcessing bila
+            // ditolak, mediaResolution (Pass 1 mulai HIGH) -> MEDIUM -> LOW, thinking -> (tanpa thinking),
             // dan responseJsonSchema dibuang bila ditolak model (prompt JSON tetap berlaku).
             let curContents: ContentListUnion = options.contents;
             let curHasVideoMetadata = containsVideoMetadata(curContents);
@@ -799,12 +825,14 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
             let curProcessing = options.processing;
             for (let attempt = 0; ; attempt++) {
               try {
+                const requestContents = curProcessing
+                  ? applyMediaProcessingToVideoParts(curContents, curProcessing)
+                  : curContents;
                 streamResp = await startStream(
-                  curContents,
+                  requestContents,
                   curMedia,
                   curThinking,
-                  curSchema,
-                  curProcessing
+                  curSchema
                 );
                 break;
               } catch (err) {
@@ -883,15 +911,21 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           durationSeconds !== undefined && durationSeconds <= 180
             ? { ...pass1VideoPartBase, videoMetadata: { fps: 2 } }
             : pass1VideoPartBase;
-        const pass1Text = (
-          await streamPass({
-            contents: [pass1VideoPart, pass1Prompt],
-            mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
-            thinkingLevel: pass1ThinkingLevel,
-            processing: pass1Processing,
-            temperature: 0.1,
-          })
-        ).trim();
+        const pass1StartedAt = Date.now();
+        let pass1Text = "";
+        try {
+          pass1Text = (
+            await streamPass({
+              contents: [pass1VideoPart, pass1Prompt],
+              mediaResolution: MediaResolution.MEDIA_RESOLUTION_HIGH,
+              thinkingLevel: pass1ThinkingLevel,
+              processing: pass1Processing,
+              temperature: 0.1,
+            })
+          ).trim();
+        } finally {
+          logEvalTimer("Server Pass 1", pass1StartedAt);
+        }
 
         if (!pass1Text) {
           throw new Error("empty_response: Tahap 1 (observasi video) tidak menghasilkan transkrip.");
@@ -911,27 +945,33 @@ export async function handleAnalyzeStream(req: Request): Promise<Response> {
           compact: compactRetry,
         });
 
-        const fullText = await streamPass({
-          contents: [{ role: "user", parts: [{ text: pass2Prompt }] }],
-          systemInstruction,
-          // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
-          thinkingLevel: resolveThinkingLevel(
-            modelSpec,
-            "rubric",
-            compactRetry,
-            thinkingLevelOverride
-          ),
-          responseMimeType: "application/json",
-          responseJsonSchema: PASS2_RESPONSE_SCHEMA,
-          temperature: 0.1,
-          onDelta: (text) => {
-            const now = Date.now();
-            if (now - lastProgressSentAt >= 1800) {
-              lastProgressSentAt = now;
-              safeSend({ type: "progress", stage: "pass2", chars: text.length });
-            }
-          },
-        });
+        const pass2StartedAt = Date.now();
+        let fullText = "";
+        try {
+          fullText = await streamPass({
+            contents: [{ role: "user", parts: [{ text: pass2Prompt }] }],
+            systemInstruction,
+            // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
+            thinkingLevel: resolveThinkingLevel(
+              modelSpec,
+              "rubric",
+              compactRetry,
+              thinkingLevelOverride
+            ),
+            responseMimeType: "application/json",
+            responseJsonSchema: PASS2_RESPONSE_SCHEMA,
+            temperature: 0.1,
+            onDelta: (text) => {
+              const now = Date.now();
+              if (now - lastProgressSentAt >= 1800) {
+                lastProgressSentAt = now;
+                safeSend({ type: "progress", stage: "pass2", chars: text.length });
+              }
+            },
+          });
+        } finally {
+          logEvalTimer("Server Pass 2", pass2StartedAt);
+        }
 
         const trimmed = fullText.trim();
         if (!trimmed) {

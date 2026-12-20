@@ -57,6 +57,11 @@ import {
 const decodedAudioCache = new WeakMap<File, Promise<AudioBuffer>>();
 const fullWav16kCache = new WeakMap<File, Promise<Blob>>();
 
+function logEvalTimer(stageName: string, startedAtMs: number): void {
+  const seconds = ((Date.now() - startedAtMs) / 1000).toFixed(1);
+  console.log(`[EvalTimer] ${stageName}: ${seconds}s`);
+}
+
 function getCachedDecodedAudioBuffer(file: File): Promise<AudioBuffer> {
   const cached = decodedAudioCache.get(file);
   if (cached) return cached;
@@ -1149,7 +1154,7 @@ const DIRECT_MODEL_MAP: Record<
 };
 
 type DirectThinkingTask = 'metadata' | 'rubric';
-type VideoProcessingMode = 'static' | 'agentic';
+type VideoProcessingMode = 'STATIC' | 'AGENTIC';
 const LONG_CLIP_THRESHOLD_SEC = 300;
 
 function getDirectModelSpec(modelPresetId: string): {
@@ -1193,11 +1198,37 @@ function supportsVideoProcessing(apiModel: string): boolean {
 function resolveVideoProcessingMode(
   durationSeconds?: number | null
 ): VideoProcessingMode {
-  return durationSeconds != null &&
-    Number.isFinite(durationSeconds) &&
-    durationSeconds >= LONG_CLIP_THRESHOLD_SEC
-    ? 'agentic'
-    : 'static';
+  // Klip roleplay: Stage 5 sudah menyediakan transkrip, jadi default STATIC
+  // menghindari round-trip AGENTIC yang lambat (durasi tetap dipertahankan untuk kompatibilitas).
+  void durationSeconds;
+  return 'STATIC';
+}
+
+function applyMediaProcessingToVideoParts<T>(
+  value: T,
+  processing: VideoProcessingMode
+): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => applyMediaProcessingToVideoParts(item, processing)) as T;
+  }
+  if (!value || typeof value !== 'object') return value;
+  const record = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(record)) {
+    out[key] = applyMediaProcessingToVideoParts(val, processing);
+  }
+  const fileData = out.fileData as { mimeType?: unknown } | undefined;
+  const inlineData = out.inlineData as { mimeType?: unknown } | undefined;
+  const mimeType =
+    typeof fileData?.mimeType === 'string'
+      ? fileData.mimeType
+      : typeof inlineData?.mimeType === 'string'
+        ? inlineData.mimeType
+        : '';
+  if (mimeType.toLowerCase().startsWith('video/')) {
+    out.mediaProcessing = processing;
+  }
+  return out as T;
 }
 
 function getDirectProcessingConfig(
@@ -1510,23 +1541,25 @@ async function callDirectGemini(params: {
       if (mediaResolution) {
         generationConfig.mediaResolution = `MEDIA_RESOLUTION_${mediaResolution}`;
       }
-      if (processing) {
-        generationConfig.processing = processing;
-      }
       if (thinking) {
         generationConfig.thinkingConfig = { thinkingLevel: thinking };
       }
+      // mediaProcessing adalah field per-Part video (bukan generationConfig) agar
+      // tidak ditolak 400/404 dan default STATIC menghindari round-trip AGENTIC.
+      const requestContents = processing
+        ? applyMediaProcessingToVideoParts(contents, processing)
+        : contents;
       return JSON.stringify({
         ...(options.systemInstruction
           ? { systemInstruction: { parts: [{ text: options.systemInstruction }] } }
           : {}),
-        contents,
+        contents: requestContents,
         generationConfig,
       });
     };
 
     const request = async (body: string): Promise<string> => {
-      // Timeout per-request: fetch yang macet diabort setelah timeoutMs (default 120 dtk, Stage 6 240 dtk);
+      // Timeout per-request: fetch yang macet diabort setelah timeoutMs (default 120 dtk, Stage 6 90 dtk);
       // abort eksternal (tombol batal) tetap diteruskan apa adanya.
       const controller = new AbortController();
       const startedAt = Date.now();
@@ -1612,7 +1645,7 @@ async function callDirectGemini(params: {
       }
     };
 
-    // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, buang processing bila ditolak,
+    // Fallback aman bertahap: buang videoMetadata (fps) bila ditolak, buang mediaProcessing bila ditolak,
     // buang responseJsonSchema bila ditolak, mediaResolution -> MEDIUM -> LOW, dan thinking -> (tanpa thinking).
     let curContents = options.contents;
     let curHasVideoMetadata = containsVideoMetadata(curContents);
@@ -1661,6 +1694,8 @@ async function callDirectGemini(params: {
             (msg.includes('processing') ||
               msg.includes('agentic') ||
               msg.includes('static') ||
+              msg.includes('mediaprocessing') ||
+              msg.includes('media_processing') ||
               msg.includes('invalid argument'));
           if (processingIssue) {
             rejectedApiFeatures.add(`${spec.apiModel}:processing`);
@@ -2019,7 +2054,7 @@ async function transcribeWithGroqWhisper(params: {
 }
 
 const GEMINI_TRANSCRIBE_MAX_DIARIZATION_SEC = 15 * 60;
-const GEMINI_TRANSCRIBE_TIMEOUT_MS = 600_000;
+const GEMINI_TRANSCRIBE_TIMEOUT_MS = 45_000;
 
 interface GeminiTranscribeWordInfo {
   text: string;
@@ -2190,9 +2225,11 @@ function normalizeGeminiTranscribeResponse(
  * Files API (direct), lalu ditranskripsikan verbatim dengan diarization + timestamp per kata
  * untuk klip <= 15 menit (diarization dihilangkan bila lebih panjang; mode `smart` tidak dipakai).
  * `custom_vocabulary` berasal dari `buildCustomVocabulary()` (glosarium persisten + istilah
- * salah dengar dari koreksi auditor). Retry 3x exponential backoff (5/10/20 dtk) pada 503/429/500
- * via `executeWithModelBackoffRetry`. Key Gemini kosong -> ''. Gagal -> throw (pemanggil
- * fallback ke Deepgram/Groq); pesan error selalu di-mask, kunci mentah tidak pernah dicatat.
+ * salah dengar dari koreksi auditor). Timeout 45 dtk per percobaan membatasi transcribe retry agar
+ * gagal cepat ke fallback Deepgram/Groq/Gemini alih-alih menggantung; retry 3x exponential backoff
+ * (5/10/20 dtk) pada 503/429/500 via `executeWithModelBackoffRetry`. Key Gemini kosong -> ''.
+ * Gagal -> throw (pemanggil fallback ke Deepgram/Groq); pesan error selalu di-mask, kunci mentah
+ * tidak pernah dicatat.
  */
 async function transcribeWithGeminiTranscribe(params: {
   sourceFile: File;
@@ -2574,6 +2611,8 @@ async function generateDirectContent(params: {
   let visualText = (params.stageCheckpoint?.visualText || '').trim();
   let audioText = (params.stageCheckpoint?.audioText || '').trim();
   const runVisualObservation = async (): Promise<string> => {
+    const startedAt = Date.now();
+    try {
     stage(3, 'Observasi visual & gerakan', 'Mengamati gestur, postur & objek frame demi frame...');
     onProgress?.(58);
     const observedText = (
@@ -2617,13 +2656,18 @@ async function generateDirectContent(params: {
     }
     stage(4, 'Observasi visual & gerakan', `Observasi visual selesai (${observedText.length} karakter)...`);
     return observedText;
+    } finally {
+      logEvalTimer('Stage 3-4 Visual', startedAt);
+    }
   };
 
   // Stage 5: audio-only 100% pada WAV murni (tanpa videoMetadata/frame); fallback ke video bila ekstraksi gagal.
   // Dilewati hanya untuk visual_inspection (deteksi Stage 1); roleplay/hybrid tetap menjalankan Stage 5.
   // Video >180 dtk: WAV diiris 150 dtk per chunk (overlap 5 dtk) agar transkrip tidak terpotong; gagal -> fileUri.
   const runAudioTranscription = async (): Promise<string> => {
+    const startedAt = Date.now();
     let audioText = '';
+    try {
     stage(5, 'Transkripsi audio-only', 'Mendengarkan audio murni & mentranskripsikan verbatim...');
     onProgress?.(72);
     if (sourceFile) {
@@ -2940,6 +2984,9 @@ async function generateDirectContent(params: {
       params.stageCheckpoint.audioText = audioText;
     }
     return audioText;
+    } finally {
+      logEvalTimer('Stage 5 Audio/Transcribe', startedAt);
+    }
   };
 
   // Paralel hanya bila Stage 3-4 dan Stage 5 sama-sama belum tersimpan di checkpoint dan
@@ -2984,6 +3031,7 @@ async function generateDirectContent(params: {
     params.stageCheckpoint.visionTelemetry = visionTelemetry;
   }
   stage(6, 'Cross-check kesesuaian skrip', 'Mengaudit paralel: Cabang A teks/transkrip + Cabang B visual video...');
+  const stage6StartedAt = Date.now();
   onProgress?.(86);
   const systemText = isolateVoice
     ? `${SYSTEM_INSTRUCTION_V6}${VOCAL_ISOLATION_INSTRUCTION}`
@@ -3007,6 +3055,8 @@ async function generateDirectContent(params: {
     };
   };
   const runTextBranch = async (): Promise<Pass2TextBranchJson> => {
+    const startedAt = Date.now();
+    try {
     const textBranchPrompt = buildPass2TextBranchPrompt(audioText, guidesText, {
       durationSeconds,
       compact: compactRetry,
@@ -3026,7 +3076,7 @@ async function generateDirectContent(params: {
           systemPrompt: systemText,
           userPrompt: textBranchPrompt,
           signal,
-          timeoutMs: 240_000,
+          timeoutMs: 90_000,
           temperature: 0.1,
         });
         const parsed = tryParsePass2TextBranchJson(raw);
@@ -3072,14 +3122,14 @@ async function generateDirectContent(params: {
           responseJsonSchema: PASS2_TEXT_BRANCH_SCHEMA,
           // Rubrik inti: HIGH pada gemini-4-hydrogen (bukan xhigh), LOW saat compact retry.
           thinkingLevel: compactRetry ? metadataThinkingLevel : gradingThinkingLevel,
-          timeoutMs: 240_000,
+          timeoutMs: 90_000,
           temperature: 0.1,
           signal,
           onWaitProgress: (sec) =>
             stage(
               6,
               'Cross-check kesesuaian skrip',
-              `Cabang A (teks/transkrip): mengaudit skrip, nominal, honorifik & timing KTP/antrean... menunggu respons Gemini ${sec} dtk (timeout 240 dtk)...`
+              `Cabang A (teks/transkrip): mengaudit skrip, nominal, honorifik & timing KTP/antrean... menunggu respons Gemini ${sec} dtk (timeout 90 dtk)...`
             ),
         });
         const parsed = tryParsePass2TextBranchJson(raw);
@@ -3099,8 +3149,13 @@ async function generateDirectContent(params: {
       signal,
     });
     return tryParsePass2TextBranchJson(rawJson) as Pass2TextBranchJson;
+    } finally {
+      logEvalTimer('Stage 6 Branch A (text)', startedAt);
+    }
   };
   const runVisualBranch = async (): Promise<Pass2VisualBranchJson> => {
+    const startedAt = Date.now();
+    try {
     const visualObservation = `${visualText}${visionTelemetry ? `\n\nTELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
     const rawJson = await executeWithModelBackoffRetry({
       attemptFn: async () => {
@@ -3133,14 +3188,14 @@ async function generateDirectContent(params: {
           processing,
           responseMimeType: 'application/json',
           responseJsonSchema: PASS2_VISUAL_BRANCH_SCHEMA,
-          timeoutMs: 240_000,
+          timeoutMs: 90_000,
           temperature: 0.1,
           signal,
           onWaitProgress: (sec) =>
             stage(
               6,
               'Cross-check kesesuaian skrip',
-              `Cabang B (video resolusi rendah): mengamati senyum, eye contact, namaste/berdiri, seragam & timer... menunggu respons Gemini ${sec} dtk (timeout 240 dtk)...`
+              `Cabang B (video resolusi rendah): mengamati senyum, eye contact, namaste/berdiri, seragam & timer... menunggu respons Gemini ${sec} dtk (timeout 90 dtk)...`
             ),
         });
         const parsed = tryParsePass2VisualBranchJson(raw);
@@ -3160,6 +3215,9 @@ async function generateDirectContent(params: {
       signal,
     });
     return tryParsePass2VisualBranchJson(rawJson) as Pass2VisualBranchJson;
+    } finally {
+      logEvalTimer('Stage 6 Branch B (visual)', startedAt);
+    }
   };
   // Kedua cabang berjalan bersamaan; kegagalan satu cabang (sesudah retry internalnya)
   // dikembalikan sebagai error terstruktur ter-mask, bukan crash — AbortError tetap diteruskan.
@@ -3216,6 +3274,7 @@ async function generateDirectContent(params: {
   const validatedText = postValidateRawText(rawText, durationSeconds);
 
   // Stage 7 (targeted audio re-verify / double-check pass) disabled so evaluations finish right after Stage 6.
+  logEvalTimer('Stage 6 total', stage6StartedAt);
   return validatedText;
 }
 
