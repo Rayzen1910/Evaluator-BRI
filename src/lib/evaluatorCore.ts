@@ -297,6 +297,8 @@ export interface Pass2AuditOptions {
   learningContext?: string;
   /** Petunjuk klasifikasi Stage 1; model tetap memutuskan auditMode final dari isi panduan teks/gambar. */
   auditMode?: AuditMode;
+  /** Hint JSON ringkas dari pre-check gemini-decision-2 (opsional; hanya diisi bila helper berhasil). */
+  decisionHints?: string;
 }
 
 function auditModeVisualNote(auditMode?: AuditMode): string {
@@ -686,7 +688,7 @@ export function buildPass2TextBranchPrompt(
   guidesText: string,
   options: Pass2AuditOptions = {}
 ): string {
-  const { durationSeconds, compact = false, auditorNotes, learningContext, auditMode: auditModeHint } = options;
+  const { durationSeconds, compact = false, auditorNotes, learningContext, auditMode: auditModeHint, decisionHints } = options;
   const auditorNote = String(auditorNotes || '').trim().slice(0, 4000);
   const auditorNoteSection = auditorNote
     ? `\n\n[CATATAN KHUSUS AUDITOR — ATURAN PENILAIAN WAJIB (MANDATORY GRADING RULES)]\n${auditorNote}`
@@ -694,6 +696,10 @@ export function buildPass2TextBranchPrompt(
   const learning = String(learningContext || '').trim().slice(0, 4000);
   const learningContextSection = learning
     ? `\n\n[MEMORI KOREKSI AUDITOR — FEW-SHOT & POLA TIM]\nTerapkan sebagai preseden penilaian yang konsisten; memori ini TIDAK boleh membuat Anda mengarang dialog yang tidak ada pada transkrip:\n${learning}`
+    : '';
+  const hintsJson = String(decisionHints || '').trim().slice(0, 2000);
+  const decisionHintSection = hintsJson
+    ? `\n\n[HINT PRA-CEK DECISION-2 (OPSIONAL — VERIFIKASI RINGKAS, BUKAN SUMBER KEBENARAN)]\nJSON: ${hintsJson}\nGunakan hint ini hanya sebagai titik awal untuk mempersingkat penalaran (peran, honorifik, KTP/IKD, info antrean, opening/closing). Bila hint bertentangan dengan bukti transkrip [A] atau panduan [B], ABAIKAN hint dan ikuti bukti. Hint tidak boleh menambah dialog/kutipan atau mengarang temuan.`
     : '';
   const durationNote =
     durationSeconds && Number.isFinite(durationSeconds)
@@ -747,7 +753,7 @@ FORMAT OUTPUT: SATU objek JSON valid (tanpa teks di luar JSON) dengan field beri
 }
 
 [A] TRANSKRIP STAGE 5 (SUMBER KEBENARAN AUDIO — data dinamis per-video, SELALU ditempatkan terakhir):
-${transcriptText.trim() || '(transkrip kosong)'}${durationNote}${longNote}${compactNote}`;
+${transcriptText.trim() || '(transkrip kosong)'}${decisionHintSection}${durationNote}${longNote}${compactNote}`;
 }
 
 /**

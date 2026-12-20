@@ -104,6 +104,9 @@ export * from './evaluatorCore';
 
 const HELIUM_MODEL_ID = 'gemini-helium';
 const HELIUM_DISPLAY_LABEL = 'Gemini Helium';
+const DECISION_PRECHECK_MODEL_ID = 'gemini-decision-2';
+const DECISION_PRECHECK_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/decisions';
+const DECISION_PRECHECK_TIMEOUT_MS = 10_000;
 const LEGACY_GEMINI_FALLBACK_IDS = [
   'gemini-4-hydrogen',
   'gemini-4-hydrogen-fast',
@@ -2473,6 +2476,154 @@ function mergeReverifyIntoResult(
   }
 }
 
+interface Decision2Answer {
+  type?: string;
+  noul?: number;
+  choice?: string;
+  confidence?: number;
+}
+
+interface Decision2Response {
+  answers?: Record<string, Decision2Answer | undefined>;
+}
+
+/**
+ * Pre-check cepat opsional dengan Decisions API (gemini-decision-2, 0 output token):
+ * klasifikasi biner/pilihan untuk peran, honorifik, KTP/IKD, info antrean, opening, closing.
+ * Tidak pernah melempar error ke alur evaluasi: error/400/404/429/timeout -> ''.
+ */
+async function runDecision2Precheck(params: {
+  apiKey: string;
+  guidesText: string;
+  transcriptText: string;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const apiKey = String(params.apiKey || '').trim();
+  const transcript = String(params.transcriptText || '').trim();
+  if (!apiKey || !transcript) return '';
+
+  const guideExcerpt = String(params.guidesText || '').trim().slice(0, 6000);
+  const transcriptExcerpt = transcript.slice(0, 12_000);
+  const input = [
+    { type: 'text', text: `PANDUAN/SKRIP RINGKAS:\n${guideExcerpt || '(tidak ada teks panduan)'}\n` },
+    { type: 'text', text: `TRANSKRIP STAGE 5 (AUDIO):\n${transcriptExcerpt}` },
+  ];
+  const questions = {
+    role: {
+      type: 'choice',
+      instructions:
+        'Tentukan peran petugas BRI yang paling sesuai berdasarkan transkrip dan panduan: Satpam/GM, Teller, Customer Service, atau Universal Banker. Pilih unknown bila tidak dapat dipastikan.',
+      criteria: {
+        satpam_gm: 'Petugas berperan sebagai Satpam atau General Manager (menyambut, mengarahkan, menjaga area).',
+        teller: 'Petugas berperan sebagai Teller (transaksi setor/tarik/transfer di counter).',
+        customer_service: 'Petugas berperan sebagai Customer Service (layanan nasabah, pembukaan rekening, edukasi produk).',
+        universal_banker: 'Petugas berperan sebagai Universal Banker (melayani transaksi dan konsultasi).',
+        unknown: 'Tidak dapat dipastikan dari transkrip/panduan.',
+      },
+    },
+    honorific: {
+      type: 'choice',
+      instructions:
+        'Honorifik/sapaan yang paling tepat untuk sosok nasabah yang terdengar pada transkrip: Bapak, Ibu, Mas, Mbak, atau none bila tidak ada honorifik yang jelas.',
+      criteria: {
+        bapak: 'Nasabah disapa Bapak atau sosoknya jelas pria dewasa/tua.',
+        ibu: 'Nasabah disapa Ibu atau sosoknya jelas wanita dewasa/tua.',
+        mas: 'Nasabah disapa Mas atau sosoknya jelas pria muda.',
+        mbak: 'Nasabah disapa Mbak atau sosoknya jelas wanita muda.',
+        none: 'Tidak ada honorifik yang jelas pada transkrip.',
+      },
+    },
+    ktp: {
+      type: 'noul',
+      instructions: 'Apakah petugas meminta atau menyebut KTP/IKD secara eksplisit?',
+      criteria: {
+        true_description: 'Ada permintaan/penyebutan KTP, KTP asli, atau IKD oleh petugas.',
+        false_description: 'Tidak ada permintaan/penyebutan KTP/IKD sama sekali.',
+      },
+    },
+    queue: {
+      type: 'noul',
+      instructions: 'Apakah petugas menyampaikan informasi antrean, tiket, QMS, atau Non-QMS?',
+      criteria: {
+        true_description: 'Ada informasi sisa antrean, nomor/tiket antrean, QMS, atau Non-QMS.',
+        false_description: 'Tidak ada informasi antrean/tiket/QMS sama sekali.',
+      },
+    },
+    greeting: {
+      type: 'noul',
+      instructions: 'Apakah ada sapaan/greeting pembuka yang jelas dari petugas?',
+      criteria: {
+        true_description: 'Petugas menyapa nasabah di awal (salam, sapaan, atau pembuka layanan).',
+        false_description: 'Tidak ada sapaan pembuka yang jelas.',
+      },
+    },
+    closing: {
+      type: 'noul',
+      instructions: 'Apakah ada frasa penutup/perpisahan yang jelas di akhir layanan?',
+      criteria: {
+        true_description: 'Ada terima kasih, ada lagi yang bisa dibantu, hati-hati di jalan, atau salam penutup.',
+        false_description: 'Tidak ada frasa penutup/perpisahan yang jelas.',
+      },
+    },
+  };
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), DECISION_PRECHECK_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort(params.signal?.reason);
+  if (params.signal?.aborted) {
+    controller.abort(params.signal.reason);
+  } else {
+    params.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    const res = await fetch(DECISION_PRECHECK_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        model: DECISION_PRECHECK_MODEL_ID,
+        input,
+        questions,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return '';
+    const data = (await res.json().catch(() => ({}))) as Decision2Response;
+    const answers = data.answers || {};
+    const hints: Record<string, unknown> = {};
+
+    const role = answers.role;
+    if (role?.type === 'choice' && role.choice && role.choice !== 'unknown' && (role.confidence ?? 0) >= 0.6) {
+      hints.role = role.choice;
+    }
+    const honorific = answers.honorific;
+    if (honorific?.type === 'choice' && honorific.choice && (honorific.confidence ?? 0) >= 0.6) {
+      hints.honorific = honorific.choice;
+    }
+    const addNoulHint = (answerKey: string, hintKey: string) => {
+      const answer = answers[answerKey];
+      if (answer?.type !== 'noul' || typeof answer.noul !== 'number') return;
+      if ((answer.confidence ?? 0) < 0.8) return;
+      if (answer.noul >= 0.8) hints[hintKey] = true;
+      else if (answer.noul <= 0.2) hints[hintKey] = false;
+    };
+    addNoulHint('ktp', 'ktp');
+    addNoulHint('queue', 'queue');
+    addNoulHint('greeting', 'greeting');
+    addNoulHint('closing', 'closing');
+
+    return Object.keys(hints).length > 0 ? JSON.stringify(hints) : '';
+  } catch {
+    return '';
+  } finally {
+    window.clearTimeout(timer);
+    params.signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 /**
  * Pipeline direct 7 tahap per model: 3-4 Visual/Movement (fileUri, HIGH) -> 5 Audio-only
  * (audioFileUri) -> 6 Cross-check paralel Cabang A teks-only dari transkrip + Cabang B video
@@ -2993,7 +3144,7 @@ async function generateDirectContent(params: {
       code: err instanceof AnalyzeHttpError ? err.code : undefined,
     };
   };
-  const runTextBranch = async (): Promise<Pass2TextBranchJson> => {
+  const runTextBranch = async (decisionHints = ''): Promise<Pass2TextBranchJson> => {
     const startedAt = Date.now();
     try {
     const textBranchPrompt = buildPass2TextBranchPrompt(audioText, guidesText, {
@@ -3002,6 +3153,7 @@ async function generateDirectContent(params: {
       auditorNotes: params.auditorNotes,
       learningContext,
       auditMode: params.auditMode,
+      decisionHints,
     });
     const customEndpointConfig = loadCustomEndpointConfig();
     if (isCustomEndpointConfigured(customEndpointConfig)) {
@@ -3157,16 +3309,30 @@ async function generateDirectContent(params: {
       logEvalTimer('Stage 6 Branch B (visual)', startedAt);
     }
   };
+  // Pre-check Decision-2 berjalan bersamaan dengan Cabang B; Cabang A menunggu hint
+  // maksimal 10 dtk lalu tetap berjalan dengan/tanpa hint. Kegagalan helper selalu
+  // menjadi string kosong sehingga alur Stage 6 lama tidak pernah terblokir.
+  const decisionPrecheckStartedAt = Date.now();
+  const decisionHintsPromise = runDecision2Precheck({
+    apiKey,
+    guidesText,
+    transcriptText: audioText,
+    signal,
+  })
+    .catch(() => '')
+    .finally(() => logEvalTimer('Stage Decision-2 Precheck', decisionPrecheckStartedAt));
+  const visualBranchPromise = runVisualBranch();
+  const textBranchPromise = decisionHintsPromise.then((hints) => runTextBranch(hints));
   // Kedua cabang berjalan bersamaan; kegagalan satu cabang (sesudah retry internalnya)
   // dikembalikan sebagai error terstruktur ter-mask, bukan crash — AbortError tetap diteruskan.
   const [textOutcome, visualOutcome] = await Promise.all([
-    runTextBranch()
+    textBranchPromise
       .then((value): BranchOutcome<Pass2TextBranchJson> => ({ ok: true, value }))
       .catch((err): BranchOutcome<Pass2TextBranchJson> => ({
         ok: false,
         error: toBranchError('A', err),
       })),
-    runVisualBranch()
+    visualBranchPromise
       .then((value): BranchOutcome<Pass2VisualBranchJson> => ({ ok: true, value }))
       .catch((err): BranchOutcome<Pass2VisualBranchJson> => ({
         ok: false,
