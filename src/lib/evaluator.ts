@@ -4753,8 +4753,10 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         itemTimedOut = true;
         itemController.abort();
       }, 480_000);
-      const itemTimeoutMessage =
-        'Evaluasi video ini melebihi batas waktu 8 menit dan dihentikan otomatis. Coba lagi atau kompres video lalu unggah ulang.';
+      let lastStageLabel = 'Inisialisasi';
+      let lastStatusDetail = 'Memulai evaluasi...';
+      const buildItemTimeoutMessage = () =>
+        `Evaluasi video ini melebihi batas waktu 8 menit (terakhir di ${lastStageLabel}: "${lastStatusDetail}") dan dihentikan otomatis. Coba lagi atau periksa model/API key.`;
 
       try {
         // Pastikan durasi sudah terbaca untuk routing Auto
@@ -4777,7 +4779,10 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
           error: undefined,
         });
 
-        const onStatus = (detail: string) => patchItem(item.id, { statusDetail: detail });
+        const onStatus = (detail: string) => {
+          lastStatusDetail = detail;
+          patchItem(item.id, { statusDetail: detail });
+        };
         let maxPct = 0;
         const onProgress = (pct: number) => {
           maxPct = Math.max(maxPct, Math.min(100, Math.round(pct)));
@@ -4789,7 +4794,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         const pendingSlot = prefetchRef.current;
         if (pendingSlot && pendingSlot.itemId === item.id) {
           prefetchRef.current = null;
-          // Balapan dengan signal per-video agar deadline 4 menit tetap berlaku
+          // Balapan dengan signal per-video agar deadline 8 menit tetap berlaku
           // meskipun prefetch (yang memakai signal antrean) belum selesai.
           const outcome = await Promise.race([
             pendingSlot.outcome,
@@ -4797,7 +4802,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
               const rejectOnAbort = () =>
                 reject(
                   itemTimedOut
-                    ? new Error(itemTimeoutMessage)
+                    ? new Error(buildItemTimeoutMessage())
                     : new DOMException('Aborted', 'AbortError')
                 );
               if (itemSignal.aborted) rejectOnAbort();
@@ -4825,7 +4830,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
               : itemFile;
         }
         if (itemSignal.aborted) {
-          if (itemTimedOut && !signal?.aborted) throw new Error(itemTimeoutMessage);
+          if (itemTimedOut && !signal?.aborted) throw new Error(buildItemTimeoutMessage());
           throw new DOMException('Aborted', 'AbortError');
         }
 
@@ -4867,7 +4872,11 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
             });
             if (stage === 'analyzing') maybeStartPrefetch();
           },
-          onStageProgress: (stage) => patchItem(item.id, { stage }),
+          onStageProgress: (stage, label, detail) => {
+            lastStageLabel = `Tahap ${stage} (${label})`;
+            if (detail) lastStatusDetail = detail;
+            patchItem(item.id, { stage });
+          },
           onFallback: () => patchItem(item.id, { status: 'fallback' }),
           signal: itemSignal,
         });
@@ -4876,12 +4885,13 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
           if (itemTimedOut && !signal?.aborted) {
+            const timeoutMsg = buildItemTimeoutMessage();
             patchItem(item.id, {
               status: 'error',
               statusDetail: 'Waktu Habis',
-              error: itemTimeoutMessage,
+              error: timeoutMsg,
             });
-            onItemError?.(item, itemTimeoutMessage);
+            onItemError?.(item, timeoutMsg);
             continue;
           }
           patchItem(item.id, {
