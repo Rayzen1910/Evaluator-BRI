@@ -3144,54 +3144,8 @@ async function generateDirectContent(params: {
       code: err instanceof AnalyzeHttpError ? err.code : undefined,
     };
   };
-  const runTextBranch = async (decisionHints = ''): Promise<Pass2TextBranchJson> => {
-    const startedAt = Date.now();
-    try {
-    const textBranchPrompt = buildPass2TextBranchPrompt(audioText, guidesText, {
-      durationSeconds,
-      compact: compactRetry,
-      auditorNotes: params.auditorNotes,
-      learningContext,
-      auditMode: params.auditMode,
-      decisionHints,
-    });
-    const customEndpointConfig = loadCustomEndpointConfig();
-    if (isCustomEndpointConfigured(customEndpointConfig)) {
-      stage(
-        6,
-        'Cross-check kesesuaian skrip',
-        `Cabang A (teks/transkrip): mengaudit lewat custom endpoint (${customEndpointConfig.preset} / ${customEndpointConfig.model})...`
-      );
-      try {
-        const raw = await callCustomChatCompletion(customEndpointConfig, {
-          systemPrompt: systemText,
-          userPrompt: textBranchPrompt,
-          signal,
-          timeoutMs: 90_000,
-          temperature: 0.1,
-        });
-        const parsed = tryParsePass2TextBranchJson(raw);
-        if (!parsed) {
-          throw new AnalyzeHttpError(
-            'truncated_json: JSON Cabang A (custom endpoint) tidak dapat diuraikan.',
-            502,
-            'truncated_json'
-          );
-        }
-        return parsed;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        if (err instanceof AnalyzeHttpError) throw err;
-        const status = err instanceof CustomEndpointError ? err.status : undefined;
-        const code = err instanceof CustomEndpointError ? err.code : 'custom_endpoint_failed';
-        const rawMessage = err instanceof Error ? err.message : String(err || 'tidak diketahui');
-        throw new AnalyzeHttpError(
-          maskSecret(rawMessage, customEndpointConfig.apiKey),
-          status,
-          code
-        );
-      }
-    }
+  // Cabang A versi Gemini (default + fallback otomatis saat custom endpoint gagal).
+  const runGeminiTextBranch = async (textBranchPrompt: string): Promise<Pass2TextBranchJson> => {
     const rawJson = await executeWithModelBackoffRetry({
       attemptFn: async () => {
         const raw = await callDirectGemini({
@@ -3240,6 +3194,64 @@ async function generateDirectContent(params: {
       signal,
     });
     return tryParsePass2TextBranchJson(rawJson) as Pass2TextBranchJson;
+  };
+  const runTextBranch = async (decisionHints = ''): Promise<Pass2TextBranchJson> => {
+    const startedAt = Date.now();
+    try {
+      const textBranchPrompt = buildPass2TextBranchPrompt(audioText, guidesText, {
+        durationSeconds,
+        compact: compactRetry,
+        auditorNotes: params.auditorNotes,
+        learningContext,
+        auditMode: params.auditMode,
+        decisionHints,
+      });
+      const customEndpointConfig = loadCustomEndpointConfig();
+      if (isCustomEndpointConfigured(customEndpointConfig)) {
+        stage(
+          6,
+          'Cross-check kesesuaian skrip',
+          `Cabang A (teks/transkrip): mengaudit lewat custom endpoint (${customEndpointConfig.preset} / ${customEndpointConfig.model})...`
+        );
+        // Satu percobaan saja: endpoint custom yang mati (mis. tunnel 502) langsung
+        // dialihkan ke Gemini agar pengguna tidak menunggu retry yang sia-sia.
+        try {
+          const raw = await callCustomChatCompletion(customEndpointConfig, {
+            systemPrompt: systemText,
+            userPrompt: textBranchPrompt,
+            signal,
+            timeoutMs: 90_000,
+            temperature: 0.1,
+          });
+          const parsed = tryParsePass2TextBranchJson(raw);
+          if (!parsed) {
+            throw new AnalyzeHttpError(
+              'truncated_json: JSON Cabang A (custom endpoint) tidak dapat diuraikan.',
+              502,
+              'truncated_json'
+            );
+          }
+          return parsed;
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') throw err;
+          const status = err instanceof CustomEndpointError ? err.status : undefined;
+          const code = err instanceof CustomEndpointError ? err.code : 'custom_endpoint_failed';
+          const rawMessage = err instanceof Error ? err.message : String(err || 'tidak diketahui');
+          const maskedMessage = maskApiKeysInText(
+            maskSecret(rawMessage, customEndpointConfig.apiKey),
+            [apiKey]
+          ).slice(0, 300);
+          console.warn(
+            `[EvalFallback] Custom endpoint Cabang A gagal (${code}${status ? `/${status}` : ''}): ${maskedMessage} — beralih ke Gemini.`
+          );
+          stage(
+            6,
+            'Cross-check kesesuaian skrip',
+            `Cabang A (teks/transkrip): custom endpoint gagal (${code}${status ? ` ${status}` : ''}). Beralih otomatis ke Gemini...`
+          );
+        }
+      }
+      return await runGeminiTextBranch(textBranchPrompt);
     } finally {
       logEvalTimer('Stage 6 Branch A (text)', startedAt);
     }
