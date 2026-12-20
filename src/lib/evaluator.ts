@@ -2958,8 +2958,17 @@ async function generateDirectContent(params: {
         audioText = merged.join('\n').trim();
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
-        onStatus?.('Transkripsi audio per-chunk gagal; memakai audio dari video...');
-        audioText = await transcribeAudio(fileUri, mimeType, singlePassPrompt());
+        const hasAudioOnlyUri = Boolean(audioFileUri && audioFileUri !== fileUri);
+        onStatus?.(
+          hasAudioOnlyUri
+            ? 'Transkripsi audio per-chunk gagal; mencoba transkripsi file audio penuh...'
+            : 'Transkripsi audio per-chunk gagal; memakai audio dari video...'
+        );
+        audioText = await transcribeAudio(
+          hasAudioOnlyUri ? audioFileUri! : fileUri,
+          hasAudioOnlyUri ? audioMimeType || 'audio/wav' : mimeType,
+          singlePassPrompt()
+        );
       } finally {
         for (const name of tempAudioNames) deleteDirectFile(apiKey, name);
       }
