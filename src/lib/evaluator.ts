@@ -2682,7 +2682,14 @@ async function generateDirectContent(params: {
     params.stageCheckpoint?.visionTelemetry !== undefined
       ? Promise.resolve(params.stageCheckpoint.visionTelemetry)
       : sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0
-        ? extractVideoVisionTelemetry(sourceFile, durationSeconds, signal).catch(() => '')
+        ? extractVideoVisionTelemetry(sourceFile, durationSeconds, signal)
+            .catch(() => '')
+            .then((res) => {
+              if (params.stageCheckpoint) {
+                params.stageCheckpoint.visionTelemetry = res;
+              }
+              return res;
+            })
         : Promise.resolve('');
 
   // Stage 3-4: satu panggilan visual/movement (HIGH); gunakan checkpoint bila sudah ada (fallback/rotasi Stage 5).
