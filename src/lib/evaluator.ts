@@ -1991,7 +1991,7 @@ function formatTranscriptTimestamp(sec: number): string {
 }
 
 const GEMINI_TRANSCRIBE_MAX_DIARIZATION_SEC = 15 * 60;
-const GEMINI_TRANSCRIBE_TIMEOUT_MS = 45_000;
+const GEMINI_TRANSCRIBE_TIMEOUT_MS = 30_000;
 
 interface GeminiTranscribeWordInfo {
   text: string;
@@ -2256,100 +2256,93 @@ async function transcribeWithGeminiTranscribe(params: {
       },
     });
 
-    return await executeWithModelBackoffRetry({
-      modelLabel: 'Gemini Transcribe 1',
-      onStatus: params.onStatus ?? (() => {}),
-      signal,
-      attemptFn: async () => {
-        const controller = new AbortController();
-        let timedOut = false;
-        const timeoutTimer = window.setTimeout(() => {
-          timedOut = true;
-          controller.abort();
-        }, GEMINI_TRANSCRIBE_TIMEOUT_MS);
-        const onExternalAbort = () => controller.abort(signal?.reason);
-        if (signal?.aborted) {
-          controller.abort(signal.reason);
-        } else {
-          signal?.addEventListener('abort', onExternalAbort, { once: true });
+    const controller = new AbortController();
+    let timedOut = false;
+    const timeoutTimer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, GEMINI_TRANSCRIBE_TIMEOUT_MS);
+    const onExternalAbort = () => controller.abort(signal?.reason);
+    if (signal?.aborted) {
+      controller.abort(signal.reason);
+    } else {
+      signal?.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    try {
+      const res = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/interactions',
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
+          body,
         }
-        try {
-          const res = await fetch(
-            'https://generativelanguage.googleapis.com/v1beta/interactions',
-            {
-              method: 'POST',
-              signal: controller.signal,
-              headers: {
-                'Content-Type': 'application/json',
-                'x-goog-api-key': apiKey,
-              },
-              body,
-            }
-          );
-          if (!res.ok) {
-            if (res.status === 400 || res.status === 404) {
-              rejectedApiFeatures.add('gemini-transcribe-1');
-            }
-            recordGeminiKeyError(apiKey, res.status);
-            const errBody = await res.text().catch(() => '');
-            throw new AnalyzeHttpError(
-              maskApiKeysInText(errBody.slice(0, 180), [apiKey]) ||
-                `Gemini Transcribe HTTP ${res.status}`,
-              res.status
-            );
-          }
-          const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-          if (!data || typeof data !== 'object') {
-            throw new AnalyzeHttpError(
-              'empty_response: Respons Gemini Transcribe tidak valid.',
-              502,
-              'empty_response'
-            );
-          }
-          const interactionStatus = String(data.status || '').trim().toLowerCase();
-          if (
-            interactionStatus &&
-            interactionStatus !== 'completed' &&
-            interactionStatus !== 'complete' &&
-            interactionStatus !== 'succeeded'
-          ) {
-            const rawErr = data.error;
-            const errText =
-              typeof rawErr === 'string'
-                ? rawErr
-                : rawErr && typeof rawErr === 'object' && typeof (rawErr as { message?: unknown }).message === 'string'
-                  ? ((rawErr as { message: string }).message as string)
-                  : '';
-            throw new AnalyzeHttpError(
-              maskApiKeysInText(errText.slice(0, 180), [apiKey]) ||
-                `Gemini Transcribe berstatus ${interactionStatus}.`,
-              502
-            );
-          }
-          const normalized = normalizeGeminiTranscribeResponse(data, startSec);
-          if (!normalized) {
-            throw new AnalyzeHttpError(
-              'empty_response: Gemini Transcribe tidak menghasilkan teks.',
-              502,
-              'empty_response'
-            );
-          }
-          recordGeminiKeySuccess(apiKey);
-          return normalized;
-        } catch (err) {
-          if (timedOut && !signal?.aborted) {
-            throw new AnalyzeHttpError(
-              `timeout: Respons Gemini Transcribe tidak selesai dalam ${Math.round(GEMINI_TRANSCRIBE_TIMEOUT_MS / 1000)} dtk.`,
-              408
-            );
-          }
-          throw err;
-        } finally {
-          window.clearTimeout(timeoutTimer);
-          signal?.removeEventListener('abort', onExternalAbort);
+      );
+      if (!res.ok) {
+        if (res.status === 400 || res.status === 404) {
+          rejectedApiFeatures.add('gemini-transcribe-1');
         }
-      },
-    });
+        recordGeminiKeyError(apiKey, res.status);
+        const errBody = await res.text().catch(() => '');
+        throw new AnalyzeHttpError(
+          maskApiKeysInText(errBody.slice(0, 180), [apiKey]) ||
+            `Gemini Transcribe HTTP ${res.status}`,
+          res.status
+        );
+      }
+      const data = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!data || typeof data !== 'object') {
+        throw new AnalyzeHttpError(
+          'empty_response: Respons Gemini Transcribe tidak valid.',
+          502,
+          'empty_response'
+        );
+      }
+      const interactionStatus = String(data.status || '').trim().toLowerCase();
+      if (
+        interactionStatus &&
+        interactionStatus !== 'completed' &&
+        interactionStatus !== 'complete' &&
+        interactionStatus !== 'succeeded'
+      ) {
+        const rawErr = data.error;
+        const errText =
+          typeof rawErr === 'string'
+            ? rawErr
+            : rawErr && typeof rawErr === 'object' && typeof (rawErr as { message?: unknown }).message === 'string'
+              ? ((rawErr as { message: string }).message as string)
+              : '';
+        throw new AnalyzeHttpError(
+          maskApiKeysInText(errText.slice(0, 180), [apiKey]) ||
+            `Gemini Transcribe berstatus ${interactionStatus}.`,
+          502
+        );
+      }
+      const normalized = normalizeGeminiTranscribeResponse(data, startSec);
+      if (!normalized) {
+        throw new AnalyzeHttpError(
+          'empty_response: Gemini Transcribe tidak menghasilkan teks.',
+          502,
+          'empty_response'
+        );
+      }
+      recordGeminiKeySuccess(apiKey);
+      return normalized;
+    } catch (err) {
+      if (timedOut && !signal?.aborted) {
+        throw new AnalyzeHttpError(
+          `timeout: Respons Gemini Transcribe tidak selesai dalam ${Math.round(GEMINI_TRANSCRIBE_TIMEOUT_MS / 1000)} dtk.`,
+          408
+        );
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timeoutTimer);
+      signal?.removeEventListener('abort', onExternalAbort);
+    }
   } finally {
     deleteDirectFile(apiKey, uploaded.name);
   }
@@ -2643,7 +2636,7 @@ async function generateDirectContent(params: {
   durationSeconds?: number | null;
   compactRetry: boolean;
   thinkingLevel?: ThinkingLevelOverride;
-  stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string };
+  stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string; transcribeFailed?: boolean; audioChunks?: Record<string, string> };
   onStatus?: (status: string) => void;
   onProgress?: (pct: number) => void;
   onStageProgress?: StageProgressCallback;
@@ -2773,7 +2766,13 @@ async function generateDirectContent(params: {
     }
     // Prioritas transkripsi audio-only: Gemini Transcribe 1 sebagai transkripsi utama;
     // bila gagal atau terpotong, langsung beralih ke jalur transkripsi audio-only Gemini di bawah.
-    if (sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0) {
+    if (
+      !params.stageCheckpoint?.transcribeFailed &&
+      sourceFile &&
+      durationSeconds != null &&
+      Number.isFinite(durationSeconds) &&
+      durationSeconds > 0
+    ) {
       const fullEndSec = Math.floor(durationSeconds);
       try {
         const primaryText = await transcribeWithGeminiTranscribe({
@@ -2806,10 +2805,11 @@ async function generateDirectContent(params: {
             ((maxTsSec < Math.min(30, fullEndSec * 0.25)) ||
               (maxTsSec < fullEndSec * 0.35 && primaryText.trim().length < 250));
           if (isTruncated) {
+            if (params.stageCheckpoint) params.stageCheckpoint.transcribeFailed = true;
             stage(
               5,
               'Transkripsi audio-only',
-              `Transkrip Gemini Transcribe terpotong di ${maxTsSec} dtk dari ${fullEndSec} dtk; beralih ke transkripsi audio Gemini...`
+              `Transkrip Gemini Transcribe terpotong di ${maxTsSec} dtk dari ${fullEndSec} dtk; beralih ke transkripsi audio Gemini paralel...`
             );
             audioText = '';
           } else {
@@ -2818,19 +2818,21 @@ async function generateDirectContent(params: {
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        if (params.stageCheckpoint) params.stageCheckpoint.transcribeFailed = true;
         stage(
           5,
           'Transkripsi audio-only',
-          'Transkripsi Gemini Transcribe gagal; beralih ke transkripsi audio Gemini...'
+          'Transkripsi Gemini Transcribe gagal/lambat; beralih ke transkripsi audio Gemini paralel...'
         );
       }
     }
     if (!audioText) {
+    const STAGE5_TIMEOUT_MS = 60_000;
     const waitStage5 = (sec: number) =>
       stage(
         5,
         'Transkripsi audio-only',
-        `Mendengarkan audio murni & mentranskripsikan verbatim... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
+        `Mendengarkan audio murni & mentranskripsikan verbatim... menunggu respons Gemini ${sec} dtk (timeout 60 dtk)...`
       );
     const transcribeAudio = async (
       uri: string,
@@ -2850,6 +2852,7 @@ async function generateDirectContent(params: {
           ],
           thinkingLevel: coreThinkingLevel,
           temperature: 0.1,
+          timeoutMs: STAGE5_TIMEOUT_MS,
           signal,
           onWaitProgress,
         })
@@ -2874,57 +2877,77 @@ async function generateDirectContent(params: {
       );
     } else {
       const tempAudioNames: string[] = [];
+      const chunkCache =
+        params.stageCheckpoint?.audioChunks ??
+        (params.stageCheckpoint ? (params.stageCheckpoint.audioChunks = {}) : {});
       try {
         const duration = Math.floor(durationSeconds as number);
         const ranges: { startSec: number; endSec: number }[] = [];
         for (let s = 0; s < duration; s += 145) {
           ranges.push({ startSec: s, endSec: Math.min(s + 150, duration) });
         }
-        const seen = new Set<string>();
-        const merged: string[] = [];
         const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
-        for (let i = 0; i < ranges.length; i++) {
-          const { startSec, endSec } = ranges[i];
-          stage(
-            5,
-            'Transkripsi audio-only',
-            `Audio ${i + 1}/${ranges.length}: mentranskripsikan ${startSec}-${endSec} dtk...`
-          );
-          const slice = await extractAudioBlobFromVideo(decodedAudio, { start: startSec, end: endSec });
-          if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-          const uploaded = await uploadDirectWithApiKey({
-            file: toWavFile(slice, sourceFile.name, `_audio${i + 1}`),
-            apiKey,
-            onProgress: () => {},
-            onStatus: () => {},
-            signal,
-          });
-          tempAudioNames.push(uploaded.name);
-          const ready = await waitDirectFileReady({
-            initialFile: uploaded,
-            apiKey,
-            onProgress: () => {},
-            onStatus: () => {},
-            signal,
-          });
-          const chunkText = await transcribeAudio(
-            ready.uri!,
-            ready.mimeType || 'audio/wav',
-            buildAudioTranscriptPrompt(guidesText, startSec),
-            (sec) =>
+        let doneCount = 0;
+        const chunkTexts = await Promise.all(
+          ranges.map(async ({ startSec, endSec }, i) => {
+            const cacheKey = `${startSec}-${endSec}`;
+            if (chunkCache[cacheKey]) {
+              doneCount++;
               stage(
                 5,
                 'Transkripsi audio-only',
-                `Audio ${i + 1}/${ranges.length}: mentranskripsikan ${startSec}-${endSec} dtk... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
-              )
-          );
-          if (!chunkText) {
-            throw new AnalyzeHttpError(
-              'empty_response: Transkripsi audio per-chunk (Stage 5) tidak menghasilkan teks.',
-              502,
-              'empty_response'
+                `Audio ${doneCount}/${ranges.length} memakai hasil tersimpan (${startSec}-${endSec} dtk)...`
+              );
+              return chunkCache[cacheKey];
+            }
+            const slice = await extractAudioBlobFromVideo(decodedAudio, { start: startSec, end: endSec });
+            if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+            const uploaded = await uploadDirectWithApiKey({
+              file: toWavFile(slice, sourceFile.name, `_audio${i + 1}`),
+              apiKey,
+              onProgress: () => {},
+              onStatus: () => {},
+              signal,
+            });
+            tempAudioNames.push(uploaded.name);
+            const ready = await waitDirectFileReady({
+              initialFile: uploaded,
+              apiKey,
+              onProgress: () => {},
+              onStatus: () => {},
+              signal,
+            });
+            const chunkText = await transcribeAudio(
+              ready.uri!,
+              ready.mimeType || 'audio/wav',
+              buildAudioTranscriptPrompt(guidesText, startSec),
+              (sec) =>
+                stage(
+                  5,
+                  'Transkripsi audio-only',
+                  `Audio paralel ${doneCount}/${ranges.length} selesai • bagian ${i + 1} (${startSec}-${endSec} dtk) menunggu ${sec} dtk (timeout 60 dtk)...`
+                )
             );
-          }
+            if (!chunkText) {
+              throw new AnalyzeHttpError(
+                'empty_response: Transkripsi audio per-chunk (Stage 5) tidak menghasilkan teks.',
+                502,
+                'empty_response'
+              );
+            }
+            chunkCache[cacheKey] = chunkText;
+            doneCount++;
+            stage(
+              5,
+              'Transkripsi audio-only',
+              `Audio ${doneCount}/${ranges.length} selesai (${startSec}-${endSec} dtk)...`
+            );
+            return chunkText;
+          })
+        );
+        const seen = new Set<string>();
+        const merged: string[] = [];
+        for (const chunkText of chunkTexts) {
           for (const line of chunkText.split('\n')) {
             const key = line.trim().replace(/\s+/g, ' ');
             if (!key || seen.has(key)) continue;
@@ -3373,7 +3396,7 @@ type EvaluateVideoDirectParams = {
 async function evaluateVideoDirectWithKey(
   params: EvaluateVideoDirectParams & {
     hasNextKey?: boolean;
-    stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string };
+    stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string; transcribeFailed?: boolean; audioChunks?: Record<string, string> };
   }
 ): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
   const {
@@ -3509,35 +3532,27 @@ async function evaluateVideoDirectWithKey(
       onProgress(54);
 
       try {
-        const rawText = await executeWithModelBackoffRetry({
-          attemptFn: () =>
-            generateDirectContent({
-              apiKey,
-              fileUri: readyFile.uri!,
-              mimeType: readyFile.mimeType || file.type || 'video/mp4',
-              audioFileUri: readyAudioFile.uri!,
-              audioMimeType: readyAudioFile.mimeType || 'audio/wav',
-              sourceFile: file,
-              modelPresetId: modelId,
-              userPrompt: userPrompt,
-              guidesText,
-              guideImages,
-              auditMode,
-              auditorNotes: params.auditorNotes,
-              isolateVoice,
-              durationSeconds,
-              compactRetry: false,
-              thinkingLevel: params.thinkingLevel,
-              stageCheckpoint: params.stageCheckpoint,
-              onStatus,
-              onProgress,
-              onStageProgress: trackedOnStageProgress,
-              signal,
-            }),
-          modelLabel,
+        const rawText = await generateDirectContent({
+          apiKey,
+          fileUri: readyFile.uri!,
+          mimeType: readyFile.mimeType || file.type || 'video/mp4',
+          audioFileUri: readyAudioFile.uri!,
+          audioMimeType: readyAudioFile.mimeType || 'audio/wav',
+          sourceFile: file,
+          modelPresetId: modelId,
+          userPrompt: userPrompt,
+          guidesText,
+          guideImages,
+          auditMode,
+          auditorNotes: params.auditorNotes,
+          isolateVoice,
+          durationSeconds,
+          compactRetry: false,
+          thinkingLevel: params.thinkingLevel,
+          stageCheckpoint: params.stageCheckpoint,
           onStatus,
+          onProgress,
           onStageProgress: trackedOnStageProgress,
-          stage: activeStage,
           signal,
         });
         onProgress(100);
@@ -3666,7 +3681,7 @@ async function evaluateVideoDirect(
     };
     return rank(a) - rank(b);
   });
-  const stageCheckpoint: { visualText?: string; audioText?: string; visionTelemetry?: string } = {};
+  const stageCheckpoint: { visualText?: string; audioText?: string; visionTelemetry?: string; transcribeFailed?: boolean; audioChunks?: Record<string, string> } = {};
   for (let ki = 0; ki < keys.length; ki++) {
     try {
       return await evaluateVideoDirectWithKey({
