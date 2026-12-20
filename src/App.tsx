@@ -1460,6 +1460,13 @@ export default function App() {
   };
 
   const activeQueueItem = videoQueue[activeVideoTabIndex] || null;
+  const activeQueuePct =
+    activeQueueItem && typeof activeQueueItem.progress === 'number'
+      ? Math.max(0, Math.min(100, Math.round(activeQueueItem.progress)))
+      : 0;
+  const activeQueueStageLabel = activeQueueItem
+    ? EVALUATION_STAGES[(activeQueueItem.stage ?? 0) - 1] || 'Memproses...'
+    : 'Memproses...';
   const displayedRecord = standaloneResult || activeQueueItem?.result || null;
   const displayedAuditModeLabel = auditModeLabel(displayedRecord?.auditMode);
   const isVisualInspection = displayedRecord?.auditMode === 'visual_inspection';
@@ -3580,31 +3587,20 @@ export default function App() {
                     <div className="bg-primary-container rounded p-gutter-md flex flex-col gap-gutter-sm">
                       <div className="flex items-center justify-between">
                         <span className="font-label text-label-md text-on-primary-container">
-                          <AnimatePresence mode="wait" initial={false}>
-                            <motion.span
-                              key={`${activeVideoTabIndex}-${activeQueueItem?.statusDetail ?? 'waiting'}`}
-                              initial={{ opacity: 0, y: 4 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={{ opacity: 0, y: -4 }}
-                              transition={{ duration: 0.18, ease: 'easeOut' }}
-                              className="inline-block"
-                            >
-                              {activeQueueItem
-                                ? `Video ${activeVideoTabIndex + 1}/${videoQueue.length}: ${
-                                    activeQueueItem.statusDetail || 'Memproses...'
-                                  }`
-                                : 'Memproses antrean...'}
-                            </motion.span>
-                          </AnimatePresence>
+                          {activeQueueItem
+                            ? `Video ${activeVideoTabIndex + 1}/${videoQueue.length}: ${
+                                activeQueueItem.statusDetail || activeQueueStageLabel
+                              }`
+                            : 'Memproses antrean...'}
                         </span>
                         <span className="font-mono text-mono-md text-on-primary-container tabular-nums">
-                          {activeQueueItem?.progress ?? 0}%
+                          {activeQueuePct}%
                         </span>
                       </div>
                       <div className="w-full h-2 rounded-full bg-surface-container-lowest overflow-hidden">
                         <div
                           className="h-2 bg-primary rounded-full transition-all duration-200 ai-progress-shimmer"
-                          style={{ width: `${Math.max(10, activeQueueItem?.progress ?? 10)}%` }}
+                          style={{ width: `${activeQueuePct}%` }}
                         />
                       </div>
                       {renderStageSteps(activeQueueItem?.stage, activeQueueItem?.auditMode)}
@@ -3844,29 +3840,18 @@ export default function App() {
                               Video {activeVideoTabIndex + 1}: {activeQueueItem.name}
                             </h3>
                             <p className="text-body-md text-on-surface-variant">
-                              <AnimatePresence mode="wait" initial={false}>
-                                <motion.span
-                                  key={activeQueueItem.statusDetail || 'waiting'}
-                                  initial={{ opacity: 0, y: 4 }}
-                                  animate={{ opacity: 1, y: 0 }}
-                                  exit={{ opacity: 0, y: -4 }}
-                                  transition={{ duration: 0.18, ease: 'easeOut' }}
-                                  className="inline-block"
-                                >
-                                  {activeQueueItem.statusDetail || 'Menunggu giliran evaluasi...'}
-                                </motion.span>
-                              </AnimatePresence>
+                              {activeQueueItem.statusDetail || activeQueueStageLabel}
                             </p>
                             {(activeQueueItem.status === 'uploading' || activeQueueItem.status === 'analyzing') && (
                               <div className="w-full max-w-sm flex flex-col gap-1">
                                 <div className="w-full h-2.5 rounded-full bg-surface-container overflow-hidden">
                                   <div
                                     className="h-full bg-primary rounded-full transition-all duration-200 ai-progress-shimmer"
-                                    style={{ width: `${Math.max(8, activeQueueItem.progress)}%` }}
+                                    style={{ width: `${activeQueuePct}%` }}
                                   />
                                 </div>
                                 <span className="font-mono text-mono-md text-primary tabular-nums">
-                                  {activeQueueItem.progress}%
+                                  {activeQueuePct}%
                                 </span>
                               </div>
                             )}

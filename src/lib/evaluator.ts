@@ -4405,7 +4405,11 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         });
 
         const onStatus = (detail: string) => patchItem(item.id, { statusDetail: detail });
-        const onProgress = (pct: number) => patchItem(item.id, { progress: pct });
+        let maxPct = 0;
+        const onProgress = (pct: number) => {
+          maxPct = Math.max(maxPct, Math.min(100, Math.round(pct)));
+          patchItem(item.id, { progress: maxPct });
+        };
 
         // Ambil prefetch milik item ini bila ada; jika gagal, lanjutkan alur normal
         // (error tetap terisolasi pada video ini saat gilirannya tiba).

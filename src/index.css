@@ -189,7 +189,9 @@ button:disabled {
   animation: briShimmer 1.3s ease-in-out infinite;
 }
 
-/* Shimmer ringan pada bar progres aktif; hanya bergerak bila reduced-motion tidak disetel. */
+/* Shimmer ringan pada bar progres aktif; hanya bergerak bila reduced-motion tidak disetel.
+   Pseudo-element dikunci ke left:0 + lebar 50% (bukan inset:0) agar tidak melebar keluar
+   dan selalu terpotong rapi oleh overflow:hidden pada elemen isi bar. */
 .ai-progress-shimmer {
   position: relative;
   overflow: hidden;
@@ -198,8 +200,11 @@ button:disabled {
 .ai-progress-shimmer::after {
   content: "";
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
   width: 50%;
+  max-width: 100%;
   background: linear-gradient(to right, transparent, rgb(255 255 255 / 0.35), transparent);
   transform: translateX(-100%);
   pointer-events: none;
