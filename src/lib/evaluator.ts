@@ -3133,8 +3133,30 @@ async function generateDirectContent(params: {
           onStatus: (msg) => stage(5, 'Transkripsi audio-only', msg),
         });
         if (primaryText) {
-          audioText = primaryText;
-          sttProviderLabel = 'Gemini Transcribe 1';
+          const tsMatches = [...primaryText.matchAll(/\[(\d{1,2}:\d{2}(?::\d{2})?)\]/g)];
+          let maxTsSec: number | null = null;
+          for (const m of tsMatches) {
+            const sec = timeToSec(m[1]);
+            if (sec != null && (maxTsSec == null || sec > maxTsSec)) {
+              maxTsSec = sec;
+            }
+          }
+          const isTruncated =
+            fullEndSec >= 60 &&
+            maxTsSec != null &&
+            ((maxTsSec < Math.min(30, fullEndSec * 0.25)) ||
+              (maxTsSec < fullEndSec * 0.35 && primaryText.trim().length < 250));
+          if (isTruncated) {
+            stage(
+              5,
+              'Transkripsi audio-only',
+              `Transkrip Gemini Transcribe terpotong di ${maxTsSec} dtk dari ${fullEndSec} dtk; beralih ke fallback transkripsi...`
+            );
+            audioText = '';
+          } else {
+            audioText = primaryText;
+            sttProviderLabel = 'Gemini Transcribe 1';
+          }
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
