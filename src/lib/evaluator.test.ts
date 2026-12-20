@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   ALL_MODEL_OPTIONS,
   buildAudioTranscriptPrompt,
-  buildTranscriptPolishPrompt,
   buildBoundedGuidesText,
   buildGuideImageParts,
   buildPass2AuditPrompt,
@@ -269,18 +268,6 @@ test('BRI glossary + script keywords reach audio prompt; auditorNotes injected a
   assert.ok(pass2.includes('Wajib flag nominal salah apa pun.'));
   assert.ok(pass2.includes('confidence'));
   assert.ok(pass2.includes('aiAccuracyScore'));
-});
-
-test('buildTranscriptPolishPrompt: Deepgram ground truth, Gemini formatter, anti-hallucination', () => {
-  const raw = '[00:05] Speaker 0: SELAMAT PAGI MANG BRI SAYA MAU BERTERISASI';
-  const prompt = buildTranscriptPolishPrompt(raw, { startSec: 0, endSec: 70 });
-  assert.ok(prompt.includes(raw), 'verbatim Deepgram harus tertanam sebagai ground truth');
-  assert.ok(prompt.includes('MANG BRI') && prompt.includes('Bank BRI'));
-  assert.ok(prompt.includes('bertransaksi'));
-  assert.ok(prompt.includes('ALL-CAPS'));
-  assert.ok(prompt.includes('Petugas') && prompt.includes('Nasabah'));
-  assert.match(prompt, /DILARANG KERAS berhalusinasi/);
-  assert.match(prompt, /tidak diucapkan pada segmen/i);
 });
 
 test('postValidate clamps timestamps/SLA math, tags confidence, and scores accuracy honestly', () => {

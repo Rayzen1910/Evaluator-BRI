@@ -2,7 +2,7 @@
  * Orkestrator evaluasi roleplay BRI di sisi klien: helper storage/konfigurasi API key,
  * parser panduan (Excel/PDF/DOCX/gambar), unggah video Gemini (server/direct BYOK), dan alur penilaian.
  * Pipeline 6 tahap: Stage 1 checklist skrip -> Stage 2 unggah video & audio -> Stage 3-4 observasi
- * visual/gerakan -> Stage 5 transkripsi audio-only (Gemini Transcribe/Deepgram/Groq) -> Stage 6 cross-check
+ * visual/gerakan -> Stage 5 transkripsi audio-only (Gemini Transcribe / Gemini audio-only) -> Stage 6 cross-check
  * paralel Cabang A teks + Cabang B visual lalu merge & post-validasi; Stage 7 re-verify opsional.
  */
 
@@ -27,7 +27,6 @@ import {
   buildPass2VisualBranchPrompt,
   buildVisualMovementPrompt,
   buildAudioTranscriptPrompt,
-  buildTranscriptPolishPrompt,
   buildBoundedGuidesText,
   buildGuideImageParts,
   buildTargetedReverifyPrompt,
@@ -54,12 +53,8 @@ import {
 import {
   decodeVideoAudioBuffer,
   detectIsNoisyAudio,
-  detectSpeechSegments,
   extractAudioBlobFromVideo,
-  extractConcatenatedSpeechWav,
   preprocessVideoVocalFilter,
-  remapConcatTimestamp,
-  type ConcatSpeechMapEntry,
 } from './audioFilter';
 
 const decodedAudioCache = new WeakMap<File, Promise<AudioBuffer>>();
@@ -106,13 +101,6 @@ function getCachedFullWav16kBlob(file: File): Promise<Blob> {
   return promise;
 }
 import { extractVideoVisionTelemetry } from './visionTelemetry';
-import {
-  callCustomChatCompletion,
-  CustomEndpointError,
-  getActiveCustomEndpoints,
-  loadCustomEndpointConfig,
-  maskSecret,
-} from './customEndpoint';
 import {
   buildCustomVocabulary,
   getLearningContextForPrompt,
@@ -201,71 +189,13 @@ export function saveCustomStoredApiKey(key: string): void {
   }
 }
 
-/** Deepgram API Key opsional (Settings); kosong = Stage 5 & "Cek Audio" fallback ke Gemini. */
-export const DEEPGRAM_KEY_STORAGE_KEY = 'custom_deepgram_key';
-
 /**
- * Ambil semua Deepgram API key opsional yang tersimpan di localStorage.
- * @returns Array key; kosong bila belum diatur.
- */
-export function getCustomDeepgramKeys(): string[] {
-  return parseGeminiApiKeys(safeGetItem(DEEPGRAM_KEY_STORAGE_KEY));
-}
-
-/**
- * Ambil Deepgram API key pertama yang tersimpan di localStorage.
- * @returns Key pertama atau '' bila kosong.
- */
-export function getCustomDeepgramKey(): string {
-  return getCustomDeepgramKeys()[0] || '';
-}
-
-/**
- * Simpan daftar Deepgram API key opsional (satu per baris) atau hapus bila kosong.
- */
-export function saveCustomDeepgramKey(key: string): void {
-  const normalized = parseGeminiApiKeys(key).join('\n');
-  if (normalized) safeSetItem(DEEPGRAM_KEY_STORAGE_KEY, normalized);
-  else safeRemoveItem(DEEPGRAM_KEY_STORAGE_KEY);
-}
-
-/** Groq API Key opsional (Settings); kosong = fallback ke env server lalu Deepgram/Gemini. */
-export const GROQ_KEY_STORAGE_KEY = 'custom_groq_key';
-
-/**
- * Ambil semua Groq API key opsional yang tersimpan di localStorage.
- * @returns Array key; kosong bila belum diatur.
- */
-export function getCustomGroqKeys(): string[] {
-  return parseGeminiApiKeys(safeGetItem(GROQ_KEY_STORAGE_KEY));
-}
-
-/**
- * Ambil Groq API key pertama yang tersimpan di localStorage.
- * @returns Key pertama atau '' bila kosong.
- */
-export function getCustomGroqKey(): string {
-  return getCustomGroqKeys()[0] || '';
-}
-
-/**
- * Simpan daftar Groq API key opsional (satu per baris) atau hapus bila kosong.
- */
-export function saveCustomGroqKey(key: string): void {
-  const normalized = parseGeminiApiKeys(key).join('\n');
-  if (normalized) safeSetItem(GROQ_KEY_STORAGE_KEY, normalized);
-  else safeRemoveItem(GROQ_KEY_STORAGE_KEY);
-}
-
-/**
- * Samarkan semua API key Gemini/Deepgram/Groq (plus extraSecrets) dalam teks bebas.
+ * Samarkan semua API key Gemini (plus extraSecrets) dalam teks bebas.
  * @returns Teks yang aman ditampilkan atau dicatat ke log.
  */
 export function maskApiKeysInText(text: string, extraSecrets: Iterable<string> = []): string {
   return maskApiKeyValues(text, [
     ...getCustomStoredApiKeys(),
-    ...getCustomDeepgramKeys(),
-    ...getCustomGroqKeys(),
     ...extraSecrets,
   ]);
 }
@@ -2052,280 +1982,12 @@ function toWavFile(blob: Blob, sourceName: string, suffix = ''): File {
   return new File([blob], `${base}${suffix}.wav`, { type: 'audio/wav' });
 }
 
-interface DeepgramUtterance {
-  startSec?: number;
-  speaker?: number;
-  text?: string;
-}
-
 /**
  * Format detik menjadi timestamp `MM:SS` (menit bisa >59) untuk baris transkrip.
  */
-function formatDeepgramTimestamp(sec: number): string {
+function formatTranscriptTimestamp(sec: number): string {
   const total = Math.max(0, Math.floor(sec || 0));
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
-}
-
-/**
- * Transkripsi Deepgram Nova-3 via /api/deepgram/transcribe untuk rentang [startSec, endSec]:
- * WAV 16 kHz mono diiris 120 dtk (overlap 3 dtk, ~3,84 MB per chunk untuk batas Vercel),
- * maksimal 3 chunk berjalan bersamaan, keyterm BRI dari skrip (endpoint membatasi 100),
- * format `[MM:SS] Speaker N: teks`.
- * Kunci kosong -> ''. Endpoint gagal -> throw (pemanggil fallback ke Gemini).
- */
-async function transcribeWithDeepgram(params: {
-  sourceFile: File;
-  startSec: number;
-  endSec: number;
-  guidesText: string;
-  signal?: AbortSignal;
-  onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
-}): Promise<string> {
-  const apiKeys = getCustomDeepgramKeys();
-  if (apiKeys.length === 0) return '';
-  let keyIdx = 0;
-  const { sourceFile, startSec, endSec, signal } = params;
-  if (!(endSec > startSec)) return '';
-  const ranges: { startSec: number; endSec: number }[] = [];
-  for (let s = startSec; s < endSec; s += 117) {
-    ranges.push({ startSec: s, endSec: Math.min(s + 120, endSec) });
-  }
-  const genericKeyterms = new Set(['FILE', 'PANDUAN', 'ROLEPLAY', 'SCRIPT', 'CHECKLIST']);
-  const keytermParams = new URLSearchParams();
-  // Istilah inti BRI selalu di-seed pertama; kata kunci skrip mengisi sisa kuota endpoint (maks 100).
-  const coreKeyterms = ['Bank BRI', 'bertransaksi', 'BRImo', 'QLola', 'QRIS', 'IKO', 'BritAma', 'Reksadana', 'Tabungan Emas'];
-  const seenKeyterms = new Set<string>();
-  const persistentGlossary = await getPersistentGlossary().catch(() => [] as string[]);
-  for (const term of [
-    ...coreKeyterms,
-    ...persistentGlossary,
-    ...extractScriptKeywords(params.guidesText || '', 100),
-  ]) {
-    const t = term.trim();
-    const key = t.toLowerCase();
-    if (!t || genericKeyterms.has(t.toUpperCase()) || seenKeyterms.has(key)) continue;
-    seenKeyterms.add(key);
-    keytermParams.append('keyterm', t);
-    if (seenKeyterms.size >= 100) break;
-  }
-  const qs = keytermParams.toString();
-  const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
-  // Maksimal 3 chunk bersamaan; hasil disimpan per indeks rentang agar urutan kronologis tetap
-  // terjaga saat baris dirakit dan dideduplikasi di bawah, walau chunk selesai tidak berurutan.
-  const chunkResults: Array<{ utterances: DeepgramUtterance[]; fullText: string } | undefined> =
-    new Array(ranges.length);
-  let nextChunkIndex = 0;
-  let firstChunkError: unknown;
-  const runChunk = async (): Promise<void> => {
-    while (firstChunkError === undefined) {
-      const i = nextChunkIndex++;
-      if (i >= ranges.length) return;
-      const range = ranges[i];
-      try {
-        params.onChunk?.(i + 1, ranges.length, range.startSec, range.endSec);
-        const slice = await extractAudioBlobFromVideo(decodedAudio, {
-          start: range.startSec,
-          end: range.endSec,
-        });
-        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        let res: Response;
-        for (;;) {
-          const usedKeyIdx = keyIdx;
-          res = await fetch(`/api/deepgram/transcribe${qs ? `?${qs}` : ''}`, {
-            method: 'POST',
-            headers: { 'x-deepgram-key': apiKeys[usedKeyIdx], 'Content-Type': 'audio/wav' },
-            body: slice,
-            signal,
-          });
-          if (res.ok) break;
-          if (
-            (res.status === 401 || res.status === 403 || res.status === 429) &&
-            usedKeyIdx < apiKeys.length - 1
-          ) {
-            if (keyIdx === usedKeyIdx) keyIdx++;
-            continue;
-          }
-          throw new Error(`Deepgram HTTP ${res.status}`);
-        }
-        const data = (await res.json().catch(() => null)) as {
-          utterances?: DeepgramUtterance[];
-          fullText?: string;
-        } | null;
-        chunkResults[i] = {
-          utterances: data?.utterances ?? [],
-          fullText: (data?.fullText || '').trim(),
-        };
-      } catch (err) {
-        if (firstChunkError === undefined) firstChunkError = err;
-        return;
-      }
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(3, ranges.length) }, () => runChunk()));
-  if (firstChunkError !== undefined) throw firstChunkError;
-
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  for (let i = 0; i < ranges.length; i++) {
-    const range = ranges[i];
-    const result = chunkResults[i];
-    if (!result) continue;
-    if (result.utterances.length === 0) {
-      if (result.fullText && !seen.has(result.fullText)) {
-        seen.add(result.fullText);
-        lines.push(result.fullText);
-      }
-      continue;
-    }
-    for (const u of result.utterances) {
-      const text = (u.text || '').trim();
-      if (!text) continue;
-      const line = `[${formatDeepgramTimestamp(range.startSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
-      const key = line.replace(/\s+/g, ' ');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      lines.push(line);
-    }
-  }
-  return lines.join('\n').trim();
-}
-
-// Batas payload request Vercel Function adalah ~4.5 MB; jaga <= 3.5 MB agar tidak kena 413.
-const MAX_GROQ_WAV_BYTES = Math.floor(3.5 * 1024 * 1024);
-
-/**
- * Transkripsi Groq Whisper (`whisper-large-v3`) via /api/groq/transcribe untuk rentang [startSec, endSec]:
- * WAV diiris dalam chunk < 20 MB agar aman di bawah batas 25 MB Groq,
- * memakai kunci `custom_groq_key` atau fallback env server. Endpoint gagal -> throw agar fallback ke Deepgram/Gemini.
- * VAD lokal (Silero) melewati chunk diam total; VAD gagal (`null`) -> chunk penuh seperti semula.
- */
-async function transcribeWithGroqWhisper(params: {
-  sourceFile: File;
-  startSec: number;
-  endSec: number;
-  guidesText?: string;
-  signal?: AbortSignal;
-  onChunk?: (chunkIndex: number, chunkCount: number, startSec: number, endSec: number) => void;
-}): Promise<string> {
-  const { sourceFile, startSec, endSec, signal } = params;
-  if (!(endSec > startSec)) return '';
-  const apiKeys = getCustomGroqKeys();
-  let keyIdx = 0;
-  // Kata kunci skrip (maks 20) + glosarium persisten dikirim sebagai prompt domain agar istilah BRI tidak salah dengar.
-  const persistentGlossary = await getPersistentGlossary().catch(() => [] as string[]);
-  const scriptKeywords = [...persistentGlossary, ...extractScriptKeywords(params.guidesText || '', 20)]
-    .join(', ')
-    .replace(/\s+/g, ' ')
-    .slice(0, 200)
-    .trim();
-  const queue: { startSec: number; endSec: number }[] = [];
-  for (let s = startSec; s < endSec; s += 357) {
-    queue.push({ startSec: s, endSec: Math.min(s + 360, endSec) });
-  }
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  const decodedAudio = await getCachedDecodedAudioBuffer(sourceFile);
-  let processed = 0;
-
-  // Satu irisan -> /api/groq/transcribe; timestamp utterance digeser dari offsetSec irisan itu.
-  const transcribeSlice = async (
-    slice: Blob,
-    offsetSec: number,
-    map?: ConcatSpeechMapEntry[]
-  ): Promise<void> => {
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    let res: Response;
-    for (;;) {
-      const headers: Record<string, string> = { 'Content-Type': 'audio/wav' };
-      const apiKey = apiKeys[keyIdx];
-      if (apiKey) headers['x-groq-key'] = apiKey;
-      if (scriptKeywords) headers['x-groq-prompt'] = scriptKeywords;
-      res = await fetch('/api/groq/transcribe', {
-        method: 'POST',
-        headers,
-        body: slice,
-        signal,
-      });
-      if (res.ok) break;
-      if ((res.status === 401 || res.status === 403 || res.status === 429) && keyIdx < apiKeys.length - 1) {
-        keyIdx++;
-        continue;
-      }
-      throw new Error(`Groq Whisper HTTP ${res.status}`);
-    }
-    const data = (await res.json().catch(() => null)) as {
-      utterances?: DeepgramUtterance[];
-      transcript?: string;
-      fullText?: string;
-    } | null;
-    const utterances = data?.utterances ?? [];
-    if (utterances.length === 0) {
-      const fallbackText = (data?.transcript || data?.fullText || '').trim();
-      if (fallbackText && !seen.has(fallbackText)) {
-        seen.add(fallbackText);
-        lines.push(fallbackText);
-      }
-      return;
-    }
-    for (const u of utterances) {
-      const text = (u.text || '').trim();
-      if (!text) continue;
-      const line = `[${formatDeepgramTimestamp(map ? remapConcatTimestamp(Number(u.startSec) || 0, map) : offsetSec + (Number(u.startSec) || 0))}] Speaker ${Math.trunc(Number(u.speaker) || 0)}: ${text}`;
-      const key = line.replace(/\s+/g, ' ');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      lines.push(line);
-    }
-  };
-
-  while (queue.length > 0) {
-    const range = queue.shift()!;
-    const speechSegments = await detectSpeechSegments(decodedAudio, {
-      start: range.startSec,
-      end: range.endSec,
-    });
-    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (speechSegments !== null && speechSegments.length === 0) {
-      processed += 1;
-      params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
-      continue;
-    }
-    if (speechSegments !== null) {
-      processed += 1;
-      params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
-      // Semua segmen bicara satu chunk dirakit menjadi 1 WAV gabungan (1 request Groq),
-      // bukan request per segmen; hanya dibagi dua bila WAV gabungan melewati batas Groq.
-      const sendSpeechSegments = async (
-        segments: Array<{ startSec: number; endSec: number }>
-      ): Promise<void> => {
-        if (segments.length === 0) return;
-        const { blob, map } = await extractConcatenatedSpeechWav(decodedAudio, segments);
-        if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-        if (blob.size > MAX_GROQ_WAV_BYTES && segments.length > 1) {
-          const mid = Math.floor(segments.length / 2);
-          await sendSpeechSegments(segments.slice(0, mid));
-          await sendSpeechSegments(segments.slice(mid));
-          return;
-        }
-        await transcribeSlice(blob, 0, map);
-      };
-      await sendSpeechSegments(speechSegments);
-      continue;
-    }
-    const slice = await extractAudioBlobFromVideo(decodedAudio, { start: range.startSec, end: range.endSec });
-    if (slice.size > MAX_GROQ_WAV_BYTES && range.endSec - range.startSec > 10) {
-      const mid = Math.floor((range.startSec + range.endSec) / 2);
-      queue.unshift(
-        { startSec: range.startSec, endSec: mid },
-        { startSec: Math.max(range.startSec, mid - 3), endSec: range.endSec }
-      );
-      continue;
-    }
-    processed += 1;
-    params.onChunk?.(processed, processed + queue.length, range.startSec, range.endSec);
-    await transcribeSlice(slice, range.startSec);
-  }
-  return lines.join('\n').trim();
 }
 
 const GEMINI_TRANSCRIBE_MAX_DIARIZATION_SEC = 15 * 60;
@@ -2442,7 +2104,7 @@ function normalizeGeminiTranscribeResponse(
       return words
         .map((w) => {
           const text = w.text.trim();
-          return text ? `[${formatDeepgramTimestamp(offsetSec)}] ${w.speaker}: ${text}` : '';
+          return text ? `[${formatTranscriptTimestamp(offsetSec)}] ${w.speaker}: ${text}` : '';
         })
         .filter(Boolean)
         .join('\n')
@@ -2460,7 +2122,7 @@ function normalizeGeminiTranscribeResponse(
     const flush = () => {
       if (currentWords.length === 0) return;
       lines.push(
-        `[${formatDeepgramTimestamp(currentStartSec)}] ${currentSpeaker}: ${currentWords.join(' ')}`
+        `[${formatTranscriptTimestamp(currentStartSec)}] ${currentSpeaker}: ${currentWords.join(' ')}`
       );
       currentWords = [];
     };
@@ -2496,7 +2158,7 @@ function normalizeGeminiTranscribeResponse(
     .filter(Boolean);
   if (paragraphs.every((line) => line.startsWith('['))) return paragraphs.join('\n').trim();
   return paragraphs
-    .map((line) => `[${formatDeepgramTimestamp(offsetSec)}] Speaker 0: ${line}`)
+    .map((line) => `[${formatTranscriptTimestamp(offsetSec)}] Speaker 0: ${line}`)
     .join('\n')
     .trim();
 }
@@ -2508,9 +2170,9 @@ function normalizeGeminiTranscribeResponse(
  * untuk klip <= 15 menit (diarization dihilangkan bila lebih panjang; mode `smart` tidak dipakai).
  * `custom_vocabulary` berasal dari `buildCustomVocabulary()` (glosarium persisten + istilah
  * salah dengar dari koreksi auditor). Timeout 45 dtk per percobaan membatasi transcribe retry agar
- * gagal cepat ke fallback Deepgram/Groq/Gemini alih-alih menggantung; retry 3x exponential backoff
+ * gagal cepat ke fallback transkripsi Gemini audio-only alih-alih menggantung; retry 3x exponential backoff
  * (5/10/20 dtk) pada 503/429/500 via `executeWithModelBackoffRetry`. Key Gemini kosong -> ''.
- * Gagal -> throw (pemanggil fallback ke Deepgram/Groq); pesan error selalu di-mask, kunci mentah
+ * Gagal -> throw (pemanggil fallback ke Gemini audio-only); pesan error selalu di-mask, kunci mentah
  * tidak pernah dicatat.
  */
 async function transcribeWithGeminiTranscribe(params: {
@@ -3110,12 +2772,8 @@ async function generateDirectContent(params: {
       }
     }
     // Prioritas transkripsi audio-only: Gemini Transcribe 1 sebagai transkripsi utama;
-    // bila gagal, Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi, satu STT bila
-    // hanya satu kunci terisi, lalu jalur transkripsi Gemini di bawah bila semua gagal.
+    // bila gagal atau terpotong, langsung beralih ke jalur transkripsi audio-only Gemini di bawah.
     if (sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0) {
-      let sttProviderLabel = '';
-      const hasGroq = getCustomGroqKeys().length > 0;
-      const hasDeepgram = getCustomDeepgramKeys().length > 0;
       const fullEndSec = Math.floor(durationSeconds);
       try {
         const primaryText = await transcribeWithGeminiTranscribe({
@@ -3151,12 +2809,11 @@ async function generateDirectContent(params: {
             stage(
               5,
               'Transkripsi audio-only',
-              `Transkrip Gemini Transcribe terpotong di ${maxTsSec} dtk dari ${fullEndSec} dtk; beralih ke fallback transkripsi...`
+              `Transkrip Gemini Transcribe terpotong di ${maxTsSec} dtk dari ${fullEndSec} dtk; beralih ke transkripsi audio Gemini...`
             );
             audioText = '';
           } else {
             audioText = primaryText;
-            sttProviderLabel = 'Gemini Transcribe 1';
           }
         }
       } catch (err) {
@@ -3164,143 +2821,8 @@ async function generateDirectContent(params: {
         stage(
           5,
           'Transkripsi audio-only',
-          'Transkripsi Gemini Transcribe gagal; beralih ke Deepgram/Groq...'
+          'Transkripsi Gemini Transcribe gagal; beralih ke transkripsi audio Gemini...'
         );
-      }
-      const runGroq = () =>
-        transcribeWithGroqWhisper({
-          sourceFile,
-          startSec: 0,
-          endSec: fullEndSec,
-          guidesText,
-          signal,
-          onChunk: (i, n, s, e) =>
-            stage(5, 'Transkripsi audio-only', `Groq Whisper audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
-        });
-      const runDeepgram = () =>
-        transcribeWithDeepgram({
-          sourceFile,
-          startSec: 0,
-          endSec: fullEndSec,
-          guidesText,
-          signal,
-          onChunk: (i, n, s, e) =>
-            stage(5, 'Transkripsi audio-only', `Deepgram Nova-3 audio ${i}/${n}: mentranskripsikan ${s}-${e} dtk...`),
-        });
-      if (!audioText && hasGroq && hasDeepgram) {
-        stage(
-          5,
-          'Transkripsi audio-only',
-          'Dual-STT: Deepgram Nova-3 dan Groq Whisper berjalan bersamaan untuk saling memeriksa...'
-        );
-        const [groqResult, deepgramResult] = await Promise.allSettled([runGroq(), runDeepgram()]);
-        if (
-          groqResult.status === 'rejected' &&
-          groqResult.reason instanceof DOMException &&
-          groqResult.reason.name === 'AbortError'
-        ) {
-          throw groqResult.reason;
-        }
-        if (
-          deepgramResult.status === 'rejected' &&
-          deepgramResult.reason instanceof DOMException &&
-          deepgramResult.reason.name === 'AbortError'
-        ) {
-          throw deepgramResult.reason;
-        }
-        const groqText = groqResult.status === 'fulfilled' ? groqResult.value.trim() : '';
-        const dgText = deepgramResult.status === 'fulfilled' ? deepgramResult.value.trim() : '';
-        if (groqText && dgText) {
-          audioText = `[TRANSKRIP A — DEEPGRAM NOVA-3 (Pembicara & Timestamp)]\n${dgText}\n\n[TRANSKRIP B — GROQ WHISPER LARGE-V3 (Pembanding Kata)]\n${groqText}`;
-          sttProviderLabel = 'Dual-STT (Deepgram + Groq)';
-        } else if (dgText) {
-          audioText = dgText;
-          sttProviderLabel = 'Deepgram';
-        } else if (groqText) {
-          audioText = groqText;
-          sttProviderLabel = 'Groq Whisper';
-        } else {
-          stage(5, 'Transkripsi audio-only', 'Dual-STT gagal; beralih ke transkripsi Gemini...');
-          audioText = '';
-        }
-      } else if (!audioText && hasGroq) {
-        try {
-          audioText = await runGroq();
-          if (audioText) sttProviderLabel = 'Groq Whisper';
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') throw err;
-          stage(
-            5,
-            'Transkripsi audio-only',
-            'Transkripsi Groq Whisper gagal; beralih ke transkripsi Gemini...'
-          );
-          audioText = '';
-        }
-      } else if (!audioText && hasDeepgram) {
-        try {
-          audioText = await runDeepgram();
-          if (audioText) sttProviderLabel = 'Deepgram';
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') throw err;
-          stage(
-            5,
-            'Transkripsi audio-only',
-            'Transkripsi Deepgram gagal; beralih ke transkripsi Gemini...'
-          );
-          audioText = '';
-        }
-      }
-      // STT = ground truth verbatim; Gemini hanya memoles ejaan/label peran (audio dilampirkan).
-      // Transkrip utama Gemini Transcribe sudah verbatim terformat -> tidak dipoles ulang (LLM).
-      // Gagal/kosong -> audioText dikosongkan agar jalur transkripsi Gemini di bawah berjalan.
-      if (audioText && sttProviderLabel !== 'Gemini Transcribe 1') {
-        const provider = sttProviderLabel || 'STT';
-        try {
-          stage(
-            5,
-            'Transkripsi audio-only',
-            `Memoles transkrip ${provider} dengan Gemini (perbaikan ejaan & label Petugas/Nasabah)...`
-          );
-          const polished = (
-            await callDirectGemini({
-              apiKey,
-              modelPresetId,
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    {
-                      fileData: {
-                        fileUri: audioFileUri || fileUri,
-                        mimeType: audioMimeType || (audioFileUri ? 'audio/wav' : mimeType),
-                      },
-                    },
-                    { text: buildTranscriptPolishPrompt(audioText, { guidesText }) },
-                  ],
-                },
-              ],
-              // Polish hanya perbaikan ejaan/label (metadata ringan): LOW agar selesai cepat & hemat.
-              thinkingLevel: metadataThinkingLevel,
-              temperature: 0.1,
-              signal,
-              onWaitProgress: (sec) =>
-                stage(
-                  5,
-                  'Transkripsi audio-only',
-                  `Memoles transkrip ${provider} dengan Gemini... menunggu respons Gemini ${sec} dtk (timeout 120 dtk)...`
-                ),
-            })
-          ).trim();
-          audioText = polished || '';
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') throw err;
-          stage(
-            5,
-            'Transkripsi audio-only',
-            `Pemolesan transkrip ${provider} dengan Gemini gagal; beralih ke transkripsi Gemini...`
-          );
-          audioText = '';
-        }
       }
     }
     if (!audioText) {
@@ -3438,8 +2960,6 @@ async function generateDirectContent(params: {
 
   // Paralel hanya bila Stage 3-4 dan Stage 5 sama-sama belum tersimpan di checkpoint dan
   // mode bukan visual_inspection; jalur checkpoint/visual_inspection tetap sekuensial di bawah.
-  let degradedVisualOnlySkip = false;
-  const hasActiveCustomFallback = getActiveCustomEndpoints(loadCustomEndpointConfig()).length > 0;
   const shouldRunVisualAndAudioInParallel =
     params.auditMode !== 'visual_inspection' && !visualText && !audioText;
   if (shouldRunVisualAndAudioInParallel) {
@@ -3456,25 +2976,10 @@ async function generateDirectContent(params: {
     if (visualRes.status === 'fulfilled' && visualRes.value) {
       visualText = visualRes.value;
     } else if (visualRes.status === 'rejected') {
-      const vErr = visualRes.reason;
-      if (vErr instanceof DOMException && vErr.name === 'AbortError') throw vErr;
-      if (audioText && hasActiveCustomFallback) {
-        degradedVisualOnlySkip = true;
-        visualText =
-          '[Observasi visual dilewati sementara karena server visual Gemini sedang sibuk (503) — evaluasi dilanjutkan berbasis transkrip audio lengkap via Layanan AI Tambahan.]';
-        stage(
-          4,
-          'Observasi visual & gerakan',
-          'Server visual Gemini sibuk (503); melanjutkan penilaian dengan transkrip audio + Layanan AI Tambahan...'
-        );
-      } else {
-        throw vErr;
-      }
+      throw visualRes.reason;
     }
     if (audioRes.status === 'rejected') {
-      const aErr = audioRes.reason;
-      if (aErr instanceof DOMException && aErr.name === 'AbortError') throw aErr;
-      throw aErr;
+      throw audioRes.reason;
     }
   } else {
     if (visualText) {
@@ -3485,23 +2990,7 @@ async function generateDirectContent(params: {
       );
       onProgress?.(68);
     } else {
-      try {
-        visualText = await runVisualObservation();
-      } catch (vErr) {
-        if (vErr instanceof DOMException && vErr.name === 'AbortError') throw vErr;
-        if (audioText && hasActiveCustomFallback) {
-          degradedVisualOnlySkip = true;
-          visualText =
-            '[Observasi visual dilewati sementara karena server visual Gemini sedang sibuk (503) — evaluasi dilanjutkan berbasis transkrip audio lengkap via Layanan AI Tambahan.]';
-          stage(
-            4,
-            'Observasi visual & gerakan',
-            'Server visual Gemini sibuk (503); melanjutkan penilaian dengan transkrip audio + Layanan AI Tambahan...'
-          );
-        } else {
-          throw vErr;
-        }
-      }
+      visualText = await runVisualObservation();
     }
     if (audioText) {
       stage(
@@ -3613,69 +3102,12 @@ async function generateDirectContent(params: {
         auditMode: params.auditMode,
         decisionHints,
       });
-      const customEndpointConfig = loadCustomEndpointConfig();
-      const activeCustomEndpoints = getActiveCustomEndpoints(customEndpointConfig);
-      for (let epIdx = 0; epIdx < activeCustomEndpoints.length; epIdx++) {
-        const ep = activeCustomEndpoints[epIdx];
-        const hasMore = epIdx < activeCustomEndpoints.length - 1;
-        stage(
-          6,
-          'Cross-check kesesuaian skrip',
-          `Cabang A (teks/transkrip): mengaudit lewat ${ep.preset} (${ep.model}) [${epIdx + 1}/${activeCustomEndpoints.length}]...`
-        );
-        // Satu percobaan per entri: endpoint yang mati/limit langsung dialihkan ke
-        // cadangan berikutnya di daftar, lalu ke Gemini bila semua entri gagal.
-        try {
-          const raw = await callCustomChatCompletion(ep, {
-            systemPrompt: systemText,
-            userPrompt: textBranchPrompt,
-            signal,
-            timeoutMs: 90_000,
-            temperature: 0.1,
-          });
-          const parsed = tryParsePass2TextBranchJson(raw);
-          if (!parsed) {
-            throw new AnalyzeHttpError(
-              'truncated_json: JSON Cabang A (custom endpoint) tidak dapat diuraikan.',
-              502,
-              'truncated_json'
-            );
-          }
-          return parsed;
-        } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') throw err;
-          const status = err instanceof CustomEndpointError ? err.status : undefined;
-          const code = err instanceof CustomEndpointError ? err.code : 'custom_endpoint_failed';
-          const rawMessage = err instanceof Error ? err.message : String(err || 'tidak diketahui');
-          const maskedMessage = maskApiKeysInText(
-            maskSecret(rawMessage, ep.apiKey),
-            [apiKey]
-          ).slice(0, 300);
-          console.warn(
-            `[EvalFallback] Custom endpoint #${epIdx + 1} (${ep.preset}/${ep.model}) Cabang A gagal (${code}${status ? `/${status}` : ''}): ${maskedMessage}`
-          );
-          stage(
-            6,
-            'Cross-check kesesuaian skrip',
-            hasMore
-              ? `Cabang A: ${ep.preset} (${ep.model}) gagal (${code}${status ? ` ${status}` : ''}). Mencoba cadangan berikutnya...`
-              : `Cabang A: semua custom endpoint gagal (${code}${status ? ` ${status}` : ''}). Beralih otomatis ke Gemini...`
-          );
-        }
-      }
       return await runGeminiTextBranch(textBranchPrompt);
     } finally {
       logEvalTimer('Stage 6 Branch A (text)', startedAt);
     }
   };
   const runVisualBranch = async (): Promise<Pass2VisualBranchJson> => {
-    if (degradedVisualOnlySkip) {
-      throw new AnalyzeHttpError(
-        'Observasi visual dilewati sementara karena server visual Gemini sedang sibuk (503).',
-        503,
-        'gemini_visual_skipped_503'
-      );
-    }
     const startedAt = Date.now();
     try {
     const visualObservation = `${visualText}${visionTelemetry ? `\n\nTELEMETRI VISUAL OBJEKTIF (MEDIAPIPE)\n${visionTelemetry}` : ''}`;
@@ -3841,9 +3273,7 @@ export async function recheckAudioSegment(
   const paddedEndSec = dur && Number.isFinite(dur) && dur > 0 ? Math.min(dur, endSec + 4) : endSec + 4;
 
   // Prioritas "Cek Audio": Gemini Transcribe 1 sebagai transkripsi utama klip berpadding;
-  // bila gagal, Dual-STT paralel (Deepgram + Groq) bila kedua kunci terisi, satu STT bila
-  // hanya satu kunci terisi, lalu Gemini audio-only bila semua gagal/tidak ada kunci;
-  // klip audio diberi padding +-4 dtk agar STT mendapat konteks sekitar tanpa halusinasi klip pendek.
+  // bila gagal, langsung fallback ke Gemini audio-only.
   try {
     const primaryText = await transcribeWithGeminiTranscribe({
       sourceFile: file,
@@ -3854,57 +3284,7 @@ export async function recheckAudioSegment(
     });
     if (primaryText) return `[Engine: Gemini Transcribe 1]\n${primaryText}`;
   } catch {
-    // Transkripsi utama gagal -> lanjut ke fallback Deepgram/Groq/Gemini di bawah.
-  }
-
-  let sttText = '';
-  let engineTag: 'Dual-STT' | 'Groq Whisper' | 'Deepgram' | 'Gemini Audio' = 'Gemini Audio';
-  const hasGroq = getCustomGroqKeys().length > 0;
-  const hasDeepgram = getCustomDeepgramKeys().length > 0;
-  const runGroq = () =>
-    transcribeWithGroqWhisper({
-      sourceFile: file,
-      startSec: paddedStartSec,
-      endSec: paddedEndSec,
-      guidesText,
-    });
-  const runDeepgram = () =>
-    transcribeWithDeepgram({
-      sourceFile: file,
-      startSec: paddedStartSec,
-      endSec: paddedEndSec,
-      guidesText,
-    });
-  if (hasGroq && hasDeepgram) {
-    const [groqResult, deepgramResult] = await Promise.allSettled([runGroq(), runDeepgram()]);
-    const groqText = groqResult.status === 'fulfilled' ? groqResult.value.trim() : '';
-    const dgText = deepgramResult.status === 'fulfilled' ? deepgramResult.value.trim() : '';
-    if (groqText && dgText) {
-      sttText = `[TRANSKRIP A — DEEPGRAM NOVA-3 (Pembicara & Timestamp)]\n${dgText}\n\n[TRANSKRIP B — GROQ WHISPER LARGE-V3 (Pembanding Kata)]\n${groqText}`;
-      engineTag = 'Dual-STT';
-    } else if (dgText) {
-      sttText = dgText;
-      engineTag = 'Deepgram';
-    } else if (groqText) {
-      sttText = groqText;
-      engineTag = 'Groq Whisper';
-    } else {
-      sttText = '';
-    }
-  } else if (hasGroq) {
-    try {
-      sttText = await runGroq();
-      if (sttText) engineTag = 'Groq Whisper';
-    } catch {
-      sttText = '';
-    }
-  } else if (hasDeepgram) {
-    try {
-      sttText = await runDeepgram();
-      if (sttText) engineTag = 'Deepgram';
-    } catch {
-      sttText = '';
-    }
+    // Transkripsi utama gagal -> lanjut ke Gemini audio-only di bawah.
   }
 
   let sliceFileName: string | undefined;
@@ -3949,40 +3329,15 @@ export async function recheckAudioSegment(
         modelLabel,
         onStatus: () => {},
       });
-    if (!sttText) {
-      const geminiOut = (
-        await withRetry(
-          buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
-        )
-      ).trim();
-      return `[Engine: Gemini Audio]\n${geminiOut}`;
-    }
-    try {
-      const polished = (
-        await withRetry(
-          buildTranscriptPolishPrompt(sttText, {
-            guidesText,
-            startSec: paddedStartSec,
-            endSec: paddedEndSec,
-            targetStartSec: startSec,
-            targetEndSec: endSec,
-          })
-        )
-      ).trim();
-      if (polished) return `[Engine: ${engineTag}]\n${polished}`;
-      throw new Error('empty_response: Pemolesan transkrip STT tidak menghasilkan teks.');
-    } catch {
-      // Pemolesan gagal -> dengar ulang Gemini murni (tidak pernah menampilkan teks mentah STT).
-      const geminiOut = (
-        await withRetry(
-          buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
-        )
-      ).trim();
-      return `[Engine: Gemini Audio]\n${geminiOut}`;
-    }
+    const geminiOut = (
+      await withRetry(
+        buildTargetedReverifyPrompt({ startSec, endSec, reason }, reason, guidesText)
+      )
+    ).trim();
+    return `[Engine: Gemini Audio]\n${geminiOut}`;
   } catch (err) {
     if (err instanceof Error) {
-      err.message = maskApiKeysInText(err.message, [apiKey, ...getCustomDeepgramKeys(), ...getCustomGroqKeys()]);
+      err.message = maskApiKeysInText(err.message, [apiKey]);
     }
     throw err;
   } finally {

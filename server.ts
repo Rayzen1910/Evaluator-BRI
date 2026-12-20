@@ -29,7 +29,6 @@ import {
   handleUploadChunk,
   handleUploadInit,
 } from "./src/lib/evaluateHandlers";
-import { handleDeepgramTranscribe } from "./api/deepgram/transcribe";
 
 const PORT = 3000;
 const app = express();
@@ -126,7 +125,6 @@ mountWebHandler("post", "/api/evaluate/upload-chunk", handleUploadChunk);
 mountWebHandler("get", "/api/evaluate/file-status", handleFileStatus);
 mountWebHandler("post", "/api/evaluate/analyze", handleAnalyzeStream);
 mountWebHandler("post", "/api/evaluate/file-delete", handleFileDelete);
-mountWebHandler("post", "/api/deepgram/transcribe", handleDeepgramTranscribe);
 
 app.use(express.json({ limit: "10mb" }));
 
