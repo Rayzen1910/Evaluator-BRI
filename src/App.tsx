@@ -5071,16 +5071,48 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          const hasExistingKey = Boolean(customEndpointSaved.apiKey.trim());
-                          const isReplacingKey =
-                            hasExistingKey &&
-                            customEndpointDraft.apiKey.trim() !== customEndpointSaved.apiKey.trim();
-                          if (isReplacingKey && !confirmOverwriteCustomEndpoint) {
-                            setConfirmOverwriteCustomEndpoint(true);
-                            setConfirmDeleteCustomEndpoint(false);
-                            return;
+                          const baseUrl = customEndpointDraft.baseUrl.trim();
+                          const apiKey = customEndpointDraft.apiKey.trim();
+                          const model = customEndpointDraft.model.trim();
+                          const currentEntries = Array.isArray(customEndpointDraft.entries)
+                            ? customEndpointDraft.entries
+                            : [];
+                          let nextEntries = [...currentEntries];
+                          let message = '';
+                          if (baseUrl && apiKey && model) {
+                            const existingIdx = nextEntries.findIndex(
+                              (e) =>
+                                e.baseUrl.trim() === baseUrl &&
+                                e.apiKey.trim() === apiKey &&
+                                e.model.trim() === model
+                            );
+                            if (existingIdx >= 0) {
+                              nextEntries[existingIdx] = {
+                                ...nextEntries[existingIdx],
+                                enabled: true,
+                                preset: customEndpointDraft.preset,
+                              };
+                              message = `Endpoint #${existingIdx + 1} (${CUSTOM_ENDPOINT_PRESETS[customEndpointDraft.preset].label} / ${model}) diperbarui & aktif.`;
+                            } else {
+                              nextEntries.push({
+                                id: `ep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                enabled: true,
+                                preset: customEndpointDraft.preset,
+                                baseUrl,
+                                apiKey,
+                                model,
+                              });
+                              message = `Berhasil ditumpuk ke daftar (#${nextEntries.length}: ${CUSTOM_ENDPOINT_PRESETS[customEndpointDraft.preset].label} / ${model}).`;
+                            }
+                          } else {
+                            message = customEndpointDraft.enabled
+                              ? 'Pengaturan disimpan.'
+                              : 'Pengaturan disimpan dalam keadaan nonaktif.';
                           }
-                          saveCustomEndpointConfig(customEndpointDraft);
+                          saveCustomEndpointConfig({
+                            ...customEndpointDraft,
+                            entries: nextEntries,
+                          });
                           const nextSaved = loadCustomEndpointConfig();
                           setCustomEndpointSaved(nextSaved);
                           setCustomEndpointDraft(nextSaved);
@@ -5088,17 +5120,15 @@ export default function App() {
                           setConfirmDeleteCustomEndpoint(false);
                           setCustomEndpointFeedback({
                             type: 'success',
-                            text: nextSaved.enabled
-                              ? 'Pengaturan berhasil disimpan dan siap dipakai di perangkat ini.'
-                              : 'Pengaturan disimpan dalam keadaan nonaktif.',
+                            text: message,
                           });
                         }}
                         className="min-h-[40px] px-gutter-md rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center justify-center gap-1.5 hover:opacity-95 active:scale-[0.98] transition-all"
                       >
                         <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                          save
+                          add_circle
                         </span>
-                        <span>Simpan</span>
+                        <span>Simpan / Tambah</span>
                       </button>
 
                       <button
@@ -5178,6 +5208,120 @@ export default function App() {
                         <span>Hapus</span>
                       </button>
                     </div>
+
+                    {(customEndpointDraft.entries?.length ?? 0) > 0 && (
+                      <div className="rounded border border-outline-variant bg-surface-container-lowest p-gutter-sm flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-label-sm text-on-surface">
+                            Daftar Tumpukan Endpoint ({customEndpointDraft.entries?.length ?? 0})
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant">
+                            Dicoba berurutan dari #1 ke bawah
+                          </span>
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                          {(customEndpointDraft.entries || []).map((entry, idx, arr) => {
+                            const maskedKey =
+                              entry.apiKey.length > 4
+                                ? `••••${entry.apiKey.slice(-4)}`
+                                : '••••';
+                            const persistEntries = (nextEntries: typeof arr) => {
+                              const nextConfig = {
+                                ...customEndpointDraft,
+                                entries: nextEntries,
+                              };
+                              saveCustomEndpointConfig(nextConfig);
+                              const nextSaved = loadCustomEndpointConfig();
+                              setCustomEndpointSaved(nextSaved);
+                              setCustomEndpointDraft(nextSaved);
+                            };
+                            return (
+                              <div
+                                key={entry.id}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded border border-outline-variant/70 bg-surface px-2.5 py-2"
+                              >
+                                <label className="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+                                  <input
+                                    type="checkbox"
+                                    checked={entry.enabled !== false}
+                                    onChange={(e) => {
+                                      const next = arr.map((item) =>
+                                        item.id === entry.id
+                                          ? { ...item, enabled: e.target.checked }
+                                          : item
+                                      );
+                                      persistEntries(next);
+                                    }}
+                                    className="w-4 h-4 accent-primary shrink-0"
+                                  />
+                                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-surface-container text-on-surface shrink-0">
+                                    #{idx + 1}
+                                  </span>
+                                  <span className="flex flex-col min-w-0">
+                                    <span className="font-label text-label-sm text-on-surface truncate">
+                                      {CUSTOM_ENDPOINT_PRESETS[entry.preset]?.label || entry.preset} ·{' '}
+                                      <span className="font-mono text-[12px]">{entry.model}</span>
+                                    </span>
+                                    <span className="text-[11px] text-on-surface-variant font-mono truncate">
+                                      {entry.baseUrl} · {maskedKey}
+                                    </span>
+                                  </span>
+                                </label>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={idx === 0}
+                                    onClick={() => {
+                                      const next = [...arr];
+                                      [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                      persistEntries(next);
+                                    }}
+                                    title="Naikkan prioritas"
+                                    className="w-7 h-7 rounded border border-outline-variant inline-flex items-center justify-center text-on-surface hover:bg-surface-container disabled:opacity-40"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                      arrow_upward
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={idx === arr.length - 1}
+                                    onClick={() => {
+                                      const next = [...arr];
+                                      [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                      persistEntries(next);
+                                    }}
+                                    title="Turunkan prioritas"
+                                    className="w-7 h-7 rounded border border-outline-variant inline-flex items-center justify-center text-on-surface hover:bg-surface-container disabled:opacity-40"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                      arrow_downward
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const next = arr.filter((item) => item.id !== entry.id);
+                                      persistEntries(next);
+                                      setCustomEndpointFeedback({
+                                        type: 'success',
+                                        text: `Endpoint ${CUSTOM_ENDPOINT_PRESETS[entry.preset]?.label || entry.preset} (${entry.model}) dihapus dari daftar.`,
+                                      });
+                                    }}
+                                    title="Hapus dari daftar"
+                                    className="w-7 h-7 rounded border border-error/50 inline-flex items-center justify-center text-error hover:bg-error-container"
+                                  >
+                                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                      close
+                                    </span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {confirmOverwriteCustomEndpoint && (
                       <div

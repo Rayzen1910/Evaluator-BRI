@@ -13,6 +13,15 @@ export interface CustomEndpointPresetValues {
   model: string;
 }
 
+export interface CustomEndpointEntry {
+  id: string;
+  enabled: boolean;
+  preset: CustomEndpointPreset;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export interface CustomEndpointConfig {
   enabled: boolean;
   preset: CustomEndpointPreset;
@@ -21,6 +30,8 @@ export interface CustomEndpointConfig {
   model: string;
   /** Profil tersimpan terpisah per preset agar API key tidak tertukar saat pindah layanan. */
   presets?: Partial<Record<CustomEndpointPreset, CustomEndpointPresetValues>>;
+  /** Tumpukan multi-endpoint yang dicoba berurutan saat Cabang A berjalan. */
+  entries?: CustomEndpointEntry[];
 }
 
 export interface CustomChatCompletionOptions {
@@ -135,6 +146,43 @@ export function loadCustomEndpointConfig(): CustomEndpointConfig {
     if (!presets[preset] && (baseUrl || apiKey || model)) {
       presets[preset] = { baseUrl, apiKey, model };
     }
+    const rawEntries = Array.isArray(parsed.entries) ? parsed.entries : [];
+    const entries: CustomEndpointEntry[] = [];
+    for (const item of rawEntries) {
+      if (!item || typeof item !== 'object') continue;
+      const itemPreset: CustomEndpointPreset =
+        item.preset === 'openrouter' ||
+        item.preset === 'deepseek' ||
+        item.preset === '9router' ||
+        item.preset === 'custom'
+          ? item.preset
+          : 'custom';
+      const itemBaseUrl = typeof item.baseUrl === 'string' ? item.baseUrl.trim() : '';
+      const itemApiKey = typeof item.apiKey === 'string' ? item.apiKey.trim() : '';
+      const itemModel = typeof item.model === 'string' ? item.model.trim() : '';
+      if (!itemBaseUrl || !itemApiKey || !itemModel) continue;
+      entries.push({
+        id:
+          typeof item.id === 'string' && item.id.trim()
+            ? item.id.trim()
+            : `ep_${Date.now()}_${entries.length}`,
+        enabled: item.enabled !== false,
+        preset: itemPreset,
+        baseUrl: itemBaseUrl,
+        apiKey: itemApiKey,
+        model: itemModel,
+      });
+    }
+    if (entries.length === 0 && baseUrl && apiKey && model) {
+      entries.push({
+        id: `ep_legacy_${preset}`,
+        enabled: true,
+        preset,
+        baseUrl,
+        apiKey,
+        model,
+      });
+    }
     return {
       enabled: Boolean(parsed.enabled),
       preset,
@@ -142,6 +190,7 @@ export function loadCustomEndpointConfig(): CustomEndpointConfig {
       apiKey,
       model,
       presets,
+      entries,
     };
   } catch {
     return { ...DEFAULT_CUSTOM_ENDPOINT_CONFIG };
@@ -161,6 +210,18 @@ export function saveCustomEndpointConfig(config: CustomEndpointConfig): void {
     ...(config.presets || {}),
     [config.preset]: { baseUrl, apiKey, model },
   };
+  const entries: CustomEndpointEntry[] = Array.isArray(config.entries)
+    ? config.entries
+        .map((e, idx) => ({
+          id: (e.id || `ep_${Date.now()}_${idx}`).trim(),
+          enabled: e.enabled !== false,
+          preset: e.preset,
+          baseUrl: e.baseUrl.trim(),
+          apiKey: e.apiKey.trim(),
+          model: e.model.trim(),
+        }))
+        .filter((e) => Boolean(e.baseUrl && e.apiKey && e.model))
+    : [];
   const normalized: CustomEndpointConfig = {
     enabled: Boolean(config.enabled),
     preset: config.preset,
@@ -168,6 +229,7 @@ export function saveCustomEndpointConfig(config: CustomEndpointConfig): void {
     apiKey,
     model,
     presets,
+    entries,
   };
   safeSetItem(CUSTOM_ENDPOINT_STORAGE_KEY, JSON.stringify(normalized));
 }
@@ -181,13 +243,43 @@ export function clearCustomEndpointConfig(): void {
 }
 
 /**
+ * Mengembalikan seluruh endpoint aktif yang lengkap secara berurutan (untuk failover Cabang A).
+ */
+export function getActiveCustomEndpoints(
+  config: CustomEndpointConfig | null | undefined
+): CustomEndpointConfig[] {
+  if (!config || !config.enabled) return [];
+  const activeFromEntries = (config.entries || [])
+    .filter((e) => e.enabled !== false && e.baseUrl.trim() && e.apiKey.trim() && e.model.trim())
+    .map((e) => ({
+      enabled: true,
+      preset: e.preset,
+      baseUrl: e.baseUrl.trim(),
+      apiKey: e.apiKey.trim(),
+      model: e.model.trim(),
+    }));
+  if (activeFromEntries.length > 0) return activeFromEntries;
+  if (config.baseUrl.trim() && config.apiKey.trim() && config.model.trim()) {
+    return [
+      {
+        enabled: true,
+        preset: config.preset,
+        baseUrl: config.baseUrl.trim(),
+        apiKey: config.apiKey.trim(),
+        model: config.model.trim(),
+      },
+    ];
+  }
+  return [];
+}
+
+/**
  * Memeriksa apakah endpoint custom siap dipakai.
  * Input: `config` (boleh null/undefined).
- * Return: true bila enabled dan baseUrl, apiKey, serta model semuanya terisi.
+ * Return: true bila enabled dan minimal satu endpoint lengkap tersedia.
  */
 export function isCustomEndpointConfigured(config: CustomEndpointConfig | null | undefined): boolean {
-  if (!config || !config.enabled) return false;
-  return Boolean(config.baseUrl.trim() && config.apiKey.trim() && config.model.trim());
+  return getActiveCustomEndpoints(config).length > 0;
 }
 
 /**

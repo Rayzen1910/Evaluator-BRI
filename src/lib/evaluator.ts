@@ -109,7 +109,7 @@ import { extractVideoVisionTelemetry } from './visionTelemetry';
 import {
   callCustomChatCompletion,
   CustomEndpointError,
-  isCustomEndpointConfigured,
+  getActiveCustomEndpoints,
   loadCustomEndpointConfig,
   maskSecret,
 } from './customEndpoint';
@@ -3564,16 +3564,19 @@ async function generateDirectContent(params: {
         decisionHints,
       });
       const customEndpointConfig = loadCustomEndpointConfig();
-      if (isCustomEndpointConfigured(customEndpointConfig)) {
+      const activeCustomEndpoints = getActiveCustomEndpoints(customEndpointConfig);
+      for (let epIdx = 0; epIdx < activeCustomEndpoints.length; epIdx++) {
+        const ep = activeCustomEndpoints[epIdx];
+        const hasMore = epIdx < activeCustomEndpoints.length - 1;
         stage(
           6,
           'Cross-check kesesuaian skrip',
-          `Cabang A (teks/transkrip): mengaudit lewat custom endpoint (${customEndpointConfig.preset} / ${customEndpointConfig.model})...`
+          `Cabang A (teks/transkrip): mengaudit lewat ${ep.preset} (${ep.model}) [${epIdx + 1}/${activeCustomEndpoints.length}]...`
         );
-        // Satu percobaan saja: endpoint custom yang mati (mis. tunnel 502) langsung
-        // dialihkan ke Gemini agar pengguna tidak menunggu retry yang sia-sia.
+        // Satu percobaan per entri: endpoint yang mati/limit langsung dialihkan ke
+        // cadangan berikutnya di daftar, lalu ke Gemini bila semua entri gagal.
         try {
-          const raw = await callCustomChatCompletion(customEndpointConfig, {
+          const raw = await callCustomChatCompletion(ep, {
             systemPrompt: systemText,
             userPrompt: textBranchPrompt,
             signal,
@@ -3595,16 +3598,18 @@ async function generateDirectContent(params: {
           const code = err instanceof CustomEndpointError ? err.code : 'custom_endpoint_failed';
           const rawMessage = err instanceof Error ? err.message : String(err || 'tidak diketahui');
           const maskedMessage = maskApiKeysInText(
-            maskSecret(rawMessage, customEndpointConfig.apiKey),
+            maskSecret(rawMessage, ep.apiKey),
             [apiKey]
           ).slice(0, 300);
           console.warn(
-            `[EvalFallback] Custom endpoint Cabang A gagal (${code}${status ? `/${status}` : ''}): ${maskedMessage} — beralih ke Gemini.`
+            `[EvalFallback] Custom endpoint #${epIdx + 1} (${ep.preset}/${ep.model}) Cabang A gagal (${code}${status ? `/${status}` : ''}): ${maskedMessage}`
           );
           stage(
             6,
             'Cross-check kesesuaian skrip',
-            `Cabang A (teks/transkrip): custom endpoint gagal (${code}${status ? ` ${status}` : ''}). Beralih otomatis ke Gemini...`
+            hasMore
+              ? `Cabang A: ${ep.preset} (${ep.model}) gagal (${code}${status ? ` ${status}` : ''}). Mencoba cadangan berikutnya...`
+              : `Cabang A: semua custom endpoint gagal (${code}${status ? ` ${status}` : ''}). Beralih otomatis ke Gemini...`
           );
         }
       }
