@@ -1,3 +1,11 @@
+/**
+ * Orkestrator evaluasi roleplay BRI di sisi klien: helper storage/konfigurasi API key,
+ * parser panduan (Excel/PDF/DOCX/gambar), unggah video Gemini (server/direct BYOK), dan alur penilaian.
+ * Pipeline 6 tahap: Stage 1 checklist skrip -> Stage 2 unggah video & audio -> Stage 3-4 observasi
+ * visual/gerakan -> Stage 5 transkripsi audio-only (Gemini Transcribe/Deepgram/Groq) -> Stage 6 cross-check
+ * paralel Cabang A teks + Cabang B visual lalu merge & post-validasi; Stage 7 re-verify opsional.
+ */
+
 import * as XLSX from 'xlsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -57,11 +65,19 @@ import {
 const decodedAudioCache = new WeakMap<File, Promise<AudioBuffer>>();
 const fullWav16kCache = new WeakMap<File, Promise<Blob>>();
 
+/**
+ * Catat durasi tahap evaluasi ke console (`[EvalTimer]`) untuk profiling pipeline.
+ * @param stageName Nama tahap; startedAtMs timestamp mulai dalam milidetik.
+ */
 function logEvalTimer(stageName: string, startedAtMs: number): void {
   const seconds = ((Date.now() - startedAtMs) / 1000).toFixed(1);
   console.log(`[EvalTimer] ${stageName}: ${seconds}s`);
 }
 
+/**
+ * Decode audio dari File video sekali saja per file (cache WeakMap).
+ * @returns Promise<AudioBuffer>; cache dihapus bila decode gagal agar bisa dicoba ulang.
+ */
 function getCachedDecodedAudioBuffer(file: File): Promise<AudioBuffer> {
   const cached = decodedAudioCache.get(file);
   if (cached) return cached;
@@ -73,6 +89,10 @@ function getCachedDecodedAudioBuffer(file: File): Promise<AudioBuffer> {
   return promise;
 }
 
+/**
+ * Ekstrak WAV 16 kHz mono dari File video dan cache hasilnya per file (Stage 2/5).
+ * @returns Promise<Blob> WAV; cache dihapus bila ekstraksi gagal.
+ */
 function getCachedFullWav16kBlob(file: File): Promise<Blob> {
   const cached = fullWav16kCache.get(file);
   if (cached) return cached;
@@ -124,6 +144,10 @@ function getDirectFallbackChain(initialModel: string): string[] {
   return legacy;
 }
 
+/**
+ * Ambil label tampilan model direct dari ID model (mis. Gemini Helium).
+ * Fallback ke ID model itu sendiri bila tidak ditemukan di daftar.
+ */
 function getDirectModelLabel(modelId: string): string {
   if (modelId === HELIUM_MODEL_ID) return HELIUM_DISPLAY_LABEL;
   return FREE_GEMINI_MODELS.find((m) => m.id === modelId)?.label || modelId;
@@ -136,6 +160,10 @@ export type StageProgressCallback = (
   detail: string
 ) => void;
 
+/**
+ * Baca Gemini API key pengguna dari localStorage dengan urutan key baru -> lama -> legacy.
+ * @returns String key ter-trim atau '' bila belum ada.
+ */
 export function getCustomStoredApiKey(): string {
   const custom = safeGetItem(STORAGE_KEYS.CUSTOM_API_KEY);
   if (custom && custom.trim()) return custom.trim();
@@ -157,6 +185,10 @@ export function getCustomStoredApiKeys(): string[] {
   return parseGeminiApiKeys(getCustomStoredApiKey());
 }
 
+/**
+ * Simpan daftar Gemini API key (satu per baris) dan matikan mode key server default.
+ * Bila input kosong, hapus semua key tersimpan (termasuk legacy).
+ */
 export function saveCustomStoredApiKey(key: string): void {
   const normalized = parseGeminiApiKeys(key).join('\n');
   if (normalized) {
@@ -172,14 +204,25 @@ export function saveCustomStoredApiKey(key: string): void {
 /** Deepgram API Key opsional (Settings); kosong = Stage 5 & "Cek Audio" fallback ke Gemini. */
 export const DEEPGRAM_KEY_STORAGE_KEY = 'custom_deepgram_key';
 
+/**
+ * Ambil semua Deepgram API key opsional yang tersimpan di localStorage.
+ * @returns Array key; kosong bila belum diatur.
+ */
 export function getCustomDeepgramKeys(): string[] {
   return parseGeminiApiKeys(safeGetItem(DEEPGRAM_KEY_STORAGE_KEY));
 }
 
+/**
+ * Ambil Deepgram API key pertama yang tersimpan di localStorage.
+ * @returns Key pertama atau '' bila kosong.
+ */
 export function getCustomDeepgramKey(): string {
   return getCustomDeepgramKeys()[0] || '';
 }
 
+/**
+ * Simpan daftar Deepgram API key opsional (satu per baris) atau hapus bila kosong.
+ */
 export function saveCustomDeepgramKey(key: string): void {
   const normalized = parseGeminiApiKeys(key).join('\n');
   if (normalized) safeSetItem(DEEPGRAM_KEY_STORAGE_KEY, normalized);
@@ -189,20 +232,35 @@ export function saveCustomDeepgramKey(key: string): void {
 /** Groq API Key opsional (Settings); kosong = fallback ke env server lalu Deepgram/Gemini. */
 export const GROQ_KEY_STORAGE_KEY = 'custom_groq_key';
 
+/**
+ * Ambil semua Groq API key opsional yang tersimpan di localStorage.
+ * @returns Array key; kosong bila belum diatur.
+ */
 export function getCustomGroqKeys(): string[] {
   return parseGeminiApiKeys(safeGetItem(GROQ_KEY_STORAGE_KEY));
 }
 
+/**
+ * Ambil Groq API key pertama yang tersimpan di localStorage.
+ * @returns Key pertama atau '' bila kosong.
+ */
 export function getCustomGroqKey(): string {
   return getCustomGroqKeys()[0] || '';
 }
 
+/**
+ * Simpan daftar Groq API key opsional (satu per baris) atau hapus bila kosong.
+ */
 export function saveCustomGroqKey(key: string): void {
   const normalized = parseGeminiApiKeys(key).join('\n');
   if (normalized) safeSetItem(GROQ_KEY_STORAGE_KEY, normalized);
   else safeRemoveItem(GROQ_KEY_STORAGE_KEY);
 }
 
+/**
+ * Samarkan semua API key Gemini/Deepgram/Groq (plus extraSecrets) dalam teks bebas.
+ * @returns Teks yang aman ditampilkan atau dicatat ke log.
+ */
 export function maskApiKeysInText(text: string, extraSecrets: Iterable<string> = []): string {
   return maskApiKeyValues(text, [
     ...getCustomStoredApiKeys(),
@@ -224,12 +282,18 @@ export interface GeminiKeyStatusRecord {
   day: string;
 }
 
+/**
+ * Buat versi ter-mask dari API key (awal 6 + akhir 4 karakter; key pendek -> '***').
+ */
 function maskGeminiKey(key: string): string {
   const t = key.trim();
   if (t.length <= 10) return '***';
   return `${t.slice(0, 6)}...${t.slice(-4)}`;
 }
 
+/**
+ * Hitung hash FNV-1a 32-bit dari API key sebagai ID status tanpa menyimpan key mentah.
+ */
 function hashGeminiKey(key: string): string {
   let h = 0x811c9dc5;
   const t = key.trim();
@@ -240,11 +304,18 @@ function hashGeminiKey(key: string): string {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+/**
+ * Kunci tanggal lokal hari ini (`YYYY-MM-DD`) untuk reset hitungan kuota/status key harian.
+ */
 function todayDayKey(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/**
+ * Baca peta status per-key Gemini dari localStorage.
+ * @returns Objek status atau {} bila kosong/rusak.
+ */
 function readKeyStatusMap(): Record<string, GeminiKeyStatusRecord> {
   const raw = safeGetItem(KEY_STATUS_STORAGE_KEY);
   if (!raw) return {};
@@ -256,17 +327,26 @@ function readKeyStatusMap(): Record<string, GeminiKeyStatusRecord> {
   }
 }
 
+/**
+ * Kirim event browser `gemini-key-status-updated` agar UI status key menyegarkan diri.
+ */
 function notifyKeyStatusUpdated(): void {
   if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('gemini-key-status-updated'));
   }
 }
 
+/**
+ * Simpan peta status key ke localStorage lalu beri tahu listener UI.
+ */
 function writeKeyStatusMap(map: Record<string, GeminiKeyStatusRecord>): void {
   safeSetItem(KEY_STATUS_STORAGE_KEY, JSON.stringify(map));
   notifyKeyStatusUpdated();
 }
 
+/**
+ * Catat pemakaian sukses API key Gemini: status 'ready' dan tambah hitungan hari ini.
+ */
 function recordGeminiKeySuccess(apiKey: string): void {
   const trimmed = apiKey.trim();
   if (!trimmed) return;
@@ -285,6 +365,10 @@ function recordGeminiKeySuccess(apiKey: string): void {
   writeKeyStatusMap(map);
 }
 
+/**
+ * Catat kegagalan API key Gemini: 401/403 -> 'invalid', 429/kuota harian -> 'rate_limited'.
+ * Error lain diabaikan agar status key tidak berubah.
+ */
 function recordGeminiKeyError(apiKey: string, errStatus?: number, rawErr?: unknown): void {
   const trimmed = apiKey.trim();
   if (!trimmed) return;
@@ -350,10 +434,16 @@ export function resetGeminiKeyStatuses(keys?: string[]): void {
   writeKeyStatusMap(map);
 }
 
+/**
+ * Cek apakah pengguna memilih memakai Gemini key default server (bukan key pribadi).
+ */
 export function getUseServerDefaultKey(): boolean {
   return safeGetItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY) === '1';
 }
 
+/**
+ * Aktifkan/nonaktifkan mode pemakaian Gemini key default server di localStorage.
+ */
 export function setUseServerDefaultKey(enabled: boolean): void {
   if (enabled) {
     safeSetItem(STORAGE_KEYS.USE_SERVER_DEFAULT_KEY, '1');
@@ -362,6 +452,10 @@ export function setUseServerDefaultKey(enabled: boolean): void {
   }
 }
 
+/**
+ * Bangun header `x-gemini-api-key` dari key pribadi pertama (kosong bila tanpa key).
+ * Dipakai untuk request ke route server internal.
+ */
 function getApiKeyHeaders(): Record<string, string> {
   const key = getCustomStoredApiKeys()[0] || '';
   return key ? { 'x-gemini-api-key': key } : {};
@@ -373,6 +467,10 @@ const IDB_NAME = 'bri_roleplay_evaluator_db';
 const IDB_STORE = 'weekly_guides';
 const IDB_KEY = 'current_week';
 
+/**
+ * Buka database IndexedDB `bri_roleplay_evaluator_db` dan buat object store panduan bila belum ada.
+ * @returns Promise<IDBDatabase>; reject bila IndexedDB tidak tersedia/gagal dibuka.
+ */
 function openGuidesDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof window === 'undefined' || !window.indexedDB) {
@@ -391,6 +489,10 @@ function openGuidesDB(): Promise<IDBDatabase> {
   });
 }
 
+/**
+ * Muat panduan mingguan dari IndexedDB (key 'current_week'), fallback ke localStorage.
+ * @returns StoredGuidesPayload atau null bila belum ada data tersimpan.
+ */
 export async function loadGuidesFromStorage(): Promise<StoredGuidesPayload | null> {
   try {
     const db = await openGuidesDB();
@@ -424,6 +526,10 @@ export async function loadGuidesFromStorage(): Promise<StoredGuidesPayload | nul
   return storedWeekId ? { weekId: storedWeekId, guides: [] } : null;
 }
 
+/**
+ * Simpan panduan mingguan (weekId + guides) ke IndexedDB dan localStorage.
+ * Kegagalan IndexedDB otomatis difallback ke localStorage.
+ */
 export async function saveGuidesToStorage(payload: StoredGuidesPayload): Promise<void> {
   safeSetItem(STORAGE_KEYS.WEEK_ID, payload.weekId);
   try {
@@ -442,6 +548,10 @@ export async function saveGuidesToStorage(payload: StoredGuidesPayload): Promise
   safeSetItem(STORAGE_KEYS.GUIDES, JSON.stringify(payload.guides));
 }
 
+/**
+ * Kosongkan panduan tersimpan dan set weekId baru di localStorage/IndexedDB.
+ * Kegagalan IndexedDB diabaikan (best-effort).
+ */
 export async function clearGuidesFromStorage(newWeekId: string): Promise<void> {
   safeRemoveItem(STORAGE_KEYS.GUIDES);
   safeSetItem(STORAGE_KEYS.WEEK_ID, newWeekId);
@@ -460,6 +570,10 @@ export async function clearGuidesFromStorage(newWeekId: string): Promise<void> {
   }
 }
 
+/**
+ * Baca file Excel menjadi GuideItem berisi teks per sheet (baris digabung dengan ' | ').
+ * @returns GuideItem tipe 'excel'; bila kosong diberi penanda (Kosong).
+ */
 export async function parseExcelFile(file: File): Promise<GuideItem> {
   const buffer = await file.arrayBuffer();
   const workbook = XLSX.read(buffer, { type: 'array' });
@@ -483,6 +597,10 @@ export async function parseExcelFile(file: File): Promise<GuideItem> {
   };
 }
 
+/**
+ * Baca file PDF menjadi GuideItem berisi teks per halaman memakai pdf.js.
+ * @returns GuideItem tipe 'pdf' dengan meta jumlah halaman.
+ */
 export async function parsePdfFile(file: File): Promise<GuideItem> {
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
@@ -508,6 +626,10 @@ export async function parsePdfFile(file: File): Promise<GuideItem> {
   };
 }
 
+/**
+ * Baca file DOCX menjadi GuideItem teks mentah memakai mammoth.
+ * @returns GuideItem tipe 'docx' dengan meta jumlah kata.
+ */
 export async function parseDocxFile(file: File): Promise<GuideItem> {
   const buffer = await file.arrayBuffer();
   const result = await mammoth.extractRawText({ arrayBuffer: buffer });
@@ -558,6 +680,10 @@ export async function parseImageFile(file: File): Promise<GuideItem> {
   };
 }
 
+/**
+ * Tunggu selama `ms` milidetik yang bisa dibatalkan lewat AbortSignal.
+ * Reject dengan DOMException 'AbortError' bila sinyal sudah/terbatal.
+ */
 export function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -576,6 +702,10 @@ export function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> 
   });
 }
 
+/**
+ * Baca durasi video (detik) lewat metadata elemen video, timeout 5 detik.
+ * @returns Durasi positif atau null bila gagal/tidak tersedia (Stage 1-2).
+ */
 export function getVideoDurationSeconds(file: File): Promise<number | null> {
   return new Promise((resolve) => {
     if (typeof document === 'undefined') {
@@ -642,6 +772,10 @@ const BACKOFF_DELAYS_SEC = [2, 5] as const;
 
 const rejectedApiFeatures = new Set<string>();
 
+/**
+ * Ambil status HTTP dari AnalyzeHttpError atau pola angka status di pesan error.
+ * @returns Status numerik atau undefined bila tidak terdeteksi.
+ */
 function getAnalyzeErrorStatus(err: unknown): number | undefined {
   if (err instanceof AnalyzeHttpError && typeof err.status === 'number') {
     return err.status;
@@ -651,6 +785,9 @@ function getAnalyzeErrorStatus(err: unknown): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+/**
+ * Deteksi apakah pesan error menandakan kuota harian Gemini habis (RPD/free-models-per-day).
+ */
 function isDailyQuotaError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
   return /free-models-per-day|daily|per[\s_-]*day|rpd|day[\s_-]*limit|limit harian/i.test(msg);
@@ -728,6 +865,10 @@ async function executeWithModelBackoffRetry(params: {
   }
 }
 
+/**
+ * Tentukan apakah error klien layak di-retry/fallback model (408/429/5xx, timeout, jaringan,
+ * truncated_json, empty_response).
+ */
 function isRetryableClientError(err: unknown): boolean {
   const status = getAnalyzeErrorStatus(err);
   const code = err instanceof AnalyzeHttpError ? err.code : undefined;
@@ -759,6 +900,10 @@ function isRetryableClientError(err: unknown): boolean {
   );
 }
 
+/**
+ * Stage 2 (mode server): unggah video via /api/evaluate/upload-init lalu upload-chunk per 8 MiB resumable.
+ * @returns metadata file Gemini siap pakai; melempar Error bila inisialisasi/potongan gagal.
+ */
 async function uploadResumableToGemini(params: {
   file: File;
   onProgress: (pct: number) => void;
@@ -935,6 +1080,10 @@ async function uploadResumableToGemini(params: {
   return uploadedFile;
 }
 
+/**
+ * Stage 2 (mode server): polling /api/evaluate/file-status sampai file Gemini siap (bukan PROCESSING).
+ * Timeout >200 percobaan (~10 menit) atau state FAILED -> melempar Error.
+ */
 async function waitForGeminiFileReady(params: {
   initialFile: UploadedGeminiFile;
   onProgress: (pct: number) => void;
@@ -1000,6 +1149,10 @@ function postValidateRawText(rawText: string, durationSeconds?: number | null): 
   }
 }
 
+/**
+ * Pass 2 / Stage 6 jalur server: panggil /api/evaluate/analyze dan konsumsi SSE progress/result.
+ * @returns rawText JSON evaluasi yang sudah post-validasi; error/stream putus -> AnalyzeHttpError.
+ */
 async function streamModelAnalysis(params: {
   fileUri: string;
   mimeType: string;
@@ -1159,6 +1312,10 @@ const DIRECT_MODEL_MAP: Record<
 type DirectThinkingTask = 'metadata' | 'rubric';
 type VideoProcessingMode = 'STATIC' | 'AGENTIC';
 
+/**
+ * Petakan ID preset model ke spesifikasi direct (apiModel + thinkingLevel default).
+ * Model `gemini-*` tak dikenal memakai dirinya sendiri; lainnya fallback ke Helium.
+ */
 function getDirectModelSpec(modelPresetId: string): {
   apiModel: string;
   thinkingLevel?: DirectThinkingLevel;
@@ -1188,6 +1345,9 @@ function resolveDirectThinkingLevel(
   return spec.thinkingLevel;
 }
 
+/**
+ * Cek apakah model direct mendukung field `mediaProcessing` pada Part video.
+ */
 function supportsVideoProcessing(apiModel: string): boolean {
   return (
     apiModel === HELIUM_MODEL_ID ||
@@ -1197,6 +1357,9 @@ function supportsVideoProcessing(apiModel: string): boolean {
   );
 }
 
+/**
+ * Tentukan mode pemrosesan video direct; selalu 'STATIC' agar tidak ada round-trip AGENTIC lambat.
+ */
 function resolveVideoProcessingMode(
   durationSeconds?: number | null
 ): VideoProcessingMode {
@@ -1206,6 +1369,10 @@ function resolveVideoProcessingMode(
   return 'STATIC';
 }
 
+/**
+ * Tambahkan `mediaProcessing` ke Part video (fileData/inlineData) secara rekursif.
+ * @returns salinan struktur berisi Part video dengan mode pemrosesan.
+ */
 function applyMediaProcessingToVideoParts<T>(
   value: T,
   processing: VideoProcessingMode
@@ -1233,6 +1400,9 @@ function applyMediaProcessingToVideoParts<T>(
   return out as T;
 }
 
+/**
+ * Tentukan mode pemrosesan video untuk model direct (undefined bila model tak mendukung).
+ */
 function getDirectProcessingConfig(
   modelPresetId: string,
   durationSeconds?: number | null
@@ -1253,6 +1423,9 @@ class UploadHttpError extends Error {
   }
 }
 
+/**
+ * Cek apakah error unggah layak di-retry: 408/429/5xx atau kegagalan jaringan; 400/401/403 tidak.
+ */
 function isRetryableUploadError(err: unknown): boolean {
   if (err instanceof DOMException && err.name === 'AbortError') return false;
   const status = err instanceof UploadHttpError ? err.status : undefined;
@@ -1264,6 +1437,10 @@ function isRetryableUploadError(err: unknown): boolean {
   return /failed to fetch|network|koneksi terputus|networkerror|load failed/i.test(msg);
 }
 
+/**
+ * Stage 2 (mode direct BYOK): unggah file ke Gemini dengan retry exponential backoff (3/6/12 dtk).
+ * @returns metadata file Gemini; AbortError diteruskan, error non-retry langsung dilempar.
+ */
 async function uploadDirectWithApiKey(params: {
   file: File;
   apiKey: string;
@@ -1293,6 +1470,10 @@ async function uploadDirectWithApiKey(params: {
   }
 }
 
+/**
+ * Satu percobaan unggah langsung ke Gemini Files API (resumable start + XHR upload, finalize).
+ * Melaporkan progres 0-40%; melempar UploadHttpError/Error bila gagal.
+ */
 async function attemptDirectUpload(params: {
   file: File;
   apiKey: string;
@@ -1393,6 +1574,10 @@ async function attemptDirectUpload(params: {
   });
 }
 
+/**
+ * Stage 2 (mode direct): polling status file Gemini via API sampai siap (bukan PROCESSING).
+ * Timeout >200 percobaan atau state FAILED -> melempar Error; @returns file siap dengan uri.
+ */
 async function waitDirectFileReady(params: {
   initialFile: UploadedGeminiFile;
   apiKey: string;
@@ -1445,6 +1630,11 @@ async function waitDirectFileReady(params: {
   return current;
 }
 
+/**
+ * Panggil generateContent Gemini langsung dengan API key pengguna (dipakai Stage 3-6/polish/re-check).
+ * Menerapkan timeout per-request, abort eksternal, dan fallback bertahap (processing/schema/media/thinking).
+ * @returns teks jawaban ter-trim; error 400/401/403/404/timeout/empty/truncated -> AnalyzeHttpError.
+ */
 async function callDirectGemini(params: {
   apiKey: string;
   modelPresetId: string;
@@ -1728,6 +1918,9 @@ async function callDirectGemini(params: {
   ).trim();
 }
 
+/**
+ * Hapus file Gemini di latar belakang (best-effort, keepalive) untuk cleanup upload direct.
+ */
 function deleteDirectFile(apiKey: string, name: string | undefined): void {
   if (!name) return;
   void fetch(`https://generativelanguage.googleapis.com/v1beta/${name}`, {
@@ -1737,6 +1930,9 @@ function deleteDirectFile(apiKey: string, name: string | undefined): void {
   }).catch(() => {});
 }
 
+/**
+ * Bungkus Blob audio menjadi File .wav dengan nama turunan dari nama video sumber.
+ */
 function toWavFile(blob: Blob, sourceName: string, suffix = ''): File {
   const base = sourceName.replace(/\.[^.]+$/, '') || 'audio';
   return new File([blob], `${base}${suffix}.wav`, { type: 'audio/wav' });
@@ -1748,6 +1944,9 @@ interface DeepgramUtterance {
   text?: string;
 }
 
+/**
+ * Format detik menjadi timestamp `MM:SS` (menit bisa >59) untuk baris transkrip.
+ */
 function formatDeepgramTimestamp(sec: number): string {
   const total = Math.max(0, Math.floor(sec || 0));
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
@@ -2048,6 +2247,10 @@ function normalizeGeminiSpeakerLabel(raw: unknown): string {
   return label.replace(/^spk:?\s*/i, '').trim() || 'Speaker 0';
 }
 
+/**
+ * Kumpulkan kata beserta speaker dan offset dari anotasi `word_info` respons Interactions API.
+ * @returns Array kata ternormalisasi; kosong bila tidak ada anotasi kata.
+ */
 function collectGeminiTranscribeWords(
   data: Record<string, unknown>
 ): GeminiTranscribeWordInfo[] {
@@ -2081,6 +2284,9 @@ function collectGeminiTranscribeWords(
   return words;
 }
 
+/**
+ * Ambil teks transkrip mentah dari field output_text/outputText atau konten step Interactions API.
+ */
 function extractGeminiTranscribeOutputText(data: Record<string, unknown>): string {
   const direct =
     typeof data.output_text === 'string'
@@ -2377,6 +2583,9 @@ const REVERIFY_STOPWORDS = new Set([
   'gagal', 'terdeteksi', 'terdengar', 'jelas', 'salah', 'dengar',
 ]);
 
+/**
+ * Pecah alasan re-verify menjadi token kata kunci (>=4 huruf, minus stopword) untuk pencocokan.
+ */
 function reasonTokens(reason: string): string[] {
   return (reason || '')
     .toLowerCase()
@@ -2384,6 +2593,10 @@ function reasonTokens(reason: string): string[] {
     .filter((t) => t.length >= 4 && !REVERIFY_STOPWORDS.has(t));
 }
 
+/**
+ * Konversi timestamp `[MM:SS]` atau `[HH:MM:SS]` menjadi detik.
+ * @returns Detik atau null bila format tidak valid.
+ */
 function timeToSec(time: string): number | null {
   const parts = String(time || '')
     .replace(/^\[/, '')
@@ -3591,6 +3804,11 @@ type EvaluateVideoDirectParams = {
   signal?: AbortSignal;
 };
 
+/**
+ * Pipeline direct lengkap untuk satu Gemini key: Stage 1 checklist -> Stage 2 unggah video+audio ->
+ * Stage 3-6 generateDirectContent dengan rantai fallback model & compact retry, Stage 7 re-verify opsional.
+ * @returns { rawText, usedModel, didFallback }; error auth/kuota diteruskan untuk rotasi key.
+ */
 async function evaluateVideoDirectWithKey(
   params: EvaluateVideoDirectParams & {
     hasNextKey?: boolean;
@@ -3937,6 +4155,11 @@ async function evaluateVideoDirect(
   );
 }
 
+/**
+ * Entry evaluasi client: pakai jalur direct BYOK bila API key pribadi ada, selain itu jalur server
+ * (Stage 1-2 upload resumable/server lalu Pass 1+2 via SSE). Rantai fallback model sama dengan direct.
+ * @returns { rawText, usedModel, didFallback }; membersihkan file Gemini di blok finally.
+ */
 export async function evaluateVideoViaServer(params: {
   file: File;
   selectedModel: string;
@@ -4254,6 +4477,10 @@ async function buildPrefetchedVideoUpload(params: {
   };
 }
 
+/**
+ * Hapus upload prefetch yang tidak terpakai (belum `consumed`) lewat direct delete atau file-delete server.
+ * Best-effort; menandai upload sudah dikonsumsi agar tidak dihapus dua kali.
+ */
 function cleanupUnusedPrefetchedUpload(upload: PrefetchedVideoUpload | null | undefined): void {
   if (!upload || upload.consumed || !upload.uploadedFileName) return;
   upload.consumed = true;

@@ -1,3 +1,11 @@
+/**
+ * Handler server/Edge untuk unggah video Gemini dan analisis evaluasi roleplay:
+ * upload-init, upload-chunk, file-status, file-delete, serta analyze (SSE Pass 1 -> Pass 2).
+ * Alur pipeline 6 tahap: Stage 1 checklist + Stage 2 unggah video/audio -> Stage 3-4 observasi
+ * visual/gerakan -> Stage 5 transkripsi audio-only -> Stage 6 cross-check skrip (Cabang A teks + B visual);
+ * Stage 7 re-verify opsional. Semua error upstream di-mask agar API key tidak bocor.
+ */
+
 import {
   GoogleGenAI,
   MediaResolution,
@@ -19,11 +27,19 @@ export { SYSTEM_INSTRUCTION_V6, VOCAL_ISOLATION_INSTRUCTION };
 type ThinkingTask = "metadata" | "rubric";
 type VideoProcessingMode = "STATIC" | "AGENTIC";
 
+/**
+ * Catat durasi sebuah tahap evaluasi ke console dengan format detik (`[EvalTimer]`).
+ * @param stageName Nama tahap; startedAtMs timestamp mulai dalam milidetik.
+ */
 function logEvalTimer(stageName: string, startedAtMs: number): void {
   const seconds = ((Date.now() - startedAtMs) / 1000).toFixed(1);
   console.log(`[EvalTimer] ${stageName}: ${seconds}s`);
 }
 
+/**
+ * Cek apakah model Gemini mendukung parameter `mediaProcessing` untuk Part video.
+ * @param apiModel ID model; @returns true untuk helium/gemini-4/gemini-3.8/gemini-3.6.
+ */
 function supportsVideoProcessing(apiModel: string): boolean {
   return (
     apiModel === "gemini-helium" ||
@@ -33,11 +49,19 @@ function supportsVideoProcessing(apiModel: string): boolean {
   );
 }
 
+/**
+ * Tentukan mode pemrosesan video (STATIC/AGENTIC) untuk model ini.
+ * Selalu mengembalikan 'STATIC' agar klip roleplay tidak memicu round-trip AGENTIC yang lambat.
+ */
 function resolveVideoProcessingMode(_durationSeconds?: number): VideoProcessingMode {
   // Klip roleplay: STATIC default agar tidak ada round-trip AGENTIC yang lambat.
   return "STATIC";
 }
 
+/**
+ * Ubah override Mode Berpikir dari body request menjadi enum ThinkingLevel.
+ * Nilai tidak dikenal/kosong -> undefined (pakai default model).
+ */
 function parseThinkingLevelOverride(value: unknown): ThinkingLevel | undefined {
   if (typeof value !== "string") return undefined;
   switch (value.trim().toUpperCase()) {
@@ -57,6 +81,10 @@ function parseThinkingLevelOverride(value: unknown): ThinkingLevel | undefined {
 // Routing thinking per tugas: metadata/SLA ringan -> MINIMAL pada gemini-helium (LOW pada
 // gemini-4-hydrogen), rubrik inti -> HIGH (tidak pernah xhigh), model lain mengikuti plafon preset-nya.
 // Override manual Mode Berpikir hanya berlaku untuk penilaian rubrik (Pass 2) saat bukan compact retry.
+/**
+ * Routing level berpikir per tugas: metadata ringan -> MINIMAL/LOW, rubrik -> HIGH.
+ * Override manual hanya berlaku untuk rubrik non-compact retry; model tanpa thinking -> undefined.
+ */
 function resolveThinkingLevel(
   modelSpec: { presetId: string; thinkingLevel?: ThinkingLevel },
   task: ThinkingTask,
@@ -115,16 +143,28 @@ const GEMINI_UPLOAD_PREFIX = "https://generativelanguage.googleapis.com/upload/"
 const GEMINI_FILE_NAME_REGEX = /^files\/[a-zA-Z0-9._-]+$/;
 const GEMINI_FILE_URI_PREFIX = "https://generativelanguage.googleapis.com/";
 
+/**
+ * Samarkan API key dari pesan error upstream sebelum dikirim ke klien.
+ * @returns Pesan error ter-mask, atau `fallback` bila kosong.
+ */
 function maskServerError(raw: unknown, fallback: string, apiKey?: string): string {
   const msg = raw instanceof Error ? raw.message : typeof raw === "string" ? raw : "";
   const masked = maskApiKeyValues(msg || fallback, apiKey ? [apiKey] : []);
   return masked || fallback;
 }
 
+/**
+ * Ambil Gemini API key dari header request `x-gemini-api-key`.
+ * @returns Key ter-trim atau undefined bila tidak ada.
+ */
 function resolveRequestApiKey(req: Request): string | undefined {
   return req.headers.get("x-gemini-api-key")?.trim() || undefined;
 }
 
+/**
+ * Buat instance GoogleGenAI dari API key (HTTP timeout 120 detik).
+ * Melempar Error berbahasa Indonesia bila API key kosong.
+ */
 function getGeminiClient(apiKeyOverride?: string): GoogleGenAI {
   const apiKey = apiKeyOverride?.trim();
   if (!apiKey) {
@@ -143,6 +183,10 @@ function getGeminiClient(apiKeyOverride?: string): GoogleGenAI {
   });
 }
 
+/**
+ * Bungkus data menjadi Response JSON UTF-8 tanpa cache.
+ * @param data Payload; @param status Kode HTTP (default 200).
+ */
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -153,6 +197,10 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
+/**
+ * Tebak MIME type video dari MIME yang diberikan atau ekstensi nama file.
+ * Fallback ke 'video/mp4' bila tidak dikenali.
+ */
 export function inferVideoMimeType(filename: string, providedMime?: string): string {
   if (providedMime && providedMime.startsWith("video/")) {
     return providedMime;
@@ -165,16 +213,28 @@ export function inferVideoMimeType(filename: string, providedMime?: string): str
   return "video/mp4";
 }
 
+/**
+ * Susun rantai fallback model mulai dari model awal yang dipilih.
+ * Model tidak dikenal -> seluruh MODEL_CHAIN dari awal.
+ */
 export function buildFallbackChain(initialModel: string): Array<(typeof MODEL_CHAIN)[number]> {
   const idx = MODEL_CHAIN.findIndex((m) => m.presetId === initialModel);
   if (idx === -1) return [...MODEL_CHAIN];
   return MODEL_CHAIN.slice(idx);
 }
 
+/**
+ * Validasi format nama file Gemini (`files/<id>`).
+ * @returns true bila cocok dengan regex nama file Gemini.
+ */
 export function validateGeminiFileName(name: string): boolean {
   return GEMINI_FILE_NAME_REGEX.test(name);
 }
 
+/**
+ * Pastikan URI file Gemini memakai https dan host generativelanguage.googleapis.com.
+ * @returns true bila valid; false bila format/host salah.
+ */
 export function validateGeminiFileUri(uri: string): boolean {
   if (!uri.startsWith(GEMINI_FILE_URI_PREFIX)) return false;
   try {
@@ -185,6 +245,10 @@ export function validateGeminiFileUri(uri: string): boolean {
   }
 }
 
+/**
+ * Cek apakah teks respons AI berisi objek JSON valid (setelah melepas pagar kode).
+ * Mencoba teks penuh lalu potongan `{...}`; false bila tidak ada JSON valid.
+ */
 export function isValidEvalJsonResponse(rawText: string): boolean {
   const cleaned = (rawText || "")
     .trim()
@@ -209,6 +273,10 @@ export function isValidEvalJsonResponse(rawText: string): boolean {
   return false;
 }
 
+/**
+ * Ekstrak kode status HTTP (400/401/403/404/408/413/429/5xx) dari error Gemini.
+ * @returns Status numerik atau undefined bila tidak terdeteksi.
+ */
 function getHttpStatusFromError(err: unknown): number | undefined {
   if (!err || typeof err !== "object") return undefined;
   const record = err as Record<string, unknown>;
@@ -219,6 +287,10 @@ function getHttpStatusFromError(err: unknown): number | undefined {
   return match ? Number(match[1]) : undefined;
 }
 
+/**
+ * Deteksi apakah error 400/404 berasal dari parameter thinkingLevel yang ditolak model.
+ * @returns true bila perlu menurunkan/membuang level berpikir.
+ */
 function isThinkingLevelUnsupported(err: unknown): boolean {
   const status = getHttpStatusFromError(err);
   if (status !== 400 && status !== 404) return false;
@@ -226,6 +298,10 @@ function isThinkingLevelUnsupported(err: unknown): boolean {
   return !msg || msg.includes("thinking") || msg.includes("invalid argument");
 }
 
+/**
+ * Deteksi penolakan parameter responseJsonSchema oleh model (400/404).
+ * @returns true bila schema perlu dibuang dan fallback ke prompt JSON.
+ */
 function isResponseJsonSchemaUnsupported(err: unknown): boolean {
   const status = getHttpStatusFromError(err);
   if (status !== 400 && status !== 404) return false;
@@ -238,6 +314,10 @@ function isResponseJsonSchemaUnsupported(err: unknown): boolean {
   );
 }
 
+/**
+ * Deteksi penolakan parameter mediaResolution oleh model (400/404).
+ * @returns true bila resolusi media perlu diturunkan.
+ */
 function isMediaResolutionUnsupported(err: unknown): boolean {
   const status = getHttpStatusFromError(err);
   if (status !== 400 && status !== 404) return false;
@@ -245,6 +325,10 @@ function isMediaResolutionUnsupported(err: unknown): boolean {
   return msg.includes("media") || msg.includes("resolution") || msg.includes("invalid argument");
 }
 
+/**
+ * Deteksi penolakan field mediaProcessing pada Part video (400/404).
+ * @returns true bila pemrosesan video perlu dibuang.
+ */
 function isProcessingUnsupported(err: unknown): boolean {
   const status = getHttpStatusFromError(err);
   if (status !== 400 && status !== 404) return false;
@@ -259,6 +343,10 @@ function isProcessingUnsupported(err: unknown): boolean {
   );
 }
 
+/**
+ * Tambahkan field `mediaProcessing` ke setiap Part video (fileData/inlineData) secara rekursif.
+ * @returns salinan struktur dengan mode pemrosesan diterapkan pada Part video.
+ */
 function applyMediaProcessingToVideoParts<T>(
   value: T,
   processing: VideoProcessingMode
@@ -285,6 +373,10 @@ function applyMediaProcessingToVideoParts<T>(
   return out as T;
 }
 
+/**
+ * Encode byte Uint8Array menjadi string base64 URL-safe tanpa padding.
+ * Dipakai untuk payload token unggah.
+ */
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -293,6 +385,10 @@ function toBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
+/**
+ * Decode string base64 URL-safe (mengembalikan padding) menjadi Uint8Array.
+ * Dipakai saat verifikasi token unggah.
+ */
 function fromBase64Url(str: string): Uint8Array {
   const normalized = str.replace(/-/g, "+").replace(/_/g, "/");
   const padLen = (4 - (normalized.length % 4)) % 4;
@@ -305,6 +401,10 @@ function fromBase64Url(str: string): Uint8Array {
   return out;
 }
 
+/**
+ * Hitung tanda tangan HMAC-SHA256 lalu encode base64 URL-safe.
+ * Secret dikombinasikan dengan prefix `bri-eval-upload:`.
+ */
 async function hmacSha256(secret: string, data: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -318,6 +418,10 @@ async function hmacSha256(secret: string, data: string): Promise<string> {
   return toBase64Url(new Uint8Array(sig));
 }
 
+/**
+ * Bandingkan dua string dengan waktu konstan untuk mencegah timing attack.
+ * @returns true bila panjang dan seluruh karakter sama.
+ */
 function constantTimeEquals(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
@@ -327,6 +431,10 @@ function constantTimeEquals(a: string, b: string): boolean {
   return diff === 0;
 }
 
+/**
+ * Tandatangani token unggah berisi URL upload dan waktu kedaluwarsa (default 30 menit).
+ * Melempar Error bila URL bukan endpoint upload Gemini; @returns token `payload.sig`.
+ */
 export async function signUploadToken(
   uploadUrl: string,
   secret: string,
@@ -341,6 +449,10 @@ export async function signUploadToken(
   return `${encodedPayload}.${sig}`;
 }
 
+/**
+ * Verifikasi tanda tangan HMAC, masa berlaku, dan host URL token unggah.
+ * @returns URL upload valid atau null bila token tidak valid/kedaluwarsa.
+ */
 export async function verifyUploadToken(
   token: string,
   secret: string,
@@ -371,6 +483,11 @@ export async function verifyUploadToken(
   }
 }
 
+/**
+ * POST /api/evaluate/upload-init: mulai sesi resumable upload ke Gemini Files API.
+ * Body: filename, mimeType, totalSize; validasi ukuran 1 B-500 MB lalu kembalikan
+ * uploadUrl, uploadToken (HMAC), chunkSize, dan mimeType. Error -> Response JSON 4xx/5xx.
+ */
 export async function handleUploadInit(req: Request): Promise<Response> {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, 405);
@@ -470,6 +587,11 @@ export async function handleUploadInit(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * POST /api/evaluate/upload-chunk: teruskan satu potongan video ke URL upload Gemini.
+ * Header: x-upload-token, x-upload-offset, x-upload-final; ukuran chunk maks 4 MB.
+ * Potongan final mengembalikan metadata file Gemini; token/offset invalid -> 401/400.
+ */
 export async function handleUploadChunk(req: Request): Promise<Response> {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, 405);
@@ -565,6 +687,10 @@ export async function handleUploadChunk(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * GET /api/evaluate/file-status?name=...: cek status pemrosesan file video di Gemini.
+ * @returns nama, uri, mimeType, state file; error diteruskan dengan status asli/502.
+ */
 export async function handleFileStatus(req: Request): Promise<Response> {
   if (req.method !== "GET") {
     return jsonResponse({ error: "Method not allowed" }, 405);
@@ -595,6 +721,10 @@ export async function handleFileStatus(req: Request): Promise<Response> {
   }
 }
 
+/**
+ * POST /api/evaluate/file-delete: hapus file video dari Gemini (cleanup best-effort).
+ * Body: { name }; error penghapusan diabaikan dan selalu membalas { ok: true }.
+ */
 export async function handleFileDelete(req: Request): Promise<Response> {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, 405);
@@ -626,6 +756,11 @@ export async function handleFileDelete(req: Request): Promise<Response> {
   return jsonResponse({ ok: true });
 }
 
+/**
+ * POST /api/evaluate/analyze: SSE analisis video server untuk satu model.
+ * Pass 1 observasi video (opsional isolateVoice) -> Pass 2 audit JSON schema; kirim event
+ * progress/result/error dengan heartbeat. Fallback bertahap membuang parameter API yang ditolak.
+ */
 export async function handleAnalyzeStream(req: Request): Promise<Response> {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Method not allowed" }, 405);
