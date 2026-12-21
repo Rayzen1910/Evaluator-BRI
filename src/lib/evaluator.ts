@@ -3467,9 +3467,8 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
       onActiveIndexChange?.(idx);
 
       let currentPrefetched: PrefetchedVideoUpload | undefined;
-      // Deadline keras per-video 8 menit: controller ini terhubung ke signal antrean
-      // dan selalu dibersihkan di finally, sehingga satu video tidak bisa menggantung
-      // namun tetap cukup longgar untuk video panjang + fallback transkripsi/model.
+      // Deadline keras per-video 4 menit: controller ini terhubung ke signal antrean
+      // dan selalu dibersihkan di finally, sehingga satu video tidak bisa menggantung antrean.
       const itemController = new AbortController();
       const itemSignal = itemController.signal;
       let itemTimedOut = false;
@@ -3482,11 +3481,11 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
       const itemDeadlineTimer = window.setTimeout(() => {
         itemTimedOut = true;
         itemController.abort();
-      }, 480_000);
+      }, 240_000);
       let lastStageLabel = 'Inisialisasi';
       let lastStatusDetail = 'Memulai evaluasi...';
       const buildItemTimeoutMessage = () =>
-        `Evaluasi video ini melebihi batas waktu 8 menit (terakhir di ${lastStageLabel}: "${lastStatusDetail}") dan dihentikan otomatis. Coba lagi atau periksa model/API key.`;
+        'Evaluasi melewati batas waktu 4 menit — lanjut ke video berikutnya.';
 
       try {
         // Pastikan durasi sudah terbaca untuk routing Auto
@@ -3524,7 +3523,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         const pendingSlot = prefetchRef.current;
         if (pendingSlot && pendingSlot.itemId === item.id) {
           prefetchRef.current = null;
-          // Balapan dengan signal per-video agar deadline 8 menit tetap berlaku
+          // Balapan dengan signal per-video agar deadline 4 menit tetap berlaku
           // meskipun prefetch (yang memakai signal antrean) belum selesai.
           const outcome = await Promise.race([
             pendingSlot.outcome,
@@ -3613,17 +3612,17 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
 
         onItemDone?.(idx, item, evalResult);
       } catch (err) {
+        if (itemTimedOut && !signal?.aborted) {
+          const timeoutMsg = buildItemTimeoutMessage();
+          patchItem(item.id, {
+            status: 'error',
+            statusDetail: 'Waktu Habis',
+            error: timeoutMsg,
+          });
+          onItemError?.(item, timeoutMsg);
+          continue;
+        }
         if (err instanceof DOMException && err.name === 'AbortError') {
-          if (itemTimedOut && !signal?.aborted) {
-            const timeoutMsg = buildItemTimeoutMessage();
-            patchItem(item.id, {
-              status: 'error',
-              statusDetail: 'Waktu Habis',
-              error: timeoutMsg,
-            });
-            onItemError?.(item, timeoutMsg);
-            continue;
-          }
           patchItem(item.id, {
             status: 'error',
             statusDetail: 'Dihentikan',
