@@ -110,8 +110,10 @@ const LEGACY_GEMINI_FALLBACK_IDS = [
 function getDirectFallbackChain(initialModel: string): string[] {
   const legacy = getModelFallbackChain(initialModel);
   if (initialModel === HELIUM_MODEL_ID) {
-    const rest = legacy.filter((id) => id !== HELIUM_MODEL_ID);
-    return [HELIUM_MODEL_ID, ...(rest.length > 0 ? rest : LEGACY_GEMINI_FALLBACK_IDS)];
+    const rest = (legacy.length > 0 ? legacy : LEGACY_GEMINI_FALLBACK_IDS).filter(
+      (id) => id !== HELIUM_MODEL_ID && id !== 'gemini-4-hydrogen'
+    );
+    return [HELIUM_MODEL_ID, 'gemini-4-hydrogen', ...rest];
   }
   return legacy;
 }
@@ -709,8 +711,9 @@ function isDailyQuotaError(err: unknown): boolean {
 
 /**
  * Menjalankan permintaan analisis dengan retry exponential backoff (2s, 5s)
- * maksimal 2x pada model yang sama saat terjadi error HTTP 503 atau 500 cepat (<20 dtk);
- * pada 503/500 lambat (>=20 dtk) langsung fallback ke model berikutnya.
+ * maksimal 2x pada model yang sama saat terjadi error HTTP 500 cepat (<20 dtk).
+ * Pada 503 langsung rotasi ke model berikutnya (0 retry pada model yang sama,
+ * seperti rotateImmediatelyOn429) karena model yang overloaded tidak membaik dengan retry singkat.
  * Pada 429 langsung rotasi bila rotateImmediatelyOn429, attempt >= 1, atau durasi >= 15 dtk.
  */
 async function executeWithModelBackoffRetry(params: {
@@ -761,13 +764,18 @@ async function executeWithModelBackoffRetry(params: {
         continue;
       }
 
+      // 503 = model overloaded: rotasi langsung ke model berikutnya, jangan retry pada model sama.
+      if (status === 503) {
+        throw err;
+      }
+
       if (
-        (status === 503 || status === 500) &&
+        status === 500 &&
         elapsedMs < 20_000 &&
         attempt < BACKOFF_DELAYS_SEC.length
       ) {
         const waitSec = BACKOFF_DELAYS_SEC[attempt];
-        const reason = status === 500 ? 'Gangguan server (500)' : 'Server sibuk (503)';
+        const reason = 'Gangguan server (500)';
 
         for (let sec = waitSec; sec >= 1; sec--) {
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -2466,6 +2474,9 @@ async function generateDirectContent(params: {
     }
     if (visualRes.status === 'fulfilled' && visualRes.value) {
       visualText = visualRes.value;
+      if (params.stageCheckpoint) {
+        params.stageCheckpoint.visualText = visualText;
+      }
     } else if (visualRes.status === 'rejected') {
       throw visualRes.reason;
     }
@@ -2725,11 +2736,27 @@ async function evaluateVideoDirectWithKey(
     onStageProgress?.(n, label, detail);
     onStatus(detail);
   };
+  // Cache Stage 3-4/5 di luar loop fallback model: hasil yang sudah berhasil
+  // dipakai ulang pada model berikutnya, tidak pernah diulang hanya karena fallback.
+  const stageCheckpoint = params.stageCheckpoint ?? {};
+  let cachedVisualText = stageCheckpoint.visualText || '';
+  let cachedAudioText = stageCheckpoint.audioText || '';
+  const syncStageCacheFromCheckpoint = (): void => {
+    if (stageCheckpoint.visualText) cachedVisualText = stageCheckpoint.visualText;
+    if (stageCheckpoint.audioText) cachedAudioText = stageCheckpoint.audioText;
+    if (cachedVisualText) stageCheckpoint.visualText = cachedVisualText;
+    if (cachedAudioText) stageCheckpoint.audioText = cachedAudioText;
+    if (params.stageCheckpoint) {
+      if (cachedVisualText) params.stageCheckpoint.visualText = cachedVisualText;
+      if (cachedAudioText) params.stageCheckpoint.audioText = cachedAudioText;
+    }
+  };
+  syncStageCacheFromCheckpoint();
   // Stage aktif terakhir (3-6 dari generateDirectContent) agar status retry backoff
   // tetap ter-update via onStageProgress, bukan hanya teks status.
-  const activeStage: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string } = params.stageCheckpoint?.audioText
+  const activeStage: { n: 1 | 2 | 3 | 4 | 5 | 6 | 7; label: string } = cachedAudioText
     ? { n: 6, label: 'Cross-check kesesuaian skrip' }
-    : params.stageCheckpoint?.visualText
+    : cachedVisualText
       ? { n: 5, label: 'Transkripsi audio-only' }
       : { n: 3, label: 'Observasi visual & gerakan' };
   const trackedOnStageProgress: StageProgressCallback = (n, label, detail) => {
@@ -2829,6 +2856,7 @@ async function evaluateVideoDirectWithKey(
       }
       onStatus(isFallbackStep ? `Fallback ke ${modelLabel}...` : `Menganalisis (${modelLabel})...`);
       onProgress(54);
+      syncStageCacheFromCheckpoint();
 
       try {
         const rawText = await generateDirectContent({
@@ -2848,17 +2876,20 @@ async function evaluateVideoDirectWithKey(
           durationSeconds,
           compactRetry: false,
           thinkingLevel: params.thinkingLevel,
-          stageCheckpoint: params.stageCheckpoint,
+          stageCheckpoint,
           onStatus,
           onProgress,
           onStageProgress: trackedOnStageProgress,
           signal,
         });
+        syncStageCacheFromCheckpoint();
         onProgress(100);
         onStatus('Selesai');
         return { rawText, usedModel: modelId, didFallback: isFallbackStep };
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        // Stage 3-4/5 yang sempat berhasil sebelum kegagalan ini tetap tersimpan untuk model berikutnya.
+        syncStageCacheFromCheckpoint();
 
         const status = getAnalyzeErrorStatus(err);
         const code = err instanceof AnalyzeHttpError ? err.code : undefined;
@@ -2916,12 +2947,13 @@ async function evaluateVideoDirectWithKey(
               durationSeconds,
               compactRetry: true,
               thinkingLevel: params.thinkingLevel,
-              stageCheckpoint: params.stageCheckpoint,
+              stageCheckpoint,
               onStatus,
               onProgress,
               onStageProgress: trackedOnStageProgress,
               signal,
             });
+            syncStageCacheFromCheckpoint();
             onProgress(100);
             onStatus('Selesai');
             return { rawText: compactText, usedModel: modelId, didFallback: isFallbackStep };
@@ -2929,6 +2961,7 @@ async function evaluateVideoDirectWithKey(
             if (compactErr instanceof DOMException && compactErr.name === 'AbortError') {
               throw compactErr;
             }
+            syncStageCacheFromCheckpoint();
             if (i < chain.length - 1) continue;
           }
         }
@@ -3050,7 +3083,9 @@ export async function evaluateVideoViaServer(params: {
     onFallback,
     signal,
   } = params;
-  const { initialModel } = params;
+  // Auto selalu mulai dari gemini-helium -> gemini-4-hydrogen; model durasi (mis. 3.8-flash)
+  // hanya dipakai bila user memilihnya secara eksplisit.
+  const initialModel = params.selectedModel === 'auto' ? HELIUM_MODEL_ID : params.initialModel;
 
   const customApiKey = getCustomStoredApiKey();
   if (customApiKey) {
@@ -3495,8 +3530,9 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
           patchItem(item.id, { durationSeconds: dur });
         }
 
-        // Reset model awal sesuai aturan Auto (atau pilihan manual user) untuk tiap video
-        const initialModel = resolveInitialModel(selectedModel, dur);
+        // Reset model awal untuk tiap video: Auto mulai dari gemini-helium, pilihan manual mengikuti user.
+        const initialModel =
+          selectedModel === 'auto' ? HELIUM_MODEL_ID : resolveInitialModel(selectedModel, dur);
 
         patchItem(item.id, {
           status: 'uploading',
