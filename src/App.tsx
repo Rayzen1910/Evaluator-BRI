@@ -617,6 +617,11 @@ export default function App() {
   const [copiedToast, setCopiedToast] = useState(false);
   const [copiedAllToast, setCopiedAllToast] = useState(false);
   const [copiedFallbackPromptId, setCopiedFallbackPromptId] = useState<string | null>(null);
+  const [geminiCopyHint, setGeminiCopyHint] = useState<{
+    id: string;
+    text: string;
+    ok: boolean;
+  } | null>(null);
   const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [history, setHistory] = useState<EvaluationRecord[]>(() => {
@@ -1125,9 +1130,9 @@ export default function App() {
     evalAbortControllerRef.current?.abort();
   };
 
-  const handleCopyFallbackPrompt = async (item: VideoQueueItem) => {
+  const buildFallbackPrompt = (item: VideoQueueItem): string => {
     const guidesText = buildBoundedGuidesText(guides).trim();
-    const prompt = [
+    return [
       'Kamu adalah Evaluator Roleplay BRI. Evaluasi video yang saya lampirkan secara jujur, teliti, dan berpatokan pada panduan di bawah ini.',
       '',
       `Nama File Video: ${item.name}`,
@@ -1144,12 +1149,16 @@ export default function App() {
     ]
       .filter(Boolean)
       .join('\n');
+  };
+
+  const handleCopyFallbackPrompt = async (item: VideoQueueItem) => {
+    const prompt = buildFallbackPrompt(item);
 
     const markCopied = () => {
       setCopiedFallbackPromptId(item.id);
       window.setTimeout(() => {
         setCopiedFallbackPromptId((prev) => (prev === item.id ? null : prev));
-      }, 2500);
+      }, 2000);
     };
 
     try {
@@ -1165,6 +1174,24 @@ export default function App() {
       document.execCommand('copy');
       document.body.removeChild(textarea);
       markCopied();
+    }
+  };
+
+  const handleOpenGeminiFallback = async (item: VideoQueueItem) => {
+    const prompt = buildFallbackPrompt(item);
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setGeminiCopyHint({
+        id: item.id,
+        text: 'Prompt disalin — tinggal tempel & unggah video di Gemini.',
+        ok: true,
+      });
+    } catch {
+      setGeminiCopyHint({
+        id: item.id,
+        text: 'Gagal salin otomatis — klik Salin Prompt lalu tempel di Gemini.',
+        ok: false,
+      });
     }
   };
 
@@ -3655,6 +3682,18 @@ export default function App() {
                               {activeQueueItem.error}
                             </p>
                             <div className="flex flex-wrap items-center justify-center gap-gutter-sm pt-1">
+                              <a
+                                href="https://gemini.google.com/app"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => void handleOpenGeminiFallback(activeQueueItem)}
+                                className="min-h-[36px] px-gutter-md py-1.5 rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all"
+                              >
+                                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                  open_in_new
+                                </span>
+                                <span>Buka di Gemini</span>
+                              </a>
                               <button
                                 type="button"
                                 onClick={() => void handleCopyFallbackPrompt(activeQueueItem)}
@@ -3666,21 +3705,19 @@ export default function App() {
                                 <span>
                                   {copiedFallbackPromptId === activeQueueItem.id
                                     ? 'Tersalin!'
-                                    : 'Salin Panduan Evaluasi'}
+                                    : 'Salin Prompt'}
                                 </span>
                               </button>
-                              <a
-                                href="https://aistudio.google.com"
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="min-h-[36px] px-gutter-md py-1.5 rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all"
-                              >
-                                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                  open_in_new
-                                </span>
-                                <span>Buka AI Studio</span>
-                              </a>
                             </div>
+                            {geminiCopyHint?.id === activeQueueItem.id && (
+                              <p
+                                className={`text-body-sm ${
+                                  geminiCopyHint.ok ? 'text-on-surface-variant' : 'text-error'
+                                }`}
+                              >
+                                {geminiCopyHint.text}
+                              </p>
+                            )}
                           </>
                         ) : (
                           <>
