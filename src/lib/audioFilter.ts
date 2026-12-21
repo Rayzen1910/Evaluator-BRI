@@ -647,8 +647,10 @@ export async function extractAudioBlobFromVideo(
   }
 
   const noisyRoomMode =
-    options?.noisyRoomMode === undefined || options.noisyRoomMode === 'auto'
-      ? detectIsNoisyAudio(decoded)
+    options?.noisyRoomMode === undefined
+      ? false
+      : options.noisyRoomMode === 'auto'
+        ? detectIsNoisyAudio(decoded)
       : options.noisyRoomMode;
 
   const samples = await renderSlice16kMono(decoded, startSec, endSec, {
