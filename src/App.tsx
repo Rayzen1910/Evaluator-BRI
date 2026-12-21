@@ -1180,21 +1180,21 @@ export default function App() {
   };
 
   const buildFallbackPrompt = (item: VideoQueueItem): string => {
-    const guidesText = buildBoundedGuidesText(guides).trim();
+    const meta = item.durationSeconds
+      ? `${item.name} (${formatDuration(item.durationSeconds)})`
+      : item.name;
     return [
-      'Kamu adalah Evaluator Roleplay BRI. Evaluasi video yang saya lampirkan secara jujur, teliti, dan berpatokan pada panduan di bawah ini.',
-      '',
-      `Nama File Video: ${item.name}`,
-      item.durationSeconds ? `Durasi Video: ${formatDuration(item.durationSeconds)}` : '',
-      auditorNotes.trim() ? `Catatan Evaluator: ${auditorNotes.trim()}` : '',
-      '',
-      'Instruksi Penilaian:',
-      '1. Periksa kesesuaian setiap poin wajib pada skrip/panduan (termasuk salam, honorifik, nominal, penawaran, dan penutup bila ada).',
-      '2. Cantumkan bukti singkat + stempel waktu [MM:SS] untuk setiap poin yang sudah sesuai maupun yang terlewat.',
-      '3. Buat ringkasan hasil evaluasi yang rapi dan siap dikirim ke WhatsApp.',
-      '',
-      'PANDUAN / SKRIP ROLEPLAY AKTIF:',
-      guidesText || '(Belum ada panduan yang diunggah.)',
+      '(Lampirkan video dan file skrip/panduan roleplay di chat ini, lalu kirim.)',
+      `Video: ${meta}`,
+      auditorNotes.trim() ? `Catatan: ${auditorNotes.trim()}` : '',
+      '1. Identifikasi peran (Satpam/GM, Teller, CS, atau UB), nama peserta, dan unit kerja dari video.',
+      '2. Transkrip dialog penting apa adanya dengan stempel waktu [MM:SS].',
+      '3. Cocokkan satu per satu poin wajib di file skrip yang dilampirkan (salam, honorifik/nama nasabah, verifikasi, nominal, penawaran, edukasi, penutup, dan gestur visual).',
+      '4. Dilarang menebak atau mengarang kata/kejadian — tulis jujur jika audio/visual tidak jelas.',
+      '5. Format hasil rapi siap kirim WhatsApp:',
+      '   - Baris 1: <Peran> — <Nama Peserta / Unit Kerja>',
+      '   - Daftar temuan: MM:SS - <bukti singkat / poin sesuai atau terlewat>',
+      '   - Tutup dengan ringkasan singkat (1–2 baris).',
     ]
       .filter(Boolean)
       .join('\n');
@@ -1232,7 +1232,7 @@ export default function App() {
       await navigator.clipboard.writeText(prompt);
       setGeminiCopyHint({
         id: item.id,
-        text: 'Prompt disalin — tinggal tempel & unggah video di Gemini.',
+        text: 'Prompt ringkas disalin — tempel di Gemini, lalu lampirkan video dan file skripnya.',
         ok: true,
       });
     } catch {
