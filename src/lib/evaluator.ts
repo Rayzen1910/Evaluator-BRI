@@ -2091,6 +2091,10 @@ function mergeReverifyIntoResult(
   }
 }
 
+/** Catatan visual kosong saat Stage 3-4 degradasi; disimpan di checkpoint agar tidak diulang. */
+const EMPTY_VISUAL_NOTE =
+  '(Observasi visual Stage 3-4 tidak tersedia — semua model gagal (503/429/timeout/400). Penilaian Stage 6 WAJIB hanya berdasarkan transkrip audio Stage 5 dan telemetri bila ada; jangan menghukum poin visual yang tidak terobservasi.)';
+
 /**
  * Pipeline direct ringan per model: Stage 3-4 Visual/Movement (fileUri, HIGH) -> Stage 5 Audio-only
  * (audioFileUri) -> Stage 6 Cross-check 1 panggilan teks-only (tanpa kirim ulang video) via
@@ -2176,8 +2180,6 @@ async function generateDirectContent(params: {
   let audioText = (params.stageCheckpoint?.audioText || '').trim();
   // Degradasi anggun Stage 3-4: bila transkrip Stage 5 sudah ada dan semua model
   // gagal, Stage 6 tetap berjalan dari transkrip + catatan visual kosong ini.
-  const EMPTY_VISUAL_NOTE =
-    '(Observasi visual Stage 3-4 tidak tersedia — semua model gagal (503/429/timeout/400). Penilaian Stage 6 WAJIB hanya berdasarkan transkrip audio Stage 5 dan telemetri bila ada; jangan menghukum poin visual yang tidak terobservasi.)';
   const degradeVisualAfterFailure = (err: unknown): void => {
     console.warn(
       `[Stage 3-4] Semua model gagal observasi visual; lanjut Stage 6 dari transkrip Stage 5 saja. Penyebab terakhir: ${maskApiKeysInText(err instanceof Error ? err.message : String(err || 'tidak diketahui'), [apiKey])}`
@@ -2188,12 +2190,17 @@ async function generateDirectContent(params: {
       'Observasi visual gagal di semua model — lanjut ke Stage 6 memakai transkrip audio saja...'
     );
     visualText = EMPTY_VISUAL_NOTE;
+    // Cache hasil degradasi di checkpoint: rotasi model/compact-retry berikutnya
+    // memakai catatan kosong ini dan tidak pernah menjalankan Stage 3-4 lagi.
+    if (params.stageCheckpoint) {
+      params.stageCheckpoint.visualText = EMPTY_VISUAL_NOTE;
+    }
   };
 
   const runVisualObservation = async (): Promise<string> => {
     const startedAt = Date.now();
     const STAGE3_TIMEOUT_MS = 60_000;
-    const STAGE3_BUDGET_MS = 120_000;
+    const STAGE3_BUDGET_MS = 45_000;
     // 'auto' selalu mulai dari Helium; kandidat = seluruh rantai Auto ter-dedupe
     // agar helium -> hydrogen -> 3.8-flash -> 3.6-flash benar-benar terrotasi.
     const primaryModel = modelPresetId === 'auto' ? HELIUM_MODEL_ID : modelPresetId;
@@ -2308,7 +2315,7 @@ async function generateDirectContent(params: {
         }
       }
       throw new AnalyzeHttpError(
-        `Stage 3 (Observasi visual) melewati batas waktu 120 dtk: ${lastError instanceof Error ? lastError.message : String(lastError || 'timeout')}`,
+        `Stage 3 (Observasi visual) melewati batas waktu 45 dtk: ${lastError instanceof Error ? lastError.message : String(lastError || 'timeout')}`,
         getAnalyzeErrorStatus(lastError) ?? 408,
         'stage3_retry_exhausted'
       );
@@ -2809,10 +2816,23 @@ async function evaluateVideoDirectWithKey(
   const stageCheckpoint = params.stageCheckpoint ?? {};
   let cachedVisualText = stageCheckpoint.visualText || '';
   let cachedAudioText = stageCheckpoint.audioText || '';
+  // Di luar loop fallback model: Stage 3-4 yang sudah sukses ATAU sudah degradasi
+  // (semua model gagal -> EMPTY_VISUAL_NOTE) tidak pernah dijalankan ulang.
+  let visualFallbackResult = stageCheckpoint.visualText || '';
+  let stage3Exhausted = Boolean(visualFallbackResult);
   const syncStageCacheFromCheckpoint = (): void => {
-    if (stageCheckpoint.visualText) cachedVisualText = stageCheckpoint.visualText;
+    if (stageCheckpoint.visualText) {
+      cachedVisualText = stageCheckpoint.visualText;
+      visualFallbackResult = stageCheckpoint.visualText;
+      stage3Exhausted = true;
+    }
     if (stageCheckpoint.audioText) cachedAudioText = stageCheckpoint.audioText;
-    if (cachedVisualText) stageCheckpoint.visualText = cachedVisualText;
+    if (stage3Exhausted && visualFallbackResult) {
+      cachedVisualText = visualFallbackResult;
+      stageCheckpoint.visualText = visualFallbackResult;
+    } else if (cachedVisualText) {
+      stageCheckpoint.visualText = cachedVisualText;
+    }
     if (cachedAudioText) stageCheckpoint.audioText = cachedAudioText;
     if (params.stageCheckpoint) {
       if (cachedVisualText) params.stageCheckpoint.visualText = cachedVisualText;
@@ -3042,6 +3062,12 @@ async function evaluateVideoDirectWithKey(
         // bila masih ada model luar berikutnya, rotasi (checkpoint audio tersimpan
         // membuat percobaan berikutnya murah), jangan abort seluruh video di sini.
         if (code === 'stage3_retry_exhausted' && i < chain.length - 1) {
+          // Tandai habis di luar loop: iterasi berikutnya langsung Stage 5/6 dari
+          // transkrip, tidak mengulang observasi visual yang sudah pasti gagal.
+          stage3Exhausted = true;
+          visualFallbackResult = EMPTY_VISUAL_NOTE;
+          cachedVisualText = EMPTY_VISUAL_NOTE;
+          stageCheckpoint.visualText = EMPTY_VISUAL_NOTE;
           continue;
         }
 
