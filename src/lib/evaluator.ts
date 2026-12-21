@@ -1916,6 +1916,9 @@ async function callDirectGemini(params: {
         }
         if (!degraded && isGenericInvalid) {
           if (curProcessing) {
+            // Cache penolakan processing per model agar panggilan berikutnya
+            // (termasuk rotasi model di Stage 3-4) langsung bersih tanpa 400 ulang.
+            rejectedApiFeatures.add(`${spec.apiModel}:processing`);
             curProcessing = undefined;
             degraded = true;
           } else if (curSchema) {
@@ -2145,7 +2148,6 @@ async function generateDirectContent(params: {
   // Bila audio/transkrip berdiri sendiri, resolusi video Stage 3-4 dihemat ke LOW;
   // audio tetap dari file WAV terpisah sehingga kualitas audio tidak berkurang.
   const stage34MediaResolution: 'HIGH' | 'LOW' = hasStandaloneAudio ? 'LOW' : 'HIGH';
-  const processing = getDirectProcessingConfig(modelPresetId, durationSeconds);
   const coreThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'rubric');
   const metadataThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'metadata');
   // Mode berpikir selalu otomatis; override manual apa pun diabaikan.
@@ -2172,15 +2174,33 @@ async function generateDirectContent(params: {
   // belum tersimpan di checkpoint dan mode bukan visual_inspection (lihat dispatch di bawah).
   let visualText = (params.stageCheckpoint?.visualText || '').trim();
   let audioText = (params.stageCheckpoint?.audioText || '').trim();
+  // Degradasi anggun Stage 3-4: bila transkrip Stage 5 sudah ada dan semua model
+  // gagal, Stage 6 tetap berjalan dari transkrip + catatan visual kosong ini.
+  const EMPTY_VISUAL_NOTE =
+    '(Observasi visual Stage 3-4 tidak tersedia — semua model gagal (503/429/timeout/400). Penilaian Stage 6 WAJIB hanya berdasarkan transkrip audio Stage 5 dan telemetri bila ada; jangan menghukum poin visual yang tidak terobservasi.)';
+  const degradeVisualAfterFailure = (err: unknown): void => {
+    console.warn(
+      `[Stage 3-4] Semua model gagal observasi visual; lanjut Stage 6 dari transkrip Stage 5 saja. Penyebab terakhir: ${maskApiKeysInText(err instanceof Error ? err.message : String(err || 'tidak diketahui'), [apiKey])}`
+    );
+    stage(
+      4,
+      'Observasi visual & gerakan',
+      'Observasi visual gagal di semua model — lanjut ke Stage 6 memakai transkrip audio saja...'
+    );
+    visualText = EMPTY_VISUAL_NOTE;
+  };
+
   const runVisualObservation = async (): Promise<string> => {
     const startedAt = Date.now();
-    const STAGE3_MAX_ATTEMPTS = 2; // 1 percobaan awal + maks. 1 retry
     const STAGE3_TIMEOUT_MS = 60_000;
     const STAGE3_BUDGET_MS = 120_000;
+    // 'auto' selalu mulai dari Helium; kandidat = seluruh rantai Auto ter-dedupe
+    // agar helium -> hydrogen -> 3.8-flash -> 3.6-flash benar-benar terrotasi.
+    const primaryModel = modelPresetId === 'auto' ? HELIUM_MODEL_ID : modelPresetId;
     const candidateModels = [
-      modelPresetId,
-      ...getDirectFallbackChain(modelPresetId).filter((id) => id !== modelPresetId),
+      ...new Set([primaryModel, ...getDirectFallbackChain(primaryModel)]),
     ];
+    const STAGE3_MAX_ATTEMPTS = candidateModels.length;
     let forceLowMedia = false;
     let lastError: unknown;
     try {
@@ -2192,13 +2212,22 @@ async function generateDirectContent(params: {
         const activeModelLabel = getDirectModelLabel(activeModelId);
         const activeMediaResolution = forceLowMedia ? 'LOW' : stage34MediaResolution;
         const attemptTimeoutMs = Math.min(STAGE3_TIMEOUT_MS, remainingMs);
+        // processing/thinking dihitung per model aktif — jangan wariskan
+        // processing/thinking model luar (mis. Helium MINIMAL/STATIC) ke model
+        // berikutnya, itu penyebab 400 pada permintaan pertama model rotasi.
+        const activeProcessing = rejectedApiFeatures.has(
+          `${getDirectModelSpec(activeModelId).apiModel}:processing`
+        )
+          ? undefined
+          : getDirectProcessingConfig(activeModelId, durationSeconds);
+        const activeThinking = resolveDirectThinkingLevel(activeModelId, 'metadata');
 
         stage(
           3,
           'Observasi visual & gerakan',
           attempt === 1
             ? `Mengamati gestur, postur & objek frame demi frame... [${activeModelLabel}, percobaan ${attempt}/${STAGE3_MAX_ATTEMPTS}]`
-            : `Mengulang observasi visual dengan resolusi ${activeMediaResolution}... [${activeModelLabel}, percobaan ${attempt}/${STAGE3_MAX_ATTEMPTS}]`
+            : `Mengganti model observasi visual ke ${activeModelLabel} (resolusi ${activeMediaResolution})... [${activeModelLabel}, percobaan ${attempt}/${STAGE3_MAX_ATTEMPTS}]`
         );
         onProgress?.(58);
 
@@ -2219,8 +2248,8 @@ async function generateDirectContent(params: {
                 },
               ],
               mediaResolution: activeMediaResolution,
-              thinkingLevel: metadataThinkingLevel,
-              processing,
+              thinkingLevel: activeThinking,
+              processing: activeProcessing,
               temperature: 0.1,
               timeoutMs: attemptTimeoutMs,
               signal,
@@ -2250,7 +2279,20 @@ async function generateDirectContent(params: {
           const status = getAnalyzeErrorStatus(err);
           const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
           const isTimeout = status === 408 || msg.includes('timeout');
-          const isRetryableStage3 = isTimeout || status === 503 || status === 429;
+          // 503/429/timeout/400/404/5xx pada satu model TIDAK mengakhiri video:
+          // catat penolakan fitur (400/404), lalu rotasi bersih ke model berikutnya.
+          const isRetryableStage3 =
+            isTimeout ||
+            status === 400 ||
+            status === 404 ||
+            status === 429 ||
+            status === 500 ||
+            status === 502 ||
+            status === 503 ||
+            status === 504;
+          if ((status === 400 || status === 404) && activeProcessing) {
+            rejectedApiFeatures.add(`${getDirectModelSpec(activeModelId).apiModel}:processing`);
+          }
           if (isRetryableStage3 && attempt < STAGE3_MAX_ATTEMPTS && Date.now() - startedAt < STAGE3_BUDGET_MS) {
             if (isTimeout) forceLowMedia = true;
             continue;
@@ -2267,7 +2309,7 @@ async function generateDirectContent(params: {
       }
       throw new AnalyzeHttpError(
         `Stage 3 (Observasi visual) melewati batas waktu 120 dtk: ${lastError instanceof Error ? lastError.message : String(lastError || 'timeout')}`,
-        408,
+        getAnalyzeErrorStatus(lastError) ?? 408,
         'stage3_retry_exhausted'
       );
     } finally {
@@ -2481,7 +2523,12 @@ async function generateDirectContent(params: {
         params.stageCheckpoint.visualText = visualText;
       }
     } else if (visualRes.status === 'rejected') {
-      throw visualRes.reason;
+      // Transkrip Stage 5 sudah berhasil: degradasi anggun, jangan buang video.
+      if (audioRes.status === 'fulfilled' && audioRes.value) {
+        degradeVisualAfterFailure(visualRes.reason);
+      } else {
+        throw visualRes.reason;
+      }
     }
     if (audioRes.status === 'rejected') {
       throw audioRes.reason;
@@ -2495,7 +2542,25 @@ async function generateDirectContent(params: {
       );
       onProgress?.(68);
     } else {
-      visualText = await runVisualObservation();
+      try {
+        visualText = await runVisualObservation();
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        // Belum ada transkrip: jalankan Stage 5 dulu agar degradasi bisa dipakai.
+        if (!audioText && params.auditMode !== 'visual_inspection') {
+          try {
+            audioText = await runAudioTranscription();
+          } catch (audioErr) {
+            if (audioErr instanceof DOMException && audioErr.name === 'AbortError') throw audioErr;
+            throw err;
+          }
+        }
+        if (audioText) {
+          degradeVisualAfterFailure(err);
+        } else {
+          throw err;
+        }
+      }
     }
     if (audioText) {
       stage(
@@ -2905,6 +2970,10 @@ async function evaluateVideoDirectWithKey(
           );
         }
         if (status === 400) {
+          // 400 pada satu model (mis. fitur ditolak) tidak membunuh video:
+          // cache penolakan mediaProcessing model ini, lalu rotasi ke model berikutnya.
+          rejectedApiFeatures.add(`${getDirectModelSpec(modelId).apiModel}:processing`);
+          if (i < chain.length - 1) continue;
           const detail = maskApiKeysInText(
             err instanceof Error ? err.message : String(err || ''),
             [apiKey]
@@ -2969,8 +3038,11 @@ async function evaluateVideoDirectWithKey(
           }
         }
 
-        if (code === 'stage3_retry_exhausted') {
-          throw err;
+        // Stage 3-4 sudah mencoba seluruh rantai di dalam generateDirectContent;
+        // bila masih ada model luar berikutnya, rotasi (checkpoint audio tersimpan
+        // membuat percobaan berikutnya murah), jangan abort seluruh video di sini.
+        if (code === 'stage3_retry_exhausted' && i < chain.length - 1) {
+          continue;
         }
 
         if (isRetryableClientError(err)) {
