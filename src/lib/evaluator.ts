@@ -31,7 +31,6 @@ import {
   classifyGuideAuditMode,
   extractScriptKeywords,
   formatDuration,
-  resolveInitialModel,
   GUIDE_IMAGE_MIME_TYPES,
   maskApiKeyValues,
   parseGeminiApiKeys,
@@ -106,16 +105,21 @@ const LEGACY_GEMINI_FALLBACK_IDS = [
   'gemini-3.6-flash',
 ] as const;
 
-/** Rantai fallback direct: gemini-helium utama dan langsung diikuti gemini-4-hydrogen. */
+/** Rantai fallback Otomatis: Helium -> Hydrogen -> 3.8 Flash -> 3.6 Flash. */
+const AUTO_FALLBACK_CHAIN = [
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+] as const;
+
 function getDirectFallbackChain(initialModel: string): string[] {
-  const legacy = getModelFallbackChain(initialModel);
-  if (initialModel === HELIUM_MODEL_ID) {
-    const rest = (legacy.length > 0 ? legacy : LEGACY_GEMINI_FALLBACK_IDS).filter(
-      (id) => id !== HELIUM_MODEL_ID && id !== 'gemini-4-hydrogen'
-    );
-    return [HELIUM_MODEL_ID, 'gemini-4-hydrogen', ...rest];
+  if (initialModel === 'auto' || initialModel === HELIUM_MODEL_ID) {
+    return [...AUTO_FALLBACK_CHAIN];
   }
-  return legacy;
+  const legacy = getModelFallbackChain(initialModel);
+  const base = legacy.length > 0 ? legacy : [...LEGACY_GEMINI_FALLBACK_IDS];
+  return base.filter((id) => id !== 'gemini-4-hydrogen-fast');
 }
 
 /**
@@ -1267,8 +1271,7 @@ function resolveDirectThinkingLevel(
   }
   if (!spec.thinkingLevel) return undefined;
   if (task === 'metadata') return 'LOW';
-  if (modelPresetId === 'gemini-4-hydrogen') return 'HIGH';
-  return spec.thinkingLevel;
+  return 'HIGH';
 }
 
 /**
@@ -2145,8 +2148,8 @@ async function generateDirectContent(params: {
   const processing = getDirectProcessingConfig(modelPresetId, durationSeconds);
   const coreThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'rubric');
   const metadataThinkingLevel = resolveDirectThinkingLevel(modelPresetId, 'metadata');
-  // Override manual Mode Berpikir hanya untuk penilaian rubrik (Stage 6); audio/observasi tetap.
-  const gradingThinkingLevel = params.thinkingLevel ?? coreThinkingLevel;
+  // Mode berpikir selalu otomatis; override manual apa pun diabaikan.
+  const gradingThinkingLevel = coreThinkingLevel;
 
   // Telemetri MediaPipe lokal berjalan paralel dengan Stage 3-4/5 (maks 20 dtk; gagal -> '').
   // Checkpoint: bila sudah tersimpan dari percobaan sebelumnya, jangan jalankan MediaPipe lagi.
@@ -2603,7 +2606,7 @@ export async function recheckAudioSegment(
   range: ReverifyRange | { start: number; end: number; reason?: string },
   guidesText: string,
   customKey: string,
-  model: string,
+  _model: string,
   hint?: string
 ): Promise<string> {
   const apiKey = parseGeminiApiKeys(customKey)[0] || getCustomStoredApiKeys()[0] || '';
@@ -2638,11 +2641,11 @@ export async function recheckAudioSegment(
       onProgress: () => {},
       onStatus: () => {},
     });
-    const modelLabel = getDirectModelLabel(model) || 'Gemini';
+    const modelLabel = getDirectModelLabel(HELIUM_MODEL_ID) || 'Gemini';
     const callGeminiText = (promptText: string) =>
       callDirectGemini({
         apiKey,
-        modelPresetId: model,
+        modelPresetId: HELIUM_MODEL_ID,
         contents: [
           {
             role: 'user',
@@ -2875,7 +2878,7 @@ async function evaluateVideoDirectWithKey(
           isolateVoice,
           durationSeconds,
           compactRetry: false,
-          thinkingLevel: params.thinkingLevel,
+          thinkingLevel: undefined,
           stageCheckpoint,
           onStatus,
           onProgress,
@@ -2946,7 +2949,7 @@ async function evaluateVideoDirectWithKey(
               isolateVoice,
               durationSeconds,
               compactRetry: true,
-              thinkingLevel: params.thinkingLevel,
+              thinkingLevel: undefined,
               stageCheckpoint,
               onStatus,
               onProgress,
@@ -3083,9 +3086,9 @@ export async function evaluateVideoViaServer(params: {
     onFallback,
     signal,
   } = params;
-  // Auto selalu mulai dari gemini-helium -> gemini-4-hydrogen; model durasi (mis. 3.8-flash)
-  // hanya dipakai bila user memilihnya secara eksplisit.
-  const initialModel = params.selectedModel === 'auto' ? HELIUM_MODEL_ID : params.initialModel;
+  // Selalu Otomatis: mulai dari Helium lalu Hydrogen -> 3.8 Flash -> 3.6 Flash,
+  // mengabaikan model manual lama apa pun yang diteruskan pemanggil.
+  const initialModel = HELIUM_MODEL_ID;
 
   const customApiKey = getCustomStoredApiKey();
   if (customApiKey) {
@@ -3099,7 +3102,7 @@ export async function evaluateVideoViaServer(params: {
       guides,
       guidesText: params.guidesText,
       auditorNotes: params.auditorNotes,
-      thinkingLevel: params.thinkingLevel,
+      thinkingLevel: undefined,
       prefetchedUpload: params.prefetchedUpload,
       onProgress,
       onStatus,
@@ -3169,7 +3172,7 @@ export async function evaluateVideoViaServer(params: {
               isolateVoice,
               durationSeconds,
               compactRetry: false,
-              thinkingLevel: params.thinkingLevel,
+              thinkingLevel: undefined,
               onProgress,
               onStatus,
               signal,
@@ -3223,7 +3226,7 @@ export async function evaluateVideoViaServer(params: {
               isolateVoice,
               durationSeconds,
               compactRetry: true,
-              thinkingLevel: params.thinkingLevel,
+              thinkingLevel: undefined,
               onProgress,
               onStatus,
               signal,
@@ -3272,7 +3275,7 @@ export async function evaluateVideoViaServer(params: {
             isolateVoice,
             durationSeconds,
             compactRetry: true,
-            thinkingLevel: params.thinkingLevel,
+            thinkingLevel: undefined,
             onProgress,
             onStatus,
             signal,
@@ -3435,7 +3438,6 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
 }): Promise<void> {
   const {
     items,
-    selectedModel,
     isolateVoice,
     combinedGuidesText,
     guides,
@@ -3530,9 +3532,8 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
           patchItem(item.id, { durationSeconds: dur });
         }
 
-        // Reset model awal untuk tiap video: Auto mulai dari gemini-helium, pilihan manual mengikuti user.
-        const initialModel =
-          selectedModel === 'auto' ? HELIUM_MODEL_ID : resolveInitialModel(selectedModel, dur);
+        // Selalu Otomatis untuk setiap video: mulai dari Helium, abaikan pilihan lama.
+        const initialModel = HELIUM_MODEL_ID;
 
         patchItem(item.id, {
           status: 'uploading',
@@ -3620,14 +3621,14 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
 
         const evalResult = await evaluateVideoViaServer({
           file: fileForUpload,
-          selectedModel,
+          selectedModel: 'auto',
           initialModel,
           userPrompt,
           isolateVoice,
           durationSeconds: dur,
           guides,
           auditorNotes: auditorNotes?.trim() || undefined,
-          thinkingLevel: params.thinkingLevel,
+          thinkingLevel: undefined,
           prefetchedUpload: currentPrefetched,
           onProgress,
           onStatus,
@@ -3672,9 +3673,9 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         const errStatus = getAnalyzeErrorStatus(err);
         let msg = rawMsg;
         if (errStatus === 503 || lowerMsg.includes('high demand') || lowerMsg.includes('"code": 503') || lowerMsg.includes('unavailable')) {
-          msg = 'Server Gemini sedang sibuk / antre tinggi (503). Ini gangguan sementara dari Google — coba lagi beberapa menit lagi atau pilih model lain.';
+          msg = 'Server Gemini sedang sibuk / antre tinggi (503). Ini gangguan sementara dari Google — coba lagi beberapa menit lagi.';
         } else if (errStatus === 429 || lowerMsg.includes('"code": 429') || lowerMsg.includes('resource_exhausted') || lowerMsg.includes('quota exceeded')) {
-          msg = 'Kuota atau batas permintaan Gemini API penuh sementara (429). Tunggu sebentar, gunakan API key cadangan, atau pilih model lain.';
+          msg = 'Kuota atau batas permintaan Gemini API penuh sementara (429). Tunggu sebentar atau gunakan API key cadangan.';
         } else if (errStatus === 413 || lowerMsg.includes('content too large') || lowerMsg.includes('payload too large')) {
           msg = 'Ukuran potongan file/audio melebihi batas server (413). Kompres video atau coba lagi.';
         } else if (errStatus === 500 || errStatus === 502 || errStatus === 504) {
