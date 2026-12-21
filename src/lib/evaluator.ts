@@ -3564,15 +3564,34 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
     updateItem(id, patch as Partial<T>);
   };
 
+  // Antrean kerja: kegagalan transient (503/429/timeout per-video) ditambahkan
+  // ke belakang antrean ini untuk 1x ulang otomatis setelah antrean utama habis.
+  const queueEntries: Array<{ item: T; idx: number }> = items.map((item, idx) => ({ item, idx }));
+  const requeueCounts = new Map<string, number>();
+  let retryCooldownDone = false;
+
+  const tryRequeueTransient = (item: T, idx: number): boolean => {
+    const retryCount = requeueCounts.get(item.id) ?? 0;
+    if (retryCount >= 1) return false;
+    requeueCounts.set(item.id, retryCount + 1);
+    queueEntries.push({ item, idx });
+    patchItem(item.id, {
+      status: 'Menunggu giliran ulang otomatis...',
+      statusDetail: 'Menunggu giliran ulang otomatis...',
+      error: undefined,
+    });
+    return true;
+  };
+
   type PrefetchSlot = { itemId: string; outcome: Promise<QueuePrefetchOutcome> };
   const prefetchRef: { current: PrefetchSlot | null } = { current: null };
 
   const startPrefetch = (fromIndex: number) => {
     if (prefetchRef.current || signal?.aborted) return;
     let nextIndex = fromIndex;
-    while (nextIndex < items.length && !isEligible(items[nextIndex])) nextIndex++;
-    if (nextIndex >= items.length) return;
-    const nextItem = items[nextIndex];
+    while (nextIndex < queueEntries.length && !isEligible(queueEntries[nextIndex].item)) nextIndex++;
+    if (nextIndex >= queueEntries.length) return;
+    const nextItem = queueEntries[nextIndex].item;
     const nextFile = nextItem.file;
     if (!nextFile) return;
     const itemId = nextItem.id;
@@ -3594,10 +3613,28 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
   };
 
   try {
-    for (let idx = 0; idx < items.length; idx++) {
+    for (let qPos = 0; qPos < queueEntries.length; qPos++) {
       if (signal?.aborted) break;
-      const item = items[idx];
+      const { item, idx } = queueEntries[qPos];
       if (!isEligible(item)) continue;
+      // Jeda 15 dtk sekali saja sebelum pass ulang otomatis dimulai.
+      if (qPos >= items.length && !retryCooldownDone) {
+        retryCooldownDone = true;
+        try {
+          for (let sec = 15; sec > 0; sec--) {
+            if (signal?.aborted) break;
+            const pendingRetryItems = queueEntries.slice(items.length);
+            for (const entry of pendingRetryItems) {
+              patchItem(entry.item.id, { statusDetail: `Jeda antrean ${sec} dtk...` });
+            }
+            await abortableDelay(1000, signal);
+          }
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') break;
+          throw err;
+        }
+        if (signal?.aborted) break;
+      }
       const itemFile = item.file!;
       onActiveIndexChange?.(idx);
 
@@ -3714,7 +3751,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         const maybeStartPrefetch = () => {
           if (prefetchStarted) return;
           prefetchStarted = true;
-          startPrefetch(idx + 1);
+          startPrefetch(qPos + 1);
         };
 
         const evalResult = await evaluateVideoViaServer({
@@ -3748,6 +3785,9 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         onItemDone?.(idx, item, evalResult);
       } catch (err) {
         if (itemTimedOut && !signal?.aborted) {
+          if (tryRequeueTransient(item, idx)) {
+            continue;
+          }
           const timeoutMsg = buildItemTimeoutMessage();
           patchItem(item.id, {
             status: 'error',
@@ -3769,20 +3809,31 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         const rawMsg = err instanceof Error ? err.message : 'Terjadi kesalahan saat mengevaluasi video.';
         const lowerMsg = rawMsg.toLowerCase();
         const errStatus = getAnalyzeErrorStatus(err);
-        let msg = rawMsg;
-        if (errStatus === 503 || lowerMsg.includes('high demand') || lowerMsg.includes('"code": 503') || lowerMsg.includes('unavailable')) {
-          msg = 'Server Gemini sedang sibuk / antre tinggi (503). Ini gangguan sementara dari Google — coba lagi beberapa menit lagi.';
-        } else if (errStatus === 429 || lowerMsg.includes('"code": 429') || lowerMsg.includes('resource_exhausted') || lowerMsg.includes('quota exceeded')) {
-          msg = 'Kuota atau batas permintaan Gemini API penuh sementara (429). Tunggu sebentar atau gunakan API key cadangan.';
-        } else if (errStatus === 413 || lowerMsg.includes('content too large') || lowerMsg.includes('payload too large')) {
-          msg = 'Ukuran potongan file/audio melebihi batas server (413). Kompres video atau coba lagi.';
-        } else if (errStatus === 500 || errStatus === 502 || errStatus === 504) {
-          msg = `Terjadi gangguan sementara pada server Gemini (${errStatus}). Silakan coba lagi beberapa saat.`;
-        } else if ((errStatus === 401 || errStatus === 403) && !lowerMsg.includes('api key tidak valid')) {
-          msg = `API Key tidak valid atau akses ditolak (${errStatus}). Periksa konfigurasi API Key di menu Settings.`;
+        const isTransientRequeueError =
+          errStatus === 503 ||
+          errStatus === 429 ||
+          lowerMsg.includes('high demand') ||
+          lowerMsg.includes('"code": 503') ||
+          lowerMsg.includes('"code": 429') ||
+          lowerMsg.includes('unavailable') ||
+          lowerMsg.includes('resource_exhausted') ||
+          lowerMsg.includes('quota exceeded');
+        if (!(isTransientRequeueError && tryRequeueTransient(item, idx))) {
+          let msg = rawMsg;
+          if (errStatus === 503 || lowerMsg.includes('high demand') || lowerMsg.includes('"code": 503') || lowerMsg.includes('unavailable')) {
+            msg = 'Server Gemini sedang sibuk / antre tinggi (503). Ini gangguan sementara dari Google — coba lagi beberapa menit lagi.';
+          } else if (errStatus === 429 || lowerMsg.includes('"code": 429') || lowerMsg.includes('resource_exhausted') || lowerMsg.includes('quota exceeded')) {
+            msg = 'Kuota atau batas permintaan Gemini API penuh sementara (429). Tunggu sebentar atau gunakan API key cadangan.';
+          } else if (errStatus === 413 || lowerMsg.includes('content too large') || lowerMsg.includes('payload too large')) {
+            msg = 'Ukuran potongan file/audio melebihi batas server (413). Kompres video atau coba lagi.';
+          } else if (errStatus === 500 || errStatus === 502 || errStatus === 504) {
+            msg = `Terjadi gangguan sementara pada server Gemini (${errStatus}). Silakan coba lagi beberapa saat.`;
+          } else if ((errStatus === 401 || errStatus === 403) && !lowerMsg.includes('api key tidak valid')) {
+            msg = `API Key tidak valid atau akses ditolak (${errStatus}). Periksa konfigurasi API Key di menu Settings.`;
+          }
+          patchItem(item.id, { status: 'error', statusDetail: 'Gagal', error: msg });
+          onItemError?.(item, msg);
         }
-        patchItem(item.id, { status: 'error', statusDetail: 'Gagal', error: msg });
-        onItemError?.(item, msg);
       } finally {
         window.clearTimeout(itemDeadlineTimer);
         signal?.removeEventListener('abort', onQueueAbort);
@@ -3790,8 +3841,8 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
       }
 
       // Jeda wajib antar-video agar panggilan analyze Gemini tidak berdekatan (cegah 429)
-      if (idx < items.length - 1 && !signal?.aborted && interVideoDelayMs > 0) {
-        const nextItem = items[idx + 1];
+      if (qPos < queueEntries.length - 1 && !signal?.aborted && interVideoDelayMs > 0) {
+        const nextItem = queueEntries[qPos + 1]?.item;
         const waitSec = Math.max(1, Math.ceil(interVideoDelayMs / 1000));
         try {
           for (let sec = waitSec; sec > 0; sec--) {
