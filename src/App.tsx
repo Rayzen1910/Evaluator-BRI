@@ -616,6 +616,7 @@ export default function App() {
   const recheckVideoInputRef = useRef<HTMLInputElement | null>(null);
   const [copiedToast, setCopiedToast] = useState(false);
   const [copiedAllToast, setCopiedAllToast] = useState(false);
+  const [copiedFallbackPromptId, setCopiedFallbackPromptId] = useState<string | null>(null);
   const [guideModalOpen, setGuideModalOpen] = useState<boolean>(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [history, setHistory] = useState<EvaluationRecord[]>(() => {
@@ -1122,6 +1123,49 @@ export default function App() {
 
   const handleCancelEvaluation = () => {
     evalAbortControllerRef.current?.abort();
+  };
+
+  const handleCopyFallbackPrompt = async (item: VideoQueueItem) => {
+    const guidesText = buildBoundedGuidesText(guides).trim();
+    const prompt = [
+      'Kamu adalah Evaluator Roleplay BRI. Evaluasi video yang saya lampirkan secara jujur, teliti, dan berpatokan pada panduan di bawah ini.',
+      '',
+      `Nama File Video: ${item.name}`,
+      item.durationSeconds ? `Durasi Video: ${formatDuration(item.durationSeconds)}` : '',
+      auditorNotes.trim() ? `Catatan Evaluator: ${auditorNotes.trim()}` : '',
+      '',
+      'Instruksi Penilaian:',
+      '1. Periksa kesesuaian setiap poin wajib pada skrip/panduan (termasuk salam, honorifik, nominal, penawaran, dan penutup bila ada).',
+      '2. Cantumkan bukti singkat + stempel waktu [MM:SS] untuk setiap poin yang sudah sesuai maupun yang terlewat.',
+      '3. Buat ringkasan hasil evaluasi yang rapi dan siap dikirim ke WhatsApp.',
+      '',
+      'PANDUAN / SKRIP ROLEPLAY AKTIF:',
+      guidesText || '(Belum ada panduan yang diunggah.)',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const markCopied = () => {
+      setCopiedFallbackPromptId(item.id);
+      window.setTimeout(() => {
+        setCopiedFallbackPromptId((prev) => (prev === item.id ? null : prev));
+      }, 2500);
+    };
+
+    try {
+      await navigator.clipboard.writeText(prompt);
+      markCopied();
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = prompt;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+      markCopied();
+    }
   };
 
   const stopRecordingTracks = () => {
@@ -3610,6 +3654,33 @@ export default function App() {
                             <p className="text-body-md text-on-surface-variant max-w-md">
                               {activeQueueItem.error}
                             </p>
+                            <div className="flex flex-wrap items-center justify-center gap-gutter-sm pt-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyFallbackPrompt(activeQueueItem)}
+                                className="min-h-[36px] px-gutter-md py-1.5 rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all"
+                              >
+                                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                  {copiedFallbackPromptId === activeQueueItem.id ? 'check' : 'content_copy'}
+                                </span>
+                                <span>
+                                  {copiedFallbackPromptId === activeQueueItem.id
+                                    ? 'Tersalin!'
+                                    : 'Salin Panduan Evaluasi'}
+                                </span>
+                              </button>
+                              <a
+                                href="https://aistudio.google.com"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="min-h-[36px] px-gutter-md py-1.5 rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container active:scale-[0.98] transition-all"
+                              >
+                                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                  open_in_new
+                                </span>
+                                <span>Buka AI Studio</span>
+                              </a>
+                            </div>
                           </>
                         ) : (
                           <>
