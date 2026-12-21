@@ -2589,7 +2589,7 @@ async function generateDirectContent(params: {
         delete params.stageCheckpoint.audioChunks;
       }
       throw new AnalyzeHttpError(
-        'Audio pada video terlalu pelan atau bising sehingga sebagian besar dialog tidak terdengar jelas. Pastikan suara terdengar jelas atau gunakan tombol "Salin Panduan Evaluasi" untuk menilai lewat AI Studio.',
+        'Audio pada video terlalu pelan atau bising sehingga sebagian besar dialog tidak terdengar jelas. Pastikan suara terdengar jelas, atau klik "Buka di Gemini" / "Salin Prompt" untuk menilai langsung di Gemini.',
         422,
         'audio_unclear'
       );
