@@ -1184,14 +1184,21 @@ export default function App() {
       : item.name;
     return [
       '(Lampirkan video dan file skrip/panduan roleplay di chat ini, lalu kirim.)',
-      `Filename: ${meta}`,
-      'Audit video terhadap file skrip terlampir. Baris 1 hanya jika jelas: <Peran> / <Nama Peserta / Unit Kerja>.',
-      'Tampilkan HANYA kesalahan, poin wajib yang terlewat, ketidaksesuaian skrip, atau hal yang perlu diperbaiki. Jangan menulis ulang poin yang benar, memuji, atau menambahkan paragraf "Ringkasan:".',
-      'Setiap temuan wajib satu baris persis: MM:SS - <poin wajib yang terlewat/keliru + bukti singkat apa adanya>.',
-      'Jika semua poin wajib terpenuhi, tulis satu baris saja: Tidak ada temuan pelanggaran skrip terverifikasi.',
-      'Cocokkan nama nasabah, nominal, nomor rekening, serta istilah BRI (BRImo, NDS, SOL, KTP/IKD, Market Conduct) dengan skrip. Dilarang mengarang nama/angka; jika audio atau visual samar, tulis jujur: perlu verifikasi ulang.',
-      'Periksa juga gestur visual sesuai skrip: salam tangan, berdiri/senyum, kontak mata, cek KTP/bilyet UV, grooming, approval SOL, dan hitung uang mesin maksimal 2x.',
-      'Jangan menebak kejadian yang tidak terlihat/terdengar dan jangan memasukkan masalah audio samar sebagai temuan pelanggaran.',
+      `Filename & durasi: ${meta}`,
+      'Cocokkan tepat dengan file skrip terlampir. Jangan mengarang kata, angka, nama nasabah, nominal, nomor rekening, atau istilah BRI (BRImo, NDS, SOL, KTP/IKD, Market Conduct). Jika audio/visual tidak jelas, tulis jujur: perlu verifikasi ulang.',
+      'Keluarkan laporan lengkap berikut, dengan urutan dan judul persis seperti ini:',
+      '1. Identitas Roleplay',
+      '   Peran (Satpam/GM, Teller, CS, atau UB), Nama Peserta, Unit Kerja (jika terlihat/terdengar jelas), dan Estimasi Durasi.',
+      '2. Transkrip Dialog Verbatim ([MM:SS])',
+      '   Transkrip percakapan apa adanya dari awal sampai akhir. Tandai bagian samar dengan (tidak terdengar jelas).',
+      '3. Checklist Poin Wajib (Benar / Terlewat / Perlu Verifikasi)',
+      '   Evaluasi satu per satu seluruh poin skrip, termasuk salam, honorifik/nama nasabah, verifikasi, nominal, penawaran, edukasi, dan penutup. Tiap poin wajib memuat [MM:SS], kutipan bukti apa adanya, dan status.',
+      '4. Evaluasi Visual & Gestur',
+      '   Periksa grooming, sikap berdiri/senyum, salam tangan, kontak mata, pencocokan KTP/bilyet UV, approval SOL, hitung uang mesin maksimal 2x, dan gestur lain yang diwajibkan skrip.',
+      '5. Penjelasan Lengkap (Yang Sudah Baik & Yang Perlu Diperbaiki)',
+      '   Jelaskan hal yang sudah baik serta setiap kekurangan/kesalahan peserta dengan saran perbaikan. Jangan menebak bukti yang tidak terlihat/terdengar.',
+      '6. Format Siap Salin WhatsApp',
+      '   Tulis dalam blok kode terpisah. Baris 1: <Peran> / <Nama Peserta / Unit Kerja>. Baris berikutnya hanya temuan: MM:SS - <poin yang terlewat/keliru + bukti singkat>, tanpa pujian basa-basi. Jika tidak ada temuan terverifikasi, tulis satu baris: Tidak ada temuan pelanggaran skrip terverifikasi.',
     ].join('\n');
   };
 
