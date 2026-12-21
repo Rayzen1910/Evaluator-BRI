@@ -3949,17 +3949,31 @@ export default function App() {
                             {(displayedRecord.whatsappLines || []).join('\n')}
                           </pre>
 
-                          <motion.button
-                            type="button"
-                            whileTap={{ scale: 0.97 }}
-                            onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
-                            className="w-full min-h-[48px] px-gutter-lg py-gutter-md rounded bg-success text-on-success font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change"
-                          >
-                            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
-                              {copiedToast ? 'check' : 'content_copy'}
-                            </span>
-                            <span>{copiedToast ? 'Tersalin ✓' : 'Copy Ringkasan WhatsApp'}</span>
-                          </motion.button>
+                          <div className="flex flex-col sm:flex-row gap-gutter-sm">
+                            <motion.button
+                              type="button"
+                              whileTap={{ scale: 0.97 }}
+                              onClick={() => handleCopyWhatsApp(displayedRecord.whatsappLines)}
+                              className="flex-1 min-h-[48px] px-gutter-lg py-gutter-md rounded bg-success text-on-success font-label text-label-lg flex items-center justify-center gap-gutter-sm hover:opacity-95 active:scale-[0.99] transition-all duration-state-change"
+                            >
+                              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                                {copiedToast ? 'check' : 'content_copy'}
+                              </span>
+                              <span>{copiedToast ? 'Tersalin ✓' : 'Copy Ringkasan WhatsApp'}</span>
+                            </motion.button>
+                            {activeQueueItem?.status === 'done' && (
+                              <button
+                                type="button"
+                                onClick={() => void handleOpenGeminiFallback(activeQueueItem)}
+                                className="min-h-[48px] px-gutter-md py-gutter-md rounded border border-outline-variant bg-surface-container-low text-on-surface-variant font-label text-label-md inline-flex items-center justify-center gap-gutter-xs hover:bg-surface-container hover:text-on-surface transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                                  fact_check
+                                </span>
+                                <span>Cek Ulang di Gemini</span>
+                              </button>
+                            )}
+                          </div>
                         </article>
 
                         {/* Sub-Tab Pemisah: Ringkasan & SLA | Transkrip & Gestur | Laporan Lengkap AI */}
