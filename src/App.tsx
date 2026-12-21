@@ -1184,19 +1184,15 @@ export default function App() {
       : item.name;
     return [
       '(Lampirkan video dan file skrip/panduan roleplay di chat ini, lalu kirim.)',
-      `Video: ${meta}`,
-      auditorNotes.trim() ? `Catatan: ${auditorNotes.trim()}` : '',
-      '1. Identifikasi peran (Satpam/GM, Teller, CS, atau UB), nama peserta, dan unit kerja dari video.',
-      '2. Transkrip dialog penting apa adanya dengan stempel waktu [MM:SS].',
-      '3. Cocokkan satu per satu poin wajib di file skrip yang dilampirkan (salam, honorifik/nama nasabah, verifikasi, nominal, penawaran, edukasi, penutup, dan gestur visual).',
-      '4. Dilarang menebak atau mengarang kata/kejadian — tulis jujur jika audio/visual tidak jelas.',
-      '5. Format hasil rapi siap kirim WhatsApp:',
-      '   - Baris 1: <Peran> — <Nama Peserta / Unit Kerja>',
-      '   - Daftar temuan: MM:SS - <bukti singkat / poin sesuai atau terlewat>',
-      '   - Tutup dengan ringkasan singkat (1–2 baris).',
-    ]
-      .filter(Boolean)
-      .join('\n');
+      `Filename: ${meta}`,
+      'Audit video terhadap file skrip terlampir. Baris 1 hanya jika jelas: <Peran> / <Nama Peserta / Unit Kerja>.',
+      'Tampilkan HANYA kesalahan, poin wajib yang terlewat, ketidaksesuaian skrip, atau hal yang perlu diperbaiki. Jangan menulis ulang poin yang benar, memuji, atau menambahkan paragraf "Ringkasan:".',
+      'Setiap temuan wajib satu baris persis: MM:SS - <poin wajib yang terlewat/keliru + bukti singkat apa adanya>.',
+      'Jika semua poin wajib terpenuhi, tulis satu baris saja: Tidak ada temuan pelanggaran skrip terverifikasi.',
+      'Cocokkan nama nasabah, nominal, nomor rekening, serta istilah BRI (BRImo, NDS, SOL, KTP/IKD, Market Conduct) dengan skrip. Dilarang mengarang nama/angka; jika audio atau visual samar, tulis jujur: perlu verifikasi ulang.',
+      'Periksa juga gestur visual sesuai skrip: salam tangan, berdiri/senyum, kontak mata, cek KTP/bilyet UV, grooming, approval SOL, dan hitung uang mesin maksimal 2x.',
+      'Jangan menebak kejadian yang tidak terlihat/terdengar dan jangan memasukkan masalah audio samar sebagai temuan pelanggaran.',
+    ].join('\n');
   };
 
   const handleCopyFallbackPrompt = async (item: VideoQueueItem) => {
