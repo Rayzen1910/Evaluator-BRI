@@ -2115,6 +2115,7 @@ async function generateDirectContent(params: {
   auditMode?: AuditMode;
   auditorNotes?: string;
   isolateVoice: boolean;
+  audioOnlyFastMode?: boolean;
   durationSeconds?: number | null;
   compactRetry: boolean;
   thinkingLevel?: ThinkingLevelOverride;
@@ -2142,6 +2143,7 @@ async function generateDirectContent(params: {
     signal,
   } = params;
   const guidesText = (params.guidesText || '').trim() || userPrompt;
+  const audioOnlyFastMode = Boolean(params.audioOnlyFastMode);
   const stage = (n: 1 | 2 | 3 | 4 | 5 | 6 | 7, label: string, detail: string) => {
     onStageProgress?.(n, label, detail);
     onStatus?.(detail);
@@ -2159,8 +2161,9 @@ async function generateDirectContent(params: {
 
   // Telemetri MediaPipe lokal berjalan paralel dengan Stage 3-4/5 (maks 20 dtk; gagal -> '').
   // Checkpoint: bila sudah tersimpan dari percobaan sebelumnya, jangan jalankan MediaPipe lagi.
-  const visionTelemetryPromise =
-    params.stageCheckpoint?.visionTelemetry !== undefined
+  const visionTelemetryPromise = audioOnlyFastMode
+    ? Promise.resolve('')
+    : params.stageCheckpoint?.visionTelemetry !== undefined
       ? Promise.resolve(params.stageCheckpoint.visionTelemetry)
       : sourceFile && durationSeconds != null && Number.isFinite(durationSeconds) && durationSeconds > 0
         ? extractVideoVisionTelemetry(sourceFile, durationSeconds, signal)
@@ -2178,6 +2181,11 @@ async function generateDirectContent(params: {
   // belum tersimpan di checkpoint dan mode bukan visual_inspection (lihat dispatch di bawah).
   let visualText = (params.stageCheckpoint?.visualText || '').trim();
   let audioText = (params.stageCheckpoint?.audioText || '').trim();
+  // Mode Cepat: Stage 3-4 dilewati sepenuhnya; Stage 6 hanya dari transkrip Stage 5 + catatan kosong ini.
+  if (audioOnlyFastMode) {
+    visualText = EMPTY_VISUAL_NOTE;
+    if (params.stageCheckpoint) params.stageCheckpoint.visualText = EMPTY_VISUAL_NOTE;
+  }
   // Degradasi anggun Stage 3-4: bila transkrip Stage 5 sudah ada dan semua model
   // gagal, Stage 6 tetap berjalan dari transkrip + catatan visual kosong ini.
   const degradeVisualAfterFailure = (err: unknown): void => {
@@ -2512,8 +2520,26 @@ async function generateDirectContent(params: {
   // Paralel hanya bila Stage 3-4 dan Stage 5 sama-sama belum tersimpan di checkpoint dan
   // mode bukan visual_inspection; jalur checkpoint/visual_inspection tetap sekuensial di bawah.
   const shouldRunVisualAndAudioInParallel =
-    params.auditMode !== 'visual_inspection' && !visualText && !audioText;
-  if (shouldRunVisualAndAudioInParallel) {
+    !audioOnlyFastMode && params.auditMode !== 'visual_inspection' && !visualText && !audioText;
+  if (audioOnlyFastMode) {
+    // Branch A teks-only langsung: tanpa Stage 3-4 dan tanpa video; Stage 5 tetap dijalankan normal.
+    stage(
+      4,
+      'Observasi visual & gerakan',
+      'Mode Cepat: observasi visual dilewati — penilaian hanya dari suara & skrip...'
+    );
+    onProgress?.(68);
+    if (audioText) {
+      stage(
+        5,
+        'Transkripsi audio-only',
+        `Memakai transkrip audio tersimpan (${audioText.length} karakter), lanjut Stage 6...`
+      );
+      onProgress?.(72);
+    } else {
+      audioText = await runAudioTranscription();
+    }
+  } else if (shouldRunVisualAndAudioInParallel) {
     const [visualRes, audioRes] = await Promise.allSettled([
       runVisualObservation(),
       runAudioTranscription(),
@@ -2759,6 +2785,7 @@ type EvaluateVideoDirectParams = {
   initialModel: string;
   userPrompt: string;
   isolateVoice: boolean;
+  audioOnlyFastMode?: boolean;
   durationSeconds?: number | null;
   guides?: GuideItem[];
   guidesText?: string;
@@ -2799,6 +2826,7 @@ async function evaluateVideoDirectWithKey(
     onFallback,
     signal,
   } = params;
+  const audioOnlyFastMode = Boolean(params.audioOnlyFastMode);
 
   const guideImages = (guides || []).filter((g) => buildGuideImageParts([g]).length > 0);
   const guidesText =
@@ -2814,6 +2842,7 @@ async function evaluateVideoDirectWithKey(
   // Cache Stage 3-4/5 di luar loop fallback model: hasil yang sudah berhasil
   // dipakai ulang pada model berikutnya, tidak pernah diulang hanya karena fallback.
   const stageCheckpoint = params.stageCheckpoint ?? {};
+  if (audioOnlyFastMode) stageCheckpoint.visualText = EMPTY_VISUAL_NOTE;
   let cachedVisualText = stageCheckpoint.visualText || '';
   let cachedAudioText = stageCheckpoint.audioText || '';
   // Di luar loop fallback model: Stage 3-4 yang sudah sukses ATAU sudah degradasi
@@ -2867,39 +2896,46 @@ async function evaluateVideoDirectWithKey(
 
   try {
     // Stage 2a: unggah video (fileUri). Pakai hasil prefetch bila tersedia untuk key & file yang sama.
-    stage(2, 'Mengunggah video & audio', 'Mengunggah Video...');
-    const prefetched = params.prefetchedUpload;
-    let initialFile: UploadedGeminiFile;
-    if (
-      prefetched?.initialFile &&
-      prefetched.directApiKey === apiKey &&
-      prefetched.filteredFile === file
-    ) {
-      initialFile = prefetched.initialFile;
-      prefetched.consumed = true;
+    // Mode Cepat: unggah MP4 penuh dilewati — hanya WAV audio (Stage 2b) yang diunggah.
+    let readyFile: UploadedGeminiFile;
+    if (audioOnlyFastMode) {
+      stage(2, 'Mengunggah video & audio', 'Mode Cepat: unggah video penuh dilewati, fokus ke suara...');
+      readyFile = { name: '', uri: '', mimeType: file.type || 'video/mp4' };
     } else {
-      initialFile = await uploadDirectWithApiKey({
-        file,
+      stage(2, 'Mengunggah video & audio', 'Mengunggah Video...');
+      const prefetched = params.prefetchedUpload;
+      let initialFile: UploadedGeminiFile;
+      if (
+        prefetched?.initialFile &&
+        prefetched.directApiKey === apiKey &&
+        prefetched.filteredFile === file
+      ) {
+        initialFile = prefetched.initialFile;
+        prefetched.consumed = true;
+      } else {
+        initialFile = await uploadDirectWithApiKey({
+          file,
+          apiKey,
+          onProgress: (pct) => onProgress(Math.round(4 + pct * 0.35)),
+          onStatus,
+          signal,
+        });
+      }
+      uploadedFileName = initialFile.name;
+
+      readyFile = await waitDirectFileReady({
+        initialFile,
         apiKey,
-        onProgress: (pct) => onProgress(Math.round(4 + pct * 0.35)),
+        onProgress: (pct) => onProgress(Math.round(18 + Math.max(0, pct - 42) * 0.25)),
         onStatus,
         signal,
       });
     }
-    uploadedFileName = initialFile.name;
-
-    const readyFile = await waitDirectFileReady({
-      initialFile,
-      apiKey,
-      onProgress: (pct) => onProgress(Math.round(18 + Math.max(0, pct - 42) * 0.25)),
-      onStatus,
-      signal,
-    });
 
     // Stage 2b: ekstrak WAV 16kHz murni lalu unggah (audioFileUri); gagal ekstrak -> audio dari video.
     // Dilewati hanya bila Stage 1 mendeteksi visual_inspection; roleplay/hybrid tetap mengekstrak WAV.
     let readyAudioFile = readyFile;
-    if (auditMode === 'visual_inspection') {
+    if (auditMode === 'visual_inspection' && !audioOnlyFastMode) {
       stage(2, 'Mengunggah video & audio', 'Ekstraksi audio WAV dilewati untuk mode visual_inspection...');
     } else {
       try {
@@ -2961,6 +2997,7 @@ async function evaluateVideoDirectWithKey(
           auditMode,
           auditorNotes: params.auditorNotes,
           isolateVoice,
+          audioOnlyFastMode,
           durationSeconds,
           compactRetry: false,
           thinkingLevel: undefined,
@@ -3036,6 +3073,7 @@ async function evaluateVideoDirectWithKey(
               auditMode,
               auditorNotes: params.auditorNotes,
               isolateVoice,
+              audioOnlyFastMode,
               durationSeconds,
               compactRetry: true,
               thinkingLevel: undefined,
@@ -3158,6 +3196,7 @@ export async function evaluateVideoViaServer(params: {
   initialModel: string;
   userPrompt: string;
   isolateVoice?: boolean;
+  audioOnlyFastMode?: boolean;
   durationSeconds?: number | null;
   guides?: GuideItem[];
   guidesText?: string;
@@ -3175,6 +3214,7 @@ export async function evaluateVideoViaServer(params: {
     file,
     userPrompt,
     isolateVoice = true,
+    audioOnlyFastMode = false,
     durationSeconds,
     guides,
     onProgress,
@@ -3196,6 +3236,7 @@ export async function evaluateVideoViaServer(params: {
       initialModel,
       userPrompt,
       isolateVoice,
+      audioOnlyFastMode,
       durationSeconds,
       guides,
       guidesText: params.guidesText,
@@ -3517,6 +3558,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
   selectedModel: string;
   thinkingLevel?: ThinkingLevelOverride;
   isolateVoice: boolean;
+  audioOnlyFastMode?: boolean;
   combinedGuidesText: string;
   guides: GuideItem[];
   staffUnit?: string;
@@ -3537,6 +3579,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
   const {
     items,
     isolateVoice,
+    audioOnlyFastMode = false,
     combinedGuidesText,
     guides,
     staffUnit,
@@ -3587,7 +3630,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
   const prefetchRef: { current: PrefetchSlot | null } = { current: null };
 
   const startPrefetch = (fromIndex: number) => {
-    if (prefetchRef.current || signal?.aborted) return;
+    if (audioOnlyFastMode || prefetchRef.current || signal?.aborted) return;
     let nextIndex = fromIndex;
     while (nextIndex < queueEntries.length && !isEligible(queueEntries[nextIndex].item)) nextIndex++;
     if (nextIndex >= queueEntries.length) return;
@@ -3673,7 +3716,11 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
         patchItem(item.id, {
           status: 'uploading',
           statusDetail:
-            isolateVoice && !item.alreadyFiltered ? 'Menyaring suara latar...' : 'Mengunggah Video...',
+            isolateVoice && !item.alreadyFiltered
+              ? 'Menyaring suara latar...'
+              : audioOnlyFastMode
+                ? 'Menyiapkan suara...'
+                : 'Mengunggah Video...',
           progress: 0,
           stage: undefined,
           auditMode: hintAuditMode,
@@ -3760,6 +3807,7 @@ export async function runVideoEvaluationQueue<T extends EvaluatableQueueItem>(pa
           initialModel,
           userPrompt,
           isolateVoice,
+          audioOnlyFastMode,
           durationSeconds: dur,
           guides,
           auditorNotes: auditorNotes?.trim() || undefined,

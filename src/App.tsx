@@ -67,6 +67,7 @@ const MAX_QUEUE_VIDEOS = 5;
 // Semua evaluasi selalu memakai mode Otomatis; nilai lama di penyimpanan lokal diabaikan.
 const SELECTED_MODEL = 'auto';
 const THINKING_LEVEL_STORAGE_KEY = 'custom_thinking_level';
+const AUDIO_ONLY_FAST_MODE_STORAGE_KEY = 'bri_audio_only_fast_mode';
 
 // Sinkron otomatis HP & Laptop: kode & waktu sinkron terakhir disimpan lokal.
 const SYNC_CODE_STORAGE_KEY = 'bri_sync_code';
@@ -357,7 +358,18 @@ export default function App() {
   const [queueWarning, setQueueWarning] = useState('');
   const [isDragging, setIsDragging] = useState(false);
   const isolateVoice = true; // always filter background noise
+  const [audioOnlyFastMode, setAudioOnlyFastMode] = useState<boolean>(
+    () => safeGetItem(AUDIO_ONLY_FAST_MODE_STORAGE_KEY) === '1'
+  );
   const [isEvaluating, setIsEvaluating] = useState(false);
+
+  const handleToggleAudioOnlyFastMode = () => {
+    setAudioOnlyFastMode((prev) => {
+      const next = !prev;
+      safeSetItem(AUDIO_ONLY_FAST_MODE_STORAGE_KEY, next ? '1' : '0');
+      return next;
+    });
+  };
 
   // Silent PWA update: when a new SW is waiting, apply it automatically only
   // while no evaluation/upload is active; otherwise defer until idle.
@@ -1048,6 +1060,7 @@ export default function App() {
         selectedModel,
         thinkingLevel: thinkingLevelOverride,
         isolateVoice,
+        audioOnlyFastMode,
         combinedGuidesText,
         guides,
         auditorNotes,
@@ -3367,6 +3380,34 @@ export default function App() {
                       {evalError}
                     </div>
                   )}
+
+                  <div className="flex items-center justify-between gap-gutter-md rounded border border-outline-variant bg-surface-container-low px-gutter-md py-gutter-sm">
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <span className="font-label text-label-md text-on-surface">
+                        Mode Cepat (Suara &amp; Skrip)
+                      </span>
+                      <span className="text-[11px] sm:text-body-sm text-on-surface-variant">
+                        Lebih cepat dan jarang gagal — fokus menilai dialog &amp; skrip tanpa scan visual video.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={audioOnlyFastMode}
+                      aria-label="Mode Cepat (Suara & Skrip)"
+                      disabled={isEvaluating || isRecording}
+                      onClick={handleToggleAudioOnlyFastMode}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-50 ${
+                        audioOnlyFastMode ? 'bg-primary' : 'bg-outline-variant'
+                      }`}
+                    >
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                          audioOnlyFastMode ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
 
                   <div className="pt-gutter-sm flex flex-col sm:flex-row items-stretch sm:items-center gap-gutter-sm">
                     <motion.button
