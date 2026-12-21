@@ -363,6 +363,55 @@ export default function App() {
   );
   const [isEvaluating, setIsEvaluating] = useState(false);
 
+  const isQueueActive =
+    isEvaluating ||
+    videoQueue.some(
+      (item) =>
+        item.status === 'uploading' ||
+        item.status === 'analyzing' ||
+        item.status === 'fallback'
+    );
+
+  useEffect(() => {
+    if (!isQueueActive || typeof navigator === 'undefined' || !('wakeLock' in navigator)) {
+      return;
+    }
+
+    let cancelled = false;
+    let wakeLockSentinel: WakeLockSentinel | null = null;
+
+    const acquireWakeLock = async () => {
+      try {
+        const sentinel = await navigator.wakeLock.request('screen');
+        if (cancelled) {
+          await sentinel.release().catch(() => {});
+          return;
+        }
+        wakeLockSentinel = sentinel;
+      } catch {
+        // Abaikan jika browser/perangkat menolak atau tidak mendukung Wake Lock
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void acquireWakeLock();
+      }
+    };
+
+    void acquireWakeLock();
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (wakeLockSentinel) {
+        void wakeLockSentinel.release().catch(() => {});
+        wakeLockSentinel = null;
+      }
+    };
+  }, [isQueueActive]);
+
   const handleToggleAudioOnlyFastMode = () => {
     setAudioOnlyFastMode((prev) => {
       const next = !prev;
@@ -3747,6 +3796,9 @@ export default function App() {
                               </div>
                             )}
                             {renderStageSteps(activeQueueItem.stage, activeQueueItem.auditMode)}
+                            <p className="text-body-sm text-on-surface-variant">
+                              Biarkan tab ini tetap terbuka dan jangan dikecilkan agar proses berjalan lancar.
+                            </p>
                           </>
                         )}
                       </div>
