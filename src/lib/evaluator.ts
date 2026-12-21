@@ -2095,6 +2095,22 @@ function mergeReverifyIntoResult(
 const EMPTY_VISUAL_NOTE =
   '(Observasi visual Stage 3-4 tidak tersedia — semua model gagal (503/429/timeout/400). Penilaian Stage 6 WAJIB hanya berdasarkan transkrip audio Stage 5 dan telemetri bila ada; jangan menghukum poin visual yang tidak terobservasi.)';
 
+const UNCLEAR_TRANSCRIPT_LINE_REGEX = /tidak terdengar jelas|tidak jelas/i;
+const TIMESTAMPED_LINE_REGEX = /\[\d{1,3}:\d{2}(?::\d{2})?\]/;
+
+/**
+ * Cek apakah mayoritas (>= 60%) baris ber-timestamp pada transkrip Stage 5 hanya berisi penanda tidak jelas.
+ */
+function isTranscriptMostlyUnclear(text: string): boolean {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && TIMESTAMPED_LINE_REGEX.test(line));
+  if (lines.length === 0) return false;
+  const unclearCount = lines.filter((line) => UNCLEAR_TRANSCRIPT_LINE_REGEX.test(line)).length;
+  return unclearCount / lines.length >= 0.6;
+}
+
 /**
  * Pipeline direct ringan per model: Stage 3-4 Visual/Movement (fileUri, HIGH) -> Stage 5 Audio-only
  * (audioFileUri) -> Stage 6 Cross-check 1 panggilan teks-only (tanpa kirim ulang video) via
@@ -2448,7 +2464,13 @@ async function generateDirectContent(params: {
             const chunkText = await transcribeAudio(
               ready.uri!,
               ready.mimeType || 'audio/wav',
-              buildAudioTranscriptPrompt(guidesText, startSec),
+              buildAudioTranscriptPrompt(guidesText, {
+                isolateVoice,
+                durationSeconds: endSec - startSec,
+                auditMode: params.auditMode,
+                scriptKeywords: extractScriptKeywords(guidesText),
+                chunkOffsetSec: startSec,
+              }),
               (sec) =>
                 stage(
                   5,
@@ -2506,6 +2528,70 @@ async function generateDirectContent(params: {
         'empty_response: Transkripsi audio-only (Stage 5) tidak menghasilkan teks.',
         502,
         'empty_response'
+      );
+    }
+    if (isTranscriptMostlyUnclear(audioText)) {
+      stage(
+        5,
+        'Transkripsi audio-only',
+        'Sebagian besar audio tidak jelas — mencoba ulang 1x memakai audio mentah tanpa peredam bising...'
+      );
+      let rawRetryName: string | undefined;
+      try {
+        let retryUri = '';
+        let retryMime = 'audio/wav';
+        if (sourceFile) {
+          try {
+            const decoded = await getCachedDecodedAudioBuffer(sourceFile);
+            const rawWav = await extractAudioBlobFromVideo(decoded, undefined, {
+              noisyRoomMode: false,
+            });
+            if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+            const uploadedRaw = await uploadDirectWithApiKey({
+              file: toWavFile(rawWav, sourceFile.name, '_raw_audio'),
+              apiKey,
+              onProgress: () => {},
+              onStatus: () => {},
+              signal,
+            });
+            rawRetryName = uploadedRaw.name;
+            const readyRaw = await waitDirectFileReady({
+              initialFile: uploadedRaw,
+              apiKey,
+              onProgress: () => {},
+              onStatus: () => {},
+              signal,
+            });
+            retryUri = readyRaw.uri || '';
+            retryMime = readyRaw.mimeType || 'audio/wav';
+          } catch (rawErr) {
+            if (rawErr instanceof DOMException && rawErr.name === 'AbortError') throw rawErr;
+            retryUri = '';
+          }
+        }
+        if (!retryUri && fileUri) {
+          retryUri = fileUri;
+          retryMime = mimeType;
+        }
+        if (retryUri) {
+          const retryText = await transcribeAudio(retryUri, retryMime, singlePassPrompt());
+          if (retryText && !isTranscriptMostlyUnclear(retryText)) {
+            audioText = retryText;
+          }
+        }
+      } finally {
+        if (rawRetryName) deleteDirectFile(apiKey, rawRetryName);
+      }
+    }
+    if (isTranscriptMostlyUnclear(audioText)) {
+      if (params.stageCheckpoint) {
+        delete params.stageCheckpoint.audioText;
+        delete params.stageCheckpoint.audioChunks;
+      }
+      throw new AnalyzeHttpError(
+        'Audio pada video terlalu pelan atau bising sehingga sebagian besar dialog tidak terdengar jelas. Pastikan suara terdengar jelas atau gunakan tombol "Salin Panduan Evaluasi" untuk menilai lewat AI Studio.',
+        422,
+        'audio_unclear'
       );
     }
     if (params.stageCheckpoint) {
