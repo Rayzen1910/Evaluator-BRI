@@ -2473,6 +2473,45 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
     <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-surface flex flex-col">
+      {geminiGuideModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setGeminiGuideModal(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="gemini-guide-modal-title-root"
+        >
+          <div
+            className="w-full max-w-md rounded-lg border border-outline-variant bg-surface-container-lowest p-gutter-lg text-left shadow-lg flex flex-col gap-gutter-md"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <h3 id="gemini-guide-modal-title-root" className="font-headline text-headline-sm text-on-surface">
+                Langkah Evaluasi di Gemini
+              </h3>
+              <button type="button" onClick={() => setGeminiGuideModal(null)} className="w-8 h-8 rounded-full inline-flex items-center justify-center text-on-surface-variant hover:bg-surface-container" aria-label="Tutup">
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+              </button>
+            </div>
+            <div className={`rounded px-3 py-2 text-body-sm font-medium ${geminiGuideModal.copyStatus === 'copied' ? 'bg-primary-container text-on-primary-container' : 'bg-error-container text-error'}`}>
+              {geminiGuideModal.copyStatus === 'copied' ? 'Prompt sudah disalin otomatis!' : 'Gagal salin otomatis — klik "Salin Ulang" di bawah.'}
+            </div>
+            <ol className="list-decimal list-inside space-y-2 text-body-md text-on-surface">
+              <li>Klik tombol &quot;Lanjut ke Gemini&quot; di bawah.</li>
+              <li>Tempel (Ctrl+V / Tempel) prompt di kolom chat Gemini.</li>
+              <li>Lampirkan video dan file skrip/panduan roleplay, lalu kirim.</li>
+            </ol>
+            <div className="flex flex-wrap items-center justify-end gap-gutter-sm pt-1">
+              <button type="button" onClick={() => { void handleCopyFallbackPrompt(geminiGuideModal.item); }} className="min-h-[36px] px-gutter-md py-1.5 rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md hover:bg-surface-container">
+                {copiedFallbackPromptId === geminiGuideModal.item.id ? 'Tersalin!' : 'Salin Ulang'}
+              </button>
+              <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer" onClick={() => setGeminiGuideModal(null)} className="min-h-[36px] px-gutter-md py-1.5 rounded bg-primary text-on-primary font-label text-label-md inline-flex items-center gap-1.5 hover:opacity-90">
+                Lanjut ke Gemini
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Animasi Pembuka & Loading Bar */}
       {isLaunching && (
         <div
@@ -3750,7 +3789,7 @@ export default function App() {
                                 </span>
                               </button>
                             </div>
-                            {geminiGuideModal && (
+                            {false && geminiGuideModal && (
                               <div
                                 className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
                                 onClick={() => setGeminiGuideModal(null)}
@@ -3783,12 +3822,12 @@ export default function App() {
 
                                   <div
                                     className={`rounded px-3 py-2 text-body-sm font-medium ${
-                                      geminiGuideModal.copyStatus === 'copied'
+                                      geminiGuideModal!.copyStatus === 'copied'
                                         ? 'bg-primary-container text-on-primary-container'
                                         : 'bg-error-container text-error'
                                     }`}
                                   >
-                                    {geminiGuideModal.copyStatus === 'copied'
+                                    {geminiGuideModal!.copyStatus === 'copied'
                                       ? 'Prompt sudah disalin otomatis!'
                                       : 'Gagal salin otomatis — klik "Salin Ulang" di bawah.'}
                                   </div>
@@ -3810,7 +3849,7 @@ export default function App() {
                                     <button
                                       type="button"
                                       onClick={() => {
-                                        void handleCopyFallbackPrompt(geminiGuideModal.item);
+                                        void handleCopyFallbackPrompt(geminiGuideModal!.item);
                                         setGeminiGuideModal((prev) =>
                                           prev ? { ...prev, copyStatus: 'copied' } : null
                                         );
@@ -3818,12 +3857,12 @@ export default function App() {
                                       className="min-h-[36px] px-gutter-md py-1.5 rounded border border-outline-variant bg-surface-container-low text-on-surface font-label text-label-md inline-flex items-center gap-1.5 hover:bg-surface-container"
                                     >
                                       <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                                        {copiedFallbackPromptId === geminiGuideModal.item.id
+                                        {copiedFallbackPromptId === geminiGuideModal!.item.id
                                           ? 'check'
                                           : 'content_copy'}
                                       </span>
                                       <span>
-                                        {copiedFallbackPromptId === geminiGuideModal.item.id
+                                        {copiedFallbackPromptId === geminiGuideModal!.item.id
                                           ? 'Tersalin!'
                                           : 'Salin Ulang'}
                                       </span>
