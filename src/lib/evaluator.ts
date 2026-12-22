@@ -23,6 +23,7 @@ import {
   VOCAL_ISOLATION_INSTRUCTION,
   PASS2_RESPONSE_SCHEMA,
   buildPass2AuditPrompt,
+  buildSinglePassAuditPrompt,
   buildVisualMovementPrompt,
   buildAudioTranscriptPrompt,
   buildBoundedGuidesText,
@@ -2892,6 +2893,157 @@ type EvaluateVideoDirectParams = {
  * @returns { rawText, usedModel, didFallback }; error auth/kuota diteruskan untuk rotasi key.
  */
 async function evaluateVideoDirectWithKey(
+  params: EvaluateVideoDirectParams & {
+    hasNextKey?: boolean;
+    stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string; transcribeFailed?: boolean; audioChunks?: Record<string, string> };
+  }
+): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+  return evaluateVideoDirectWithKeySinglePass(params);
+}
+
+/** Jalur direct satu panggilan Gemini per video, dengan compact retry bila JSON terpotong/kosong. */
+async function evaluateVideoDirectWithKeySinglePass(
+  params: EvaluateVideoDirectParams & {
+    hasNextKey?: boolean;
+    stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string; transcribeFailed?: boolean; audioChunks?: Record<string, string> };
+  }
+): Promise<{ rawText: string; usedModel: string; didFallback: boolean }> {
+  const {
+    apiKey,
+    file,
+    initialModel,
+    userPrompt,
+    isolateVoice,
+    durationSeconds,
+    guides,
+    onProgress,
+    onStatus,
+    onStageChange,
+    onStageProgress,
+    onFallback,
+    signal,
+  } = params;
+  const audioOnlyFastMode = Boolean(params.audioOnlyFastMode);
+
+  const startedAt = Date.now();
+  const guidesText =
+    (params.guidesText || '').trim() ||
+    (guides && guides.length > 0 ? buildBoundedGuidesText(guides) : '') ||
+    userPrompt;
+  const guideImages = (guides || []).filter((g) => buildGuideImageParts([g]).length > 0);
+  const stage = (detail: string) => onStatus(detail);
+  let uploadedFileName: string | undefined;
+  let uploadedAudioFileName: string | undefined;
+
+  try {
+    onStageChange?.('uploading');
+    onProgress(0);
+    stage(audioOnlyFastMode ? 'Mode Cepat: menyiapkan audio...' : 'Mengunggah Video...');
+    let readyFile: UploadedGeminiFile | undefined;
+    let readyAudioFile: UploadedGeminiFile | undefined;
+    if (!audioOnlyFastMode) {
+      const prefetched = params.prefetchedUpload;
+      const initialFile = prefetched?.initialFile && prefetched.directApiKey === apiKey && prefetched.filteredFile === file
+        ? (prefetched.consumed = true, prefetched.initialFile)
+        : await uploadDirectWithApiKey({ file, apiKey, onProgress: (pct) => onProgress(Math.round(pct * 0.35)), onStatus, signal });
+      uploadedFileName = initialFile.name;
+      readyFile = await waitDirectFileReady({
+        initialFile,
+        apiKey,
+        onProgress: (pct) => onProgress(Math.round(18 + Math.max(0, pct - 42) * 0.25)),
+        onStatus,
+        signal,
+      });
+    }
+
+    const wavBlob = audioOnlyFastMode ? await getCachedFullWav16kBlob(file) : await getCachedFullWav16kBlob(file);
+    stage(audioOnlyFastMode ? 'Mengunggah Audio...' : 'Mengunggah audio pendukung...');
+    const initialAudio = await uploadDirectWithApiKey({
+      file: toWavFile(wavBlob, file.name),
+      apiKey,
+      onProgress: (pct) => onProgress(Math.round(35 + pct * 0.2)),
+      onStatus: (s) => onStatus(s.replace(/Video/g, 'Audio')),
+      signal,
+    });
+    uploadedAudioFileName = initialAudio.name;
+    readyAudioFile = await waitDirectFileReady({ initialFile: initialAudio, apiKey, onProgress: () => undefined, onStatus, signal });
+    onProgress(60);
+
+    const chain = getDirectFallbackChain(initialModel);
+    const prompt = buildSinglePassAuditPrompt({
+      guidesText,
+      durationSeconds,
+      audioOnlyFastMode,
+      auditorNotes: params.auditorNotes,
+      learnedCorrections: params.stageCheckpoint?.audioText,
+    });
+    for (let i = 0; i < chain.length; i++) {
+      const modelId = chain[i];
+      const fallback = i > 0;
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+      onStageChange?.(fallback ? 'fallback' : 'analyzing');
+      if (fallback) onFallback?.(modelId);
+      onStatus(fallback ? `Fallback ke ${getDirectModelLabel(modelId)}...` : `Menganalisis (${getDirectModelLabel(modelId)})...`);
+      const buildContents = () => [{ role: 'user', parts: [
+        { fileData: { fileUri: (audioOnlyFastMode ? readyAudioFile : readyFile)?.uri, mimeType: audioOnlyFastMode ? 'audio/wav' : (readyFile?.mimeType || file.type || 'video/mp4') } },
+        ...(audioOnlyFastMode ? [] : [{ text: prompt }]),
+        ...(audioOnlyFastMode ? [{ text: prompt }] : []),
+      ] }];
+      const call = (compactRetry: boolean) => callDirectGemini({
+        apiKey,
+        modelPresetId: modelId,
+        contents: buildContents(),
+        mediaResolution: audioOnlyFastMode ? undefined : 'LOW',
+        processing: audioOnlyFastMode ? undefined : getDirectProcessingConfig(modelId, durationSeconds),
+        responseMimeType: 'application/json',
+        responseJsonSchema: PASS2_RESPONSE_SCHEMA,
+        compactRetry,
+        timeoutMs: 240_000,
+        signal,
+        onWaitProgress: (sec) => onStatus(`Single-Pass: menunggu respons Gemini ${sec} dtk...`),
+        temperature: 0.1,
+      });
+      try {
+        const rawText = await call(false);
+        onProgress(95);
+        logEvalTimer('Single-Pass', startedAt);
+        onProgress(100);
+        onStatus('Selesai');
+        return { rawText, usedModel: modelId, didFallback: fallback };
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') throw err;
+        const status = getAnalyzeErrorStatus(err);
+        const code = err instanceof AnalyzeHttpError ? err.code : undefined;
+        if (status === 401 || status === 403) throw err;
+        if ((status === 429 || isDailyQuotaError(err)) && params.hasNextKey) throw err;
+        if (code === 'truncated_json' || code === 'empty_response') {
+          try {
+            const rawText = await call(true);
+            onProgress(95);
+            logEvalTimer('Single-Pass', startedAt);
+            onProgress(100);
+            onStatus('Selesai');
+            return { rawText, usedModel: modelId, didFallback: fallback };
+          } catch (retryErr) {
+            if (retryErr instanceof DOMException && retryErr.name === 'AbortError') throw retryErr;
+            if (i < chain.length - 1) continue;
+          }
+        }
+        if (isRetryableClientError(err) && i < chain.length - 1) continue;
+        throw err;
+      }
+    }
+    throw new AnalyzeHttpError('Server Gemini sedang sibuk pada seluruh model fallback.', 503, 'all_models_busy');
+  } finally {
+    for (const name of new Set([uploadedFileName, uploadedAudioFileName].filter(Boolean))) deleteDirectFile(apiKey, name);
+  }
+}
+
+/*
+ * Legacy multi-stage implementation is retained below for source compatibility;
+ * the entry point above now uses the single-pass path.
+ */
+async function evaluateVideoDirectWithKeyLegacy(
   params: EvaluateVideoDirectParams & {
     hasNextKey?: boolean;
     stageCheckpoint?: { visualText?: string; audioText?: string; visionTelemetry?: string; transcribeFailed?: boolean; audioChunks?: Record<string, string> };
