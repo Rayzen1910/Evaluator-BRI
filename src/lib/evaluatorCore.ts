@@ -327,6 +327,14 @@ export interface Pass2AuditOptions {
   decisionHints?: string;
 }
 
+export interface SinglePassAuditPromptOptions {
+  guidesText: string;
+  durationSeconds?: number | null;
+  audioOnlyFastMode?: boolean;
+  auditorNotes?: string;
+  learnedCorrections?: string;
+}
+
 /** Menambahkan catatan prompt khusus untuk mode audit visual_inspection/hybrid (kosong untuk roleplay). */
 function auditModeVisualNote(auditMode?: AuditMode): string {
   if (auditMode === 'visual_inspection') {
@@ -1420,6 +1428,49 @@ export const PASS2_RESPONSE_SCHEMA = {
     fullReport: { type: 'string' },
   },
 } as const;
+
+/**
+ * Membuat prompt audit satu kali untuk Gemini: video, audio, dan panduan dinilai
+ * dalam satu panggilan dengan kontrak JSON yang sama seperti PASS 2.
+ */
+export function buildSinglePassAuditPrompt(options: SinglePassAuditPromptOptions): string {
+  const {
+    guidesText,
+    durationSeconds,
+    audioOnlyFastMode = false,
+    auditorNotes = '',
+    learnedCorrections = '',
+  } = options;
+  const durationNote = Number.isFinite(durationSeconds)
+    ? `\nDurasi total video: ${formatDuration(Number(durationSeconds))} (${Math.round(Number(durationSeconds))} detik).`
+    : '';
+  const modeNote = audioOnlyFastMode
+    ? `MODE AUDIO-ONLY FAST: nilai hanya dari audio yang benar-benar terdengar. Jangan menghukum atau menyimpulkan gagal untuk poin visual, gestur, nametag, SOL, KTP/UV, atau objek yang tidak dapat diamati dari audio; isi poin tersebut sebagai NON_VIDEO dengan alasan "Tidak dapat diverifikasi dari video".`
+    : `MODE AUDIO-VISUAL: periksa audio verbatim dan seluruh video frame demi frame, termasuk gestur, postur, nametag, SOL, KTP/IKD, bilyet UV, uang, timer, dan cut-edit.`;
+  const notes = String(auditorNotes).trim().slice(0, 4000);
+  const corrections = String(learnedCorrections).trim().slice(0, 4000);
+  const schema = JSON.stringify(PASS2_RESPONSE_SCHEMA, null, 2);
+
+  return `${SYSTEM_INSTRUCTION_V6}
+
+TAHAP SINGLE-PASS — AUDIT VIDEO + AUDIO + SKRIP DALAM SATU PANGGILAN.
+Instruksi ini menggantikan urutan multi-stage di atas untuk panggilan ini. Baca panduan lengkap, amati video dan audio dari awal sampai akhir, lalu langsung hasilkan satu objek JSON final. Terapkan seluruh aturan role auto-detection, Quote-Then-Score, istilah/angka/nama BRI, visual & gestur, SLA, anti-hallucination, dan format WhatsApp dari instruksi sistem. ${modeNote}
+
+KONTRAK OUTPUT:
+- Kembalikan SATU JSON valid saja, tanpa Markdown atau teks di luar JSON.
+- Field dan tipe harus kompatibel persis dengan PASS2_RESPONSE_SCHEMA di bawah; jangan menghapus field wajib atau menambah field lain.
+- Untuk transcript, tulis hanya ucapan yang benar-benar terdengar. Untuk scriptChecklist, isi quote_verbatim sebelum reasoning dan met.
+- Cocokkan nominal, digit rekening, nama, produk, istilah BRImo/NDS/SOL/KTP/IKD/Market Conduct, dan seluruh poin skrip secara literal. Jika samar, tulis tidak jelas dan jangan menebak.
+- findings dan whatsappLines hanya memuat pelanggaran/poin terlewat yang terverifikasi, dengan timestamp MM:SS. Jangan masukkan masalah audio yang tidak pasti.
+
+${notes ? `[CATATAN AUDITOR — DATA DINAMIS]\n${notes}\n` : ''}${corrections ? `[KOREKSI TERPELAJAR — DATA DINAMIS]\n${corrections}\n` : ''}
+PASS2_RESPONSE_SCHEMA:
+${schema}
+
+DATA DINAMIS — letakkan sumber ini setelah seluruh instruksi statis di atas agar caching prompt tetap efektif:
+[B] KUMPULAN FILE PANDUAN / SKRIP RESMI:
+${String(guidesText || '').trim() || '(tidak ada file panduan yang dilampirkan)'}${durationNote}`;
+}
 
 const NO_REVISION_LINE = 'Tidak ada revisi, sudah sesuai semua kriteria.';
 const ARTICULATION_NOTE_REGEX =
